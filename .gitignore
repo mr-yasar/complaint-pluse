@@ -1,0 +1,15 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+*.npy
+.pytest_cache/
+results/models/
+data/raw/*
+!data/raw/.gitkeep
+data/locked_test/*
+!data/locked_test/.gitkeep
