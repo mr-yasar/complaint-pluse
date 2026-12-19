@@ -9,6 +9,7 @@ __pycache__/
 *.npy
 .pytest_cache/
 results/models/
+results/sandbox/
 data/raw/*
 !data/raw/.gitkeep
 data/locked_test/*
