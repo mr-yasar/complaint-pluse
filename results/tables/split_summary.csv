@@ -1,0 +1,7 @@
+split_name,total,IT_ACCESS,NETWORK,APPLICATION,NON_IT
+train,1400,350,350,350,350
+val,300,75,75,75,75
+test_balanced,300,75,75,75,75
+test_skewed,500,100,50,75,275
+pii_dev_100,100,38,35,27,0
+pii_final_100,100,30,31,39,0

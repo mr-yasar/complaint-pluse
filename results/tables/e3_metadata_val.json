@@ -1,0 +1,99 @@
+{
+  "artifacts": {
+    "ablation_figure": "E:\\complaint pluse\\results\\figures\\e3_ablation_comparison_val.png",
+    "classifier_artifact": "E:\\complaint pluse\\results\\models\\e2_winner_classifier.joblib",
+    "clusterer_artifact": "E:\\complaint pluse\\results\\models\\e5_clusterer.joblib",
+    "novelty_artifact": "E:\\complaint pluse\\results\\models\\e5_novelty_gate.json",
+    "simplex_figure": "E:\\complaint pluse\\results\\figures\\e3_simplex_stability_val.png"
+  },
+  "executed_at_utc": "2026-12-21T08:15:19.129539+00:00",
+  "f1_tolerance": 0.005,
+  "n_eval_excluded_non_it": 75,
+  "n_eval_it": 225,
+  "n_eval_known": 183,
+  "n_eval_unseen": 42,
+  "n_train_excluded_non_it": 350,
+  "n_train_it": 1050,
+  "rule_diagnostics": {
+    "mean_fired_rules_per_ticket": 0.5866666666666667,
+    "n_eval": 225,
+    "pct_any_rule_fired": 49.77777777777778,
+    "pct_multi_dept_conflict": 1.7777777777777777,
+    "pct_strong_signal": 47.111111111111114,
+    "rule_only_accuracy_on_fired": 0.9375,
+    "rules_sha256": "1b68a7b055b9e74e9d19c5f8996c8665172716b88aa123ab9949e89153ccb2f0",
+    "rules_version": "1.0.0",
+    "tickets_with_rule_hit_by_dept": {
+      "APPLICATION": 32,
+      "IT_ACCESS": 46,
+      "NETWORK": 38
+    },
+    "zero_match_fallback_rate": 0.5022222222222222
+  },
+  "rules_sha256": "1b68a7b055b9e74e9d19c5f8996c8665172716b88aa123ab9949e89153ccb2f0",
+  "rules_version": "1.0.0",
+  "seed": 42,
+  "selection_slice": "known_it_only",
+  "split": "val",
+  "step": 0.05,
+  "tau_nov": 0.41,
+  "weight_stability": {
+    "aurc_optimism_gap": 0.0060493823269887614,
+    "ci95_alpha": [
+      0.3,
+      0.9
+    ],
+    "ci95_beta": [
+      0.0,
+      0.0
+    ],
+    "ci95_gamma": [
+      0.1,
+      0.7
+    ],
+    "corner_p_only_rate": 0.0,
+    "interior_trimodal_rate": 0.0,
+    "macro_f1_optimism_gap": 0.008195576996483656,
+    "mean_in_sample_aurc": 0.022263493229972633,
+    "mean_in_sample_macro_f1": 0.9135997672893746,
+    "mean_l2_from_point_estimate": 0.24183051916579928,
+    "mean_oob_aurc": 0.028312875556961395,
+    "mean_oob_macro_f1": 0.905404190292891,
+    "mean_weights": [
+      0.635,
+      0.0,
+      0.365
+    ],
+    "n_bootstrap_requested": 200,
+    "n_effective_oob_resamples": 200,
+    "point_estimate_weights": [
+      0.8,
+      0.0,
+      0.2
+    ],
+    "seed": 42,
+    "std_weights": [
+      0.18621224449536072,
+      0.0,
+      0.1862122444953607
+    ]
+  },
+  "weights": {
+    "Full_CRS": [
+      0.75,
+      0.0,
+      0.25
+    ],
+    "P_plus_R": [
+      0.75,
+      0.0,
+      0.25
+    ],
+    "P_plus_S": [
+      0.9,
+      0.1,
+      0.0
+    ]
+  },
+  "weights_source": "TUNED_ON_VAL"
+}

@@ -130,12 +130,22 @@ def test_custom_single_email_scoring_returns_full_trace(tmp_path: Path) -> None:
 
 
 def test_sandbox_never_touches_real_data_directories(tmp_path: Path) -> None:
-    """Sandbox execution leaves real data directories clean and rejects protected paths."""
+    """Sandbox execution leaves real data directories byte-identical and rejects protected paths."""
     with pytest.raises(ValueError, match="protected workspace path"):
         run_heavy_sandbox(sandbox_dir=RAW_DIR, reset=False)
 
+    def _snapshot(folders: tuple[Path, ...]) -> dict[str, tuple[int, int]]:
+        snap: dict[str, tuple[int, int]] = {}
+        for folder in folders:
+            for p in sorted(folder.rglob("*")):
+                if p.is_file():
+                    st = p.stat()
+                    snap[str(p.resolve())] = (int(st.st_size), int(st.st_mtime_ns))
+        return snap
+
+    protected = (RAW_DIR, SPLITS_DIR, PII_EVAL_DIR, LOCKED_TEST_DIR)
+    before = _snapshot(protected)
     run_heavy_sandbox(sandbox_dir=tmp_path / "isolated_sandbox", reset=True)
-    for folder in (RAW_DIR, SPLITS_DIR, PII_EVAL_DIR, LOCKED_TEST_DIR):
-        files = [p.name for p in folder.iterdir() if p.is_file()]
-        assert files == [".gitkeep"], f"Unexpected file in {folder}: {files}"
+    after = _snapshot(protected)
+    assert after == before, "Sandbox run modified or created files inside real data directories!"
 

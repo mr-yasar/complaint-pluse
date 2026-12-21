@@ -1,0 +1,393 @@
+{
+  "schema_version": "rules_v1",
+  "version": "1.0.0",
+  "smoothing_epsilon": 0.5,
+  "subject_boost": 1.25,
+  "max_dept_raw_weight": 10.0,
+  "strong_dept_weight_threshold": 1.5,
+  "departments": [
+    "IT_ACCESS",
+    "NETWORK",
+    "APPLICATION"
+  ],
+  "rules": [
+    {
+      "rule_id": "ACC_01_PASSWORD_LIFECYCLE",
+      "department": "IT_ACCESS",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "(?<!\\[)\\bpasswords?\\b(?:\\s+(?:is|was|has|keep|keeps|already))?\\s+(?:expired|reset|recovery|recover|forgot|forgotten|change|locked|incorrect|rejected|not\\s+accepted)\\b|\\b(?:reset|forgot|change|unlock)\\s+(?:my\\s+|user\\s+|the\\s+|domain\\s+)?password\\b",
+      "exclude_pattern": null,
+      "description": "Password expiration, reset, recovery, or rejection signals on active directory or corporate accounts."
+    },
+    {
+      "rule_id": "ACC_02_ACCOUNT_LOCKOUT",
+      "department": "IT_ACCESS",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:locked\\s+out|account\\s+(?:is\\s+|got\\s+|keeps\\s+|has\\s+been\\s+)?(?:locked|disabled|suspended|deactivated|revoked)|unlock\\s+(?:my\\s+|the\\s+|user\\s+)?account|lockout\\s+threshold)\\b",
+      "exclude_pattern": null,
+      "description": "User account lockout, administrative deactivation, or unlock requests."
+    },
+    {
+      "rule_id": "ACC_03_MFA_2FA_OTP",
+      "department": "IT_ACCESS",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:mfa|2fa|two[\\s-]factor|multi[\\s-]factor|authenticator\\s+app|totp|push\\s+(?:notification|approval)|otp\\s+(?:code|prompt|sms)|verification\\s+code|fido2|webauthn|yubikey|smart\\s*card|biometric)\\b",
+      "exclude_pattern": null,
+      "description": "Multi-factor authentication, authenticator app, OTP, FIDO2, smartcard, or hardware token cues."
+    },
+    {
+      "rule_id": "ACC_04_SSO_IDP",
+      "department": "IT_ACCESS",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:sso|single\\s+sign[\\s-]on|okta|azure\\s+ad|entra\\s+id|active\\s+directory|ad\\s+account|ldap|kerberos|saml(?:\\s+assertion)?|oauth(?:\\s+consent)?|identity\\s+provider|federation)\\b",
+      "exclude_pattern": "\\b(?:sql\\s+server\\s+agent)\\b",
+      "description": "Enterprise identity provider, SSO federation, Okta, Active Directory, LDAP, or SAML authentication."
+    },
+    {
+      "rule_id": "ACC_05_PERMISSIONS_RBAC",
+      "department": "IT_ACCESS",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:permission\\s+denied|access\\s+denied|unauthorized\\s+access|lack\\s+permissions?|missing\\s+permissions?|insufficient\\s+privileges?|admin(?:istrator)?\\s+rights|elevated\\s+privileges?|rbac|role\\s+assignment|security\\s+group|sudo\\s+access|acl\\s+(?:upgrade|missing|denied))\\b",
+      "exclude_pattern": "\\b(?:firewall\\s+acl|egress\\s+acl)\\b",
+      "description": "Authorization, RBAC role assignments, administrator privileges, and permission denials."
+    },
+    {
+      "rule_id": "ACC_06_LOGIN_AUTH_FAILURE",
+      "department": "IT_ACCESS",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:login|log\\s+in|sign[\\s-]?in|authenticate|authentication|credentials?)\\s+(?:fail(?:ed|ing|ure)?|reject(?:ed|s)?|denied|error|loop|blocked|refused)\\b|\\b(?:cannot|unable\\s+to|can't)\\s+(?:log\\s*in|sign\\s*in|authenticate)\\b",
+      "exclude_pattern": "\\b(?:ora-\\d{4,5}|sql\\s+(?:login|auth)|mysql|sqlstate|database\\s+(?:login|connection))\\b",
+      "description": "User login or sign-in authentication failure excluding database engine credential logs."
+    },
+    {
+      "rule_id": "ACC_07_VPN_AUTH_REJECT",
+      "department": "IT_ACCESS",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\bvpn\\b[^.\\n]{0,60}\\b(?:rejected|invalid|denied|ad\\s+password|active\\s+directory|mfa|passcode|credentials?)\\b",
+      "exclude_pattern": null,
+      "description": "VPN authentication rejection caused by AD password, MFA, or invalid credential state."
+    },
+    {
+      "rule_id": "ACC_08_SHARED_MAILBOX_FOLDER",
+      "department": "IT_ACCESS",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:shared\\s+mailbox|mailbox\\s+(?:access|delegation)|folder\\s+(?:access|permissions?)|share\\s+permissions?|read[\\s-]only\\s+access|write\\s+access)\\b",
+      "exclude_pattern": null,
+      "description": "Shared mailbox delegation and network share folder permission grants."
+    },
+    {
+      "rule_id": "ACC_09_ACCOUNT_PROVISIONING",
+      "department": "IT_ACCESS",
+      "tier": "MODERATE",
+      "weight": 1.0,
+      "pattern": "\\b(?:account\\s+(?:provisioning|creation|activation|reactivation)|user\\s+provisioning|grant\\s+access|revoke\\s+access|access\\s+request|entitlement\\s+sync|onboard(?:ing)?\\s+access)\\b",
+      "exclude_pattern": "\\b(?:invoice|purchase\\s+order|budget|salary|payroll)\\b",
+      "description": "User provisioning, entitlement synchronization, and access grant/revocation workflows."
+    },
+    {
+      "rule_id": "ACC_10_SSH_PKI_CERT",
+      "department": "IT_ACCESS",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:ssh\\s+(?:key|auth|agent)|gpg\\s+key|pgp\\s+key|client\\s+cert(?:ificate)?|x\\.?509|service\\s+principal|kerberos\\s+keytab|pki\\s+(?:crl|enroll))\\b",
+      "exclude_pattern": null,
+      "description": "SSH, GPG/PGP, Kerberos keytab, service principal, and PKI client certificate authentication."
+    },
+    {
+      "rule_id": "ACC_11_TENANT_DIRECTORY_TRUST",
+      "department": "IT_ACCESS",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:cross[\\s-]domain\\s+trust|tenant\\s+mismatch|directory\\s+sync|group\\s+membership|iam\\s+(?:role|policy|cleanup)|whitelisted\\s+account)\\b",
+      "exclude_pattern": null,
+      "description": "Directory group synchronization, cross-domain trust, and IAM role policy alignment."
+    },
+    {
+      "rule_id": "ACC_12_EXPIRED_CREDENTIAL",
+      "department": "IT_ACCESS",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:credentials?\\s+(?:expired|invalid|rejected)|passphrase\\s+(?:expired|expiring|rotation)|service\\s+account\\s+(?:passphrase|credential|secret))\\b",
+      "exclude_pattern": null,
+      "description": "Expired credentials, passphrase rotation prompts, and service account secrets."
+    },
+    {
+      "rule_id": "ACC_13_SELF_SERVICE_RECOVERY",
+      "department": "IT_ACCESS",
+      "tier": "MODERATE",
+      "weight": 1.0,
+      "pattern": "\\b(?:self[\\s-]service\\s+(?:password|unlock)|security\\s+question|recovery\\s+codes?|backup\\s+codes?)\\b",
+      "exclude_pattern": null,
+      "description": "Self-service account recovery, security questions, and MFA backup codes."
+    },
+    {
+      "rule_id": "ACC_14_ACCESS_ISSUE_GENERIC",
+      "department": "IT_ACCESS",
+      "tier": "MODERATE",
+      "weight": 1.0,
+      "pattern": "\\b(?:access\\s+(?:issue|problem|restoration)|unable\\s+to\\s+access\\s+(?:account|portal|mailbox|drive|share))\\b",
+      "exclude_pattern": "\\b(?:vpn\\s+tunnel|wi[\\s-]?fi|dns|ethernet|network)\\b",
+      "description": "General account, mailbox, or drive access block excluding transport-layer faults."
+    },
+    {
+      "rule_id": "NET_01_VPN_TUNNEL",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:vpn|anyconnect|globalprotect|wireguard|openvpn|ipsec|split[\\s-]tunnel(?:ing)?|tunnel\\s+(?:drop(?:ped|s|ping)?|fail(?:ed|s)?|disconnect(?:ed|s)?|stall(?:ed|s)?|reset))\\b",
+      "exclude_pattern": "\\b(?:vpn\\s+client\\s+installer|msi\\s+error|ad\\s+password\\s+rejected|mfa\\s+code\\s+invalid)\\b",
+      "description": "VPN tunnel drops, AnyConnect/GlobalProtect/WireGuard/IPSec connectivity disruptions."
+    },
+    {
+      "rule_id": "NET_02_WIFI_WIRELESS",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:wi[\\s-]?fi|wlan|wireless\\s+(?:network|signal|drop|disconnect|roam|throughput|login)|ssid|eduroam|access\\s+point|captive\\s+portal)\\b",
+      "exclude_pattern": null,
+      "description": "Corporate Wi-Fi, WLAN roaming, SSID association, and wireless access point issues."
+    },
+    {
+      "rule_id": "NET_03_DNS_RESOLUTION",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:dns|nameserver|nxdomain|dnssec|aaaa\\s+lookup|dns\\s+ttl|host\\s+resolution|cannot\\s+resolve)\\b",
+      "exclude_pattern": null,
+      "description": "DNS resolution failures, NXDOMAIN errors, nameserver timeouts, and DNSSEC validation."
+    },
+    {
+      "rule_id": "NET_04_DHCP_IP_ROUTING",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:dhcp|default\\s+gateway|subnet|routing\\s+table|static\\s+route|asymmetric\\s+routing|ip\\s+conflict|link[\\s-]local|169\\.254)\\b",
+      "exclude_pattern": null,
+      "description": "DHCP lease exhaustion, IP address conflicts, subnet routing, and default gateway faults."
+    },
+    {
+      "rule_id": "NET_05_FIREWALL_ACL",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:firewall|port\\s+\\d{1,5}\\s+(?:is\\s+)?blocked|blocked\\s+port|firewall\\s+acl|egress\\s+(?:ip|allowlist)|nat\\s+(?:traversal|gateway|egress))\\b",
+      "exclude_pattern": null,
+      "description": "Perimeter/internal firewall blocks, blocked TCP/UDP ports, NAT gateway, and ACL filtering."
+    },
+    {
+      "rule_id": "NET_06_LATENCY_PACKET_LOSS",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:packet\\s+loss|high\\s+latency|ping\\s+timeout|traceroute|bandwidth\\s+saturat|slow\\s+throughput|connection\\s+(?:drop|reset|timed\\s+out))\\b",
+      "exclude_pattern": null,
+      "description": "Packet loss, high network latency, ping timeouts, traceroute hops, and link saturation."
+    },
+    {
+      "rule_id": "NET_07_LAN_SWITCH_ROUTER",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:ethernet|lan\\s+(?:port|cable|drop)|switch\\s+(?:port|uplink|interface)|router|duplex\\s+mismatch|patch\\s+cord|wall\\s+jack|port\\s+security)\\b",
+      "exclude_pattern": null,
+      "description": "Wired Ethernet, LAN wall jacks, switch uplinks, duplex mismatches, and router hardware."
+    },
+    {
+      "rule_id": "NET_08_PROXY_GATEWAY",
+      "department": "NETWORK",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:proxy\\s+(?:error|auth|timeout|pac|407)|pac\\s+file|http\\s+egress\\s+gateway|proxy\\s+server)\\b",
+      "exclude_pattern": null,
+      "description": "Corporate HTTP proxy errors, PAC auto-configuration, and egress proxy 407 blocks."
+    },
+    {
+      "rule_id": "NET_09_NETWORK_OUTAGE",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:network\\s+(?:outage|down|drop|disruption|issue|connectivity|segment)|connectivity\\s+(?:issue|problem|loss|disruption|drop)|unreachable\\s+host|destination\\s+host\\s+unreachable)\\b",
+      "exclude_pattern": null,
+      "description": "Regional or branch network outage, connectivity loss, and unreachable host errors."
+    },
+    {
+      "rule_id": "NET_10_IP_PORT_DIAGNOSTIC",
+      "department": "NETWORK",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "(?<!\\w)\\[IP_ADDR\\]:\\d{2,5}\\b",
+      "exclude_pattern": null,
+      "description": "Exploits PII-masked host:port socket notation preserved by Phase 2 masker."
+    },
+    {
+      "rule_id": "NET_11_VOIP_TELEPHONY_QOS",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:voip|sip\\s+(?:trunk|phone)|desk\\s+phone|telephony|pbx|qos|vlan\\s+voice|call\\s+drop|polycom|cisco\\s+phone)\\b",
+      "exclude_pattern": null,
+      "description": "VoIP telephony, SIP trunks, voice VLANs, QoS jitter, and conference AV network links."
+    },
+    {
+      "rule_id": "NET_12_CDN_WAF_LB",
+      "department": "NETWORK",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:load\\s+balancer|web\\s+application\\s+firewall|waf|cdn|cloudflare|akamai|bgp|reverse\\s+proxy|haproxy|f5\\s+big[\\s-]?ip|ssl\\s+offload|ingress\\s+controller)\\b",
+      "exclude_pattern": null,
+      "description": "Load balancers, WAF/CDN edge routing, BGP peering, reverse proxy, and SSL offload."
+    },
+    {
+      "rule_id": "NET_13_MTU_WAN_MPLS",
+      "department": "NETWORK",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:mtu\\s+blackhole|mpls\\s+link|wan\\s+(?:link|bandwidth)|udp\\s+port\\s+\\d+)\\b",
+      "exclude_pattern": null,
+      "description": "MTU path blackholes, MPLS WAN circuits, and blocked UDP transport ports."
+    },
+    {
+      "rule_id": "NET_14_NTP_MAC_VLAN",
+      "department": "NETWORK",
+      "tier": "MODERATE",
+      "weight": 1.0,
+      "pattern": "\\b(?:vlan|ntp\\s+drift|mac\\s+sticky|port\\s+channel)\\b",
+      "exclude_pattern": null,
+      "description": "VLAN segmentation, switch port channels, MAC sticky locks, and NTP network sync."
+    },
+    {
+      "rule_id": "APP_01_DB_SQL_ERROR",
+      "department": "APPLICATION",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:ora-\\d{4,5}|sqlstate|mysql|mssql|sql\\s*server|oracle\\s+db|sqlite|mariadb|deadlock|database\\s+(?:error|timeout|connection\\s+failed|lock|replica)|query\\s+timeout|stored\\s+procedure)\\b",
+      "exclude_pattern": null,
+      "description": "Database engine faults including Oracle ORA- codes, SQLSTATE, deadlocks, and query timeouts."
+    },
+    {
+      "rule_id": "APP_02_HTTP_5XX_API",
+      "department": "APPLICATION",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:http\\s*5\\d{2}|500\\s+internal\\s+server|502\\s+bad\\s+gateway|503\\s+service\\s+unavailable|504\\s+gateway\\s+timeout|api\\s+(?:error|crash|timeout|5\\d{2}|endpoint)|rest\\s+endpoint|webhook\\s+(?:retry|error|fail))\\b",
+      "exclude_pattern": null,
+      "description": "Server-side HTTP 5xx responses, REST API endpoints, and webhook failures."
+    },
+    {
+      "rule_id": "APP_03_ERP_ENTERPRISE_APPS",
+      "department": "APPLICATION",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:erp|sap(?:\\s+(?:gui|module|error|billing|ledger|export))?|salesforce|jira|confluence|servicenow|workday|sharepoint|tableau|power\\s*bi|crm\\s+module)\\b",
+      "exclude_pattern": "\\b(?:password\\s+reset|okta\\s+tile)\\b",
+      "description": "Core enterprise business applications including SAP, ERP, Jira, Salesforce, Workday, and BI."
+    },
+    {
+      "rule_id": "APP_04_CRASH_EXCEPTION",
+      "department": "APPLICATION",
+      "tier": "STRONG",
+      "weight": 2.0,
+      "pattern": "\\b(?:stack\\s*trace|nullpointerexception|nullreferenceexception|traceback|unhandled\\s+exception|app(?:lication)?\\s+(?:crash(?:ed|es|ing)?|freez(?:e|es|ing)|hang(?:s|ing)?|bug)|segfault|core\\s+dump|javascript\\s+console\\s+exception)\\b",
+      "exclude_pattern": null,
+      "description": "Application crashes, runtime exceptions, stack traces, freezes, and UI hangs."
+    },
+    {
+      "rule_id": "APP_05_OFFICE_SUITE_BUG",
+      "department": "APPLICATION",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:outlook\\s+(?:crash|sync|freeze|pst|search|calendar|add[\\s-]?in)|excel\\s+(?:crash|macro|freeze|add[\\s-]?in|workbook)|word\\s+(?:crash|export|mangles))\\b",
+      "exclude_pattern": null,
+      "description": "Desktop Office client failures in Outlook, Excel macros/add-ins, and Word exports."
+    },
+    {
+      "rule_id": "APP_06_PORTAL_UI_BUG",
+      "department": "APPLICATION",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:portal\\s+(?:crash|blank|broken|error|throw(?:s|ing)?|unresponsive)|renders\\s+blank|white\\s+error\\s+page|ui\\s+thread|button\\s+unresponsive|validation\\s+fails?)\\b",
+      "exclude_pattern": "\\bcaptive\\s+portal\\b",
+      "description": "Web portal rendering bugs, blank frames, white error screens, and form validation bugs."
+    },
+    {
+      "rule_id": "APP_07_INSTALLER_BUILD",
+      "department": "APPLICATION",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:software\\s+(?:bug|update\\s+failed|install\\s+error)|vpn\\s+client\\s+installer|msi\\s+error\\s+\\d+|deployment\\s+failed|build\\s+pipeline|container\\s+build|docker|kubernetes|jenkins|ci[\\s/-]?cd|gitlab\\s+runner)\\b",
+      "exclude_pattern": null,
+      "description": "Client installers (including VPN MSI setup bugs), software update failures, and CI/CD builds."
+    },
+    {
+      "rule_id": "APP_08_BI_ETL_PIPELINE",
+      "department": "APPLICATION",
+      "tier": "STRONG",
+      "weight": 1.75,
+      "pattern": "\\b(?:etl\\s+(?:pipeline|job)|data\\s+warehouse|snowflake|bigquery|redshift|airflow|analytics\\s+pipeline|reporting\\s+pipeline|bi\\s+dashboard)\\b",
+      "exclude_pattern": null,
+      "description": "BI analytics dashboards, data warehouse connectors, and scheduled ETL pipeline jobs."
+    },
+    {
+      "rule_id": "APP_09_IMPORT_EXPORT_PARSE",
+      "department": "APPLICATION",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:csv\\s+importer|json\\s+schema|deserialization\\s+fail|pdf\\s+(?:preview|digest|export)|ocr\\s+drops|garbled\\s+symbols|zero\\s+bytes\\s+attachment)\\b",
+      "exclude_pattern": null,
+      "description": "Data ingestion, schema deserialization, PDF generation, and OCR parsing defects."
+    },
+    {
+      "rule_id": "APP_10_CHECKOUT_POS_WEBAPP",
+      "department": "APPLICATION",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:point[\\s-]of[\\s-]sale|pos\\s+app|shopping\\s+cart|tax\\s+rate|receipt\\s+printing|autofill\\s+plugin|safari\\s+validation)\\b",
+      "exclude_pattern": "\\b(?:waf|load\\s+balancer)\\b",
+      "description": "Point-of-sale terminal software, checkout calculation logic, and browser UI compatibility."
+    },
+    {
+      "rule_id": "APP_11_DATA_BATCH_CORRUPTION",
+      "department": "APPLICATION",
+      "tier": "MODERATE",
+      "weight": 1.25,
+      "pattern": "\\b(?:duplicate\\s+merge|rounding\\s+off|batch\\s+posting|journal\\s+batches|reconciliation\\s+screen|payroll\\s+utility|expense\\s+app)\\b",
+      "exclude_pattern": null,
+      "description": "Application business-logic defects in batch posting, payroll utilities, and reconciliation."
+    },
+    {
+      "rule_id": "APP_12_MEMORY_THREAD_PERF",
+      "department": "APPLICATION",
+      "tier": "MODERATE",
+      "weight": 1.0,
+      "pattern": "\\b(?:unresponsive|frozen|hangs?\\s+on\\s+save|out\\s+of\\s+memory|heap\\s+overflow|cpu\\s+spike\\s+in\\s+app|pagination\\s+loops?)\\b",
+      "exclude_pattern": null,
+      "description": "Application memory leaks, thread deadlocks, infinite pagination loops, and sluggish UI."
+    },
+    {
+      "rule_id": "APP_13_MODULE_PATCH_REGRESSION",
+      "department": "APPLICATION",
+      "tier": "MODERATE",
+      "weight": 1.0,
+      "pattern": "\\b(?:after\\s+(?:last\\s+sunday's\\s+)?(?:app|application|software)\\s+patch|regression\\s+in\\s+module|throws\\s+unsupported\\s+media)\\b",
+      "exclude_pattern": null,
+      "description": "Post-deployment software regressions and unsupported media payload exceptions."
+    },
+    {
+      "rule_id": "APP_14_REPORT_TIMEOUT",
+      "department": "APPLICATION",
+      "tier": "MODERATE",
+      "weight": 1.0,
+      "pattern": "\\b(?:report\\s+(?:query|export)\\s+(?:timeout|failed|crash)|exceeds\\s+\\d+s\\s+timeout)\\b",
+      "exclude_pattern": null,
+      "description": "Long-running application report exports and stored-procedure query execution timeouts."
+    }
+  ]
+}

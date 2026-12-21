@@ -1,0 +1,41 @@
+{
+  "split": "val",
+  "seeds": [
+    42,
+    101,
+    202,
+    303,
+    404
+  ],
+  "C": 1.0,
+  "cv_folds": 5,
+  "n_bins": 10,
+  "n_train_it": 1050,
+  "n_train_non_it_excluded": 350,
+  "n_eval_it_all": 225,
+  "n_eval_it_known": 183,
+  "n_eval_it_unseen": 42,
+  "n_eval_non_it_excluded": 75,
+  "selection_slice": "known_it_only",
+  "winner": {
+    "model_type": "linear_svm_platt",
+    "display_name": "Platt-Calibrated Linear SVM",
+    "db_classifier_type": "LINEAR_SVM",
+    "db_calibrator_type": "PLATT_SIGMOID_CV5",
+    "deciding_criterion": "ece_10bin_mean",
+    "rationale": "Selected 'linear_svm_platt' on slice 'known_it_only' via ece_10bin_mean (tolerance=0.005; linear_svm_uncal excluded as non-eligible). ECE=0.0699, Brier=0.1616, Macro-F1=0.9036, NLL=0.3106.",
+    "val_macro_f1_mean": 0.9035933830319862,
+    "val_ece_mean": 0.06991072870601504,
+    "val_brier_mean": 0.16157240711143384,
+    "val_log_loss_mean": 0.3106170645949327
+  },
+  "paired_platt_vs_lr": {
+    "n_common_seeds": 5,
+    "n_seeds_platt_lower_ece": 5,
+    "n_seeds_platt_lower_brier": 5,
+    "mean_delta_ece_platt_minus_lr": -0.02771473254262789,
+    "mean_delta_brier_platt_minus_lr": -0.03944895983035121
+  },
+  "artifact_path": "results\\models\\e2_winner_classifier.joblib",
+  "executed_at_utc": "2026-12-20T10:09:33.880304+00:00"
+}

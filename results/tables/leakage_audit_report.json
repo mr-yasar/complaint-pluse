@@ -1,0 +1,40 @@
+{
+  "status": "PASS",
+  "checks": {
+    "id_disjointness": {
+      "passed": true,
+      "overlaps": {}
+    },
+    "template_disjointness": {
+      "passed": true,
+      "overlaps": {}
+    },
+    "text_hash_disjointness": {
+      "passed": true,
+      "overlaps": {}
+    },
+    "disjoint_unseen_sub_issues": {
+      "passed": true,
+      "val_test_unseen_overlap": [],
+      "train_val_unseen_overlap": [],
+      "train_test_unseen_overlap": [],
+      "train_unseen_tagged_email_ids": [],
+      "non_it_unseen_email_ids": []
+    },
+    "synthetic_train_similarity_ceiling": {
+      "passed": true,
+      "sim_threshold": 0.85,
+      "max_observed_cos": 0.702722,
+      "violations": []
+    },
+    "locked_manifest_integrity": {
+      "passed": true,
+      "verified_files": [
+        "pii_final_100.csv",
+        "test_balanced.csv",
+        "test_skewed.csv"
+      ],
+      "mismatches": []
+    }
+  }
+}

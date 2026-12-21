@@ -1,0 +1,12 @@
+email_id,missed_type,value_length,pattern_shape,location
+PII_026,AUTH_TOKEN,29,aaa_dddd aaaddd aaaddd aaaddd,body
+PII_089,PASSWORD,14,a@aaa-ddd-aaaa,body
+PII_119,EMAIL,33,aaaaaa.ddd [aa] aaaa-aaaa.aaaaaaa,body
+PII_124,AUTH_TOKEN,29,aaa_dddd aaaddd aaaddd aaaddd,body
+PII_125,EMP_ID,11,aaaaa ddddd,body
+PII_154,EMP_ID,11,aaaaa ddddd,body
+PII_167,PHONE,13,dddd ddd dddd,body
+PII_180,PASSWORD,14,a@aaa-ddd-aaaa,body
+PII_186,PHONE,13,dddd ddd dddd,body
+PII_187,AUTH_TOKEN,29,aaa_dddd aaaddd aaaddd aaaddd,body
+PII_189,PASSWORD,14,a@aaa-ddd-aaaa,body

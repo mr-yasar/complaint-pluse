@@ -207,7 +207,7 @@ class GatekeeperModel:
             "classifier": self._classifier,
             "vectorizer": self._vectorizer if self.backend == "tfidf" else None,
         }
-        joblib.dump(payload, out_path)
+        joblib.dump(payload, out_path, compress=3)
         return out_path
 
     @classmethod

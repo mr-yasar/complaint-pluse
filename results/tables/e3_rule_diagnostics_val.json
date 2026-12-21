@@ -1,0 +1,16 @@
+{
+  "mean_fired_rules_per_ticket": 0.5866666666666667,
+  "n_eval": 225,
+  "pct_any_rule_fired": 49.77777777777778,
+  "pct_multi_dept_conflict": 1.7777777777777777,
+  "pct_strong_signal": 47.111111111111114,
+  "rule_only_accuracy_on_fired": 0.9375,
+  "rules_sha256": "1b68a7b055b9e74e9d19c5f8996c8665172716b88aa123ab9949e89153ccb2f0",
+  "rules_version": "1.0.0",
+  "tickets_with_rule_hit_by_dept": {
+    "APPLICATION": 32,
+    "IT_ACCESS": 46,
+    "NETWORK": 38
+  },
+  "zero_match_fallback_rate": 0.5022222222222222
+}

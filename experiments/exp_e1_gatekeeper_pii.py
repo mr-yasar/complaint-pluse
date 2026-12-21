@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import math
 import sys
 from collections.abc import Sequence
 from datetime import datetime, timezone
@@ -41,6 +43,10 @@ from core.pii_masker import (
 from core.seeds import SEEDS, set_global_seed
 
 PII_RECALL_TARGET: float = 0.95
+DEFAULT_GATEKEEPER_ARTIFACT: Path = PROJECT_ROOT / "results" / "models" / "e1_gatekeeper.joblib"
+THRESHOLD_SWEEP_GRID: np.ndarray = np.round(np.arange(0.10, 0.91, 0.01), 2)
+MAX_HARD_NEG_FPR_CONSTRAINT: float = 0.10
+MAX_OVERALL_FPR_CONSTRAINT: float = 0.20
 FN_CATALOG_COLUMNS: list[str] = [
     "email_id",
     "missed_type",
@@ -54,9 +60,147 @@ GATEKEEPER_METRICS: tuple[str, ...] = (
     "gk_overall_fpr",
     "gk_hard_negative_fpr",
     "gk_it_recall",
+    "tau_gk_tuned",
+    "gk_macro_f1_tuned",
+    "gk_overall_fpr_tuned",
+    "gk_hard_negative_fpr_tuned",
+    "gk_it_recall_tuned",
     "dept3_macro_f1",
     "dept3_accuracy",
 )
+
+
+def _sha256_file(path: Path) -> str:
+    """Compute lowercase SHA-256 hex digest for a file."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _json_safe(obj: Any) -> Any:
+    """Recursively convert numpy scalars and NaN/inf floats to pure JSON-safe Python values."""
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, (bool, np.bool_)):
+        return bool(obj)
+    if isinstance(obj, (int, np.integer)):
+        return int(obj)
+    if isinstance(obj, (float, np.floating)):
+        fval = float(obj)
+        return fval if math.isfinite(fval) else None
+    if obj is None or isinstance(obj, str):
+        return obj
+    return str(obj)
+
+
+def _compute_gk_threshold_metrics(
+    y_eval_it: np.ndarray,
+    y_prob: np.ndarray,
+    threshold: float,
+    non_it_mask: np.ndarray,
+    hard_neg_mask: np.ndarray,
+    it_eval_bin_mask: np.ndarray,
+) -> dict[str, float]:
+    """Compute binary gatekeeper classification metrics at a specific probability threshold."""
+    y_pred = (y_prob >= float(threshold)).astype(np.int64)
+    gk_macro_f1 = float(f1_score(y_eval_it, y_pred, average="macro", zero_division=0))
+    gk_overall_fpr = (
+        float(np.sum((y_pred == 1) & non_it_mask) / np.sum(non_it_mask))
+        if np.any(non_it_mask)
+        else float("nan")
+    )
+    gk_hard_neg_fpr = (
+        float(np.sum((y_pred == 1) & hard_neg_mask) / np.sum(hard_neg_mask))
+        if np.any(hard_neg_mask)
+        else float("nan")
+    )
+    gk_it_recall = (
+        float(np.sum((y_pred == 1) & it_eval_bin_mask) / np.sum(it_eval_bin_mask))
+        if np.any(it_eval_bin_mask)
+        else float("nan")
+    )
+    return {
+        "threshold": float(threshold),
+        "gk_macro_f1": gk_macro_f1,
+        "gk_overall_fpr": gk_overall_fpr,
+        "gk_hard_negative_fpr": gk_hard_neg_fpr,
+        "gk_it_recall": gk_it_recall,
+    }
+
+
+def calibrate_gatekeeper_threshold(
+    y_eval_it: np.ndarray,
+    y_prob: np.ndarray,
+    non_it_mask: np.ndarray,
+    hard_neg_mask: np.ndarray,
+    it_eval_bin_mask: np.ndarray,
+    *,
+    max_hard_neg_fpr: float = MAX_HARD_NEG_FPR_CONSTRAINT,
+    max_overall_fpr: float = MAX_OVERALL_FPR_CONSTRAINT,
+) -> tuple[float, str, dict[str, float], pd.DataFrame]:
+    """Select tau_gk* strictly on val probabilities maximizing IT Recall under FPR caps."""
+    sweep_rows: list[dict[str, Any]] = []
+    has_hn = bool(np.any(hard_neg_mask))
+    has_non_it = bool(np.any(non_it_mask))
+
+    for tau in THRESHOLD_SWEEP_GRID:
+        tval = float(tau)
+        m = _compute_gk_threshold_metrics(
+            y_eval_it, y_prob, tval, non_it_mask, hard_neg_mask, it_eval_bin_mask
+        )
+        hn_ok = (not has_hn) or (m["gk_hard_negative_fpr"] <= max_hard_neg_fpr + 1e-12)
+        ov_ok = (not has_non_it) or (m["gk_overall_fpr"] <= max_overall_fpr + 1e-12)
+        feasible = bool(hn_ok and ov_ok)
+        sweep_rows.append(
+            {
+                "threshold": round(tval, 2),
+                "gk_macro_f1": round(m["gk_macro_f1"], 6),
+                "gk_overall_fpr": round(m["gk_overall_fpr"], 6) if math.isfinite(m["gk_overall_fpr"]) else float("nan"),
+                "gk_hard_negative_fpr": round(m["gk_hard_negative_fpr"], 6) if math.isfinite(m["gk_hard_negative_fpr"]) else float("nan"),
+                "gk_it_recall": round(m["gk_it_recall"], 6) if math.isfinite(m["gk_it_recall"]) else float("nan"),
+                "feasible_tier1": feasible,
+            }
+        )
+
+    sweep_df = pd.DataFrame(sweep_rows)
+    feasible_rows = [r for r in sweep_rows if r["feasible_tier1"]]
+
+    def _hn_sort_val(r: dict[str, Any]) -> float:
+        v = r["gk_hard_negative_fpr"]
+        return float(v) if math.isfinite(float(v)) else 0.0
+
+    def _rec_sort_val(r: dict[str, Any]) -> float:
+        v = r["gk_it_recall"]
+        return float(v) if math.isfinite(float(v)) else 0.0
+
+    if feasible_rows:
+        tier = "TIER1_FPR_CONSTRAINED"
+        best = max(
+            feasible_rows,
+            key=lambda r: (
+                round(_rec_sort_val(r), 6),
+                round(float(r["gk_macro_f1"]), 6),
+                -round(_hn_sort_val(r), 6),
+                -round(abs(float(r["threshold"]) - 0.50), 6),
+            ),
+        )
+    else:
+        tier = "TIER2_MACRO_F1_FALLBACK"
+        best = max(
+            sweep_rows,
+            key=lambda r: (
+                round(float(r["gk_macro_f1"]), 6),
+                round(_rec_sort_val(r), 6),
+                -round(_hn_sort_val(r), 6),
+                -round(abs(float(r["threshold"]) - 0.50), 6),
+            ),
+        )
+
+    best_tau = float(best["threshold"])
+    best_metrics = _compute_gk_threshold_metrics(
+        y_eval_it, y_prob, best_tau, non_it_mask, hard_neg_mask, it_eval_bin_mask
+    )
+    return best_tau, tier, best_metrics, sweep_df
 
 
 def preprocess_df_for_features(df: pd.DataFrame) -> list[str]:
@@ -225,7 +369,7 @@ def _format_summary_markdown(
         f"- **MiniLM Skipped:** `{metadata['skip_minilm']}` | "
         f"**Overall PII Recall:** `{metadata['overall_pii_recall']:.4f}` (`{metadata['pii_status']}`)",
         "",
-        "## Part A — Gatekeeper & 3-Department Representation (Mean ± Std)",
+        "## Part A1 — Gatekeeper at Default Threshold (0.50, Mean ± Std)",
         "",
         "| Backend | GK Macro-F1 | GK PR-AUC | Overall FPR | Hard-Neg FPR | IT Recall | 3-Dept Macro-F1 | 3-Dept Acc |",
         "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
@@ -243,6 +387,32 @@ def _format_summary_markdown(
             f"| `{row['backend']}` | {_fmt(row, 'gk_macro_f1')} | {_fmt(row, 'gk_pr_auc')} | "
             f"{_fmt(row, 'gk_overall_fpr')} | {_fmt(row, 'gk_hard_negative_fpr')} | "
             f"{_fmt(row, 'gk_it_recall')} | {_fmt(row, 'dept3_macro_f1')} | {_fmt(row, 'dept3_accuracy')} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Part A2 — Gatekeeper at Calibrated Threshold (`tau_gk*`, Mean ± Std)",
+            "",
+            "| Backend | `tau_gk*` | GK Macro-F1 | Overall FPR | Hard-Neg FPR | IT Recall |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- |",
+        ]
+    )
+    for _, row in summary_df.iterrows():
+        lines.append(
+            f"| `{row['backend']}` | {_fmt(row, 'tau_gk_tuned')} | {_fmt(row, 'gk_macro_f1_tuned')} | "
+            f"{_fmt(row, 'gk_overall_fpr_tuned')} | {_fmt(row, 'gk_hard_negative_fpr_tuned')} | "
+            f"{_fmt(row, 'gk_it_recall_tuned')} |"
+        )
+
+    if metadata.get("winner_gatekeeper"):
+        wg = metadata["winner_gatekeeper"]
+        lines.extend(
+            [
+                "",
+                f"- **Selected Winner Artifact:** `{wg.get('artifact_path') or 'NOT_SAVED'}` | "
+                f"backend=`{wg['backend']}` | `tau_gk*={wg['threshold']:.2f}` | tier=`{wg['selection_tier']}`",
+            ]
         )
 
     lines.extend(
@@ -274,14 +444,27 @@ def run_e1(
     cache_dir: Path = PROCESSED_DIR / "embedding_cache",
     seeds: Sequence[int] = SEEDS,
     skip_minilm: bool = False,
+    save_gatekeeper_artifact: Path | None = None,
+    locked_gatekeeper_artifact: Path | None = None,
 ) -> dict[str, Any]:
-    """Execute Experiment E1 on val or sealed test split and persist all 6 outputs."""
+    """Execute Experiment E1 on val or sealed test split and persist all outputs."""
     if split not in ("val", "test"):
         raise ValueError(f"split must be 'val' or 'test', got {split!r}")
     if split == "test" and not allow_locked_test:
         raise PermissionError(
             "Refusing to evaluate locked test split without --allow-locked-test"
         )
+    if split == "test" and locked_gatekeeper_artifact is None:
+        raise ValueError(
+            "Refusing to retune gatekeeper threshold on locked test split without --locked-gatekeeper-artifact"
+        )
+
+    locked_gk: GatekeeperModel | None = None
+    frozen_tau_gk: float | None = None
+    if split == "test":
+        assert locked_gatekeeper_artifact is not None
+        locked_gk = GatekeeperModel.load(Path(locked_gatekeeper_artifact))
+        frozen_tau_gk = float(locked_gk.threshold)
 
     train_path = Path(splits_dir) / "train.csv"
     eval_path = (
@@ -350,9 +533,13 @@ def run_e1(
 
     backends = ["tfidf"] if skip_minilm else ["tfidf", "minilm"]
     per_seed_rows: list[dict[str, Any]] = []
+    sweep_frames: list[pd.DataFrame] = []
+    first_seed_models: dict[str, tuple[GatekeeperModel, dict[str, Any]]] = {}
+    seed_list = [int(s) for s in seeds]
+    first_seed = seed_list[0]
 
     for backend in backends:
-        for seed in [int(s) for s in seeds]:
+        for seed in seed_list:
             set_global_seed(seed)
 
             # Task A1: Binary Non-IT Gatekeeper
@@ -366,29 +553,31 @@ def run_e1(
                 texts=eval_texts if backend == "tfidf" else None,
                 X_emb=X_eval_emb if backend == "minilm" else None,
             )
-            y_pred = (y_prob >= 0.50).astype(np.int64)
-
-            gk_macro_f1 = float(f1_score(y_eval_it, y_pred, average="macro", zero_division=0))
+            m_def = _compute_gk_threshold_metrics(
+                y_eval_it, y_prob, 0.50, non_it_mask, hard_neg_mask, it_eval_bin_mask
+            )
             gk_pr_auc = (
                 float(average_precision_score(y_eval_it, y_prob))
                 if len(np.unique(y_eval_it)) > 1
                 else float("nan")
             )
-            gk_overall_fpr = (
-                float(np.sum((y_pred == 1) & non_it_mask) / np.sum(non_it_mask))
-                if np.any(non_it_mask)
-                else float("nan")
-            )
-            gk_hard_neg_fpr = (
-                float(np.sum((y_pred == 1) & hard_neg_mask) / np.sum(hard_neg_mask))
-                if np.any(hard_neg_mask)
-                else float("nan")
-            )
-            gk_it_recall = (
-                float(np.sum((y_pred == 1) & it_eval_bin_mask) / np.sum(it_eval_bin_mask))
-                if np.any(it_eval_bin_mask)
-                else float("nan")
-            )
+
+            if split == "val":
+                tau_tuned, sel_tier, m_tuned, sweep_df = calibrate_gatekeeper_threshold(
+                    y_eval_it, y_prob, non_it_mask, hard_neg_mask, it_eval_bin_mask
+                )
+                if seed == first_seed:
+                    sf = sweep_df.copy()
+                    sf.insert(0, "backend", backend)
+                    sf.insert(1, "seed", seed)
+                    sweep_frames.append(sf)
+            else:
+                assert frozen_tau_gk is not None
+                tau_tuned = float(frozen_tau_gk)
+                sel_tier = "FROZEN_FROM_LOCKED_ARTIFACT"
+                m_tuned = _compute_gk_threshold_metrics(
+                    y_eval_it, y_prob, tau_tuned, non_it_mask, hard_neg_mask, it_eval_bin_mask
+                )
 
             # Task A2: 3-Department IT-Only Representation
             if backend == "tfidf":
@@ -414,16 +603,37 @@ def run_e1(
             )
             dept3_accuracy = float(accuracy_score(y_eval_dept3, pred_dept3))
 
+            if seed == first_seed:
+                gk.threshold = float(tau_tuned)
+                gk.metadata["threshold"] = float(tau_tuned)
+                first_seed_models[backend] = (
+                    gk,
+                    {
+                        "backend": backend,
+                        "threshold": float(tau_tuned),
+                        "selection_tier": sel_tier,
+                        "gk_pr_auc": float(gk_pr_auc) if math.isfinite(gk_pr_auc) else None,
+                        "val_metrics_default_050": _json_safe(m_def),
+                        "val_metrics_tuned": _json_safe(m_tuned),
+                    },
+                )
+
             per_seed_rows.append(
                 {
                     "split": split,
                     "backend": backend,
                     "seed": seed,
-                    "gk_macro_f1": round(gk_macro_f1, 6),
-                    "gk_pr_auc": round(gk_pr_auc, 6) if np.isfinite(gk_pr_auc) else float("nan"),
-                    "gk_overall_fpr": round(gk_overall_fpr, 6) if np.isfinite(gk_overall_fpr) else float("nan"),
-                    "gk_hard_negative_fpr": round(gk_hard_neg_fpr, 6) if np.isfinite(gk_hard_neg_fpr) else float("nan"),
-                    "gk_it_recall": round(gk_it_recall, 6) if np.isfinite(gk_it_recall) else float("nan"),
+                    "gk_macro_f1": round(m_def["gk_macro_f1"], 6),
+                    "gk_pr_auc": round(gk_pr_auc, 6) if math.isfinite(gk_pr_auc) else float("nan"),
+                    "gk_overall_fpr": round(m_def["gk_overall_fpr"], 6) if math.isfinite(m_def["gk_overall_fpr"]) else float("nan"),
+                    "gk_hard_negative_fpr": round(m_def["gk_hard_negative_fpr"], 6) if math.isfinite(m_def["gk_hard_negative_fpr"]) else float("nan"),
+                    "gk_it_recall": round(m_def["gk_it_recall"], 6) if math.isfinite(m_def["gk_it_recall"]) else float("nan"),
+                    "tau_gk_tuned": round(tau_tuned, 2),
+                    "gk_selection_tier": sel_tier,
+                    "gk_macro_f1_tuned": round(m_tuned["gk_macro_f1"], 6),
+                    "gk_overall_fpr_tuned": round(m_tuned["gk_overall_fpr"], 6) if math.isfinite(m_tuned["gk_overall_fpr"]) else float("nan"),
+                    "gk_hard_negative_fpr_tuned": round(m_tuned["gk_hard_negative_fpr"], 6) if math.isfinite(m_tuned["gk_hard_negative_fpr"]) else float("nan"),
+                    "gk_it_recall_tuned": round(m_tuned["gk_it_recall"], 6) if math.isfinite(m_tuned["gk_it_recall"]) else float("nan"),
                     "dept3_macro_f1": round(dept3_macro_f1, 6),
                     "dept3_accuracy": round(dept3_accuracy, 6),
                 }
@@ -433,19 +643,71 @@ def run_e1(
     summary_df = _summarize_by_backend(per_seed_df)
     pii_metrics_df, fn_catalog_df, pii_summary = evaluate_pii_dataset(pii_df)
 
-    metadata: dict[str, Any] = {
-        "split": split,
-        "seeds": [int(s) for s in seeds],
-        "skip_minilm": bool(skip_minilm),
-        "n_train": int(len(train_df)),
-        "n_eval": int(len(eval_df)),
-        "n_hard_negatives": int(np.sum(hard_neg_mask)),
-        "n_pii_rows": pii_summary["n_pii_rows"],
-        "overall_pii_recall": pii_summary["overall_pii_recall"],
-        "pii_status": pii_summary["pii_status"],
-        "minilm_latency_ms": minilm_latency,
-        "executed_at_utc": datetime.now(timezone.utc).isoformat(),
-    }
+    winner_info: dict[str, Any] | None = None
+    if split == "val" and first_seed_models:
+        def _rank_key(item: tuple[str, tuple[GatekeeperModel, dict[str, Any]]]) -> tuple:
+            _, (_, info) = item
+            mt = info["val_metrics_tuned"]
+            tier_score = 1 if info["selection_tier"] == "TIER1_FPR_CONSTRAINED" else 0
+            hn_v = mt.get("gk_hard_negative_fpr")
+            hn_num = float(hn_v) if hn_v is not None else 0.0
+            rec_v = mt.get("gk_it_recall")
+            rec_num = float(rec_v) if rec_v is not None else 0.0
+            pr_v = info.get("gk_pr_auc")
+            pr_num = float(pr_v) if pr_v is not None else 0.0
+            return (
+                tier_score,
+                round(float(mt["gk_macro_f1"]), 6),
+                round(rec_num, 6),
+                -round(hn_num, 6),
+                round(pr_num, 6),
+            )
+
+        winner_backend, (winner_gk, w_meta) = max(first_seed_models.items(), key=_rank_key)
+        winner_info = dict(w_meta)
+        winner_info["artifact_path"] = None
+        if save_gatekeeper_artifact is not None:
+            art_path = Path(save_gatekeeper_artifact)
+            winner_gk.metadata.update(
+                {
+                    "threshold": float(winner_info["threshold"]),
+                    "threshold_source": "TUNED_ON_VAL",
+                    "selection_tier": winner_info["selection_tier"],
+                    "val_metrics_default_050": winner_info["val_metrics_default_050"],
+                    "val_metrics_tuned": winner_info["val_metrics_tuned"],
+                    "train_csv_sha256": _sha256_file(train_path),
+                    "val_csv_sha256": _sha256_file(eval_path),
+                }
+            )
+            winner_gk.save(art_path)
+            winner_info["artifact_path"] = str(art_path)
+    elif split == "test" and locked_gk is not None:
+        winner_info = {
+            "backend": locked_gk.backend,
+            "threshold": float(locked_gk.threshold),
+            "selection_tier": "FROZEN_FROM_LOCKED_ARTIFACT",
+            "artifact_path": str(locked_gatekeeper_artifact),
+        }
+
+    metadata: dict[str, Any] = _json_safe(
+        {
+            "split": split,
+            "seeds": seed_list,
+            "skip_minilm": bool(skip_minilm),
+            "n_train": int(len(train_df)),
+            "n_eval": int(len(eval_df)),
+            "n_hard_negatives": int(np.sum(hard_neg_mask)),
+            "n_pii_rows": pii_summary["n_pii_rows"],
+            "overall_pii_recall": pii_summary["overall_pii_recall"],
+            "pii_status": pii_summary["pii_status"],
+            "train_csv_sha256": _sha256_file(train_path),
+            "eval_csv_sha256": _sha256_file(eval_path),
+            "threshold_source": "TUNED_ON_VAL" if split == "val" else "FROZEN_FROM_LOCKED_ARTIFACT",
+            "winner_gatekeeper": winner_info,
+            "minilm_latency_ms": minilm_latency,
+            "executed_at_utc": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
@@ -460,6 +722,20 @@ def run_e1(
     summary_df.to_csv(summary_path, index=False, encoding="utf-8", lineterminator="\n")
     pii_metrics_df.to_csv(pii_metrics_path, index=False, encoding="utf-8", lineterminator="\n")
     fn_catalog_df.to_csv(fn_catalog_path, index=False, encoding="utf-8", lineterminator="\n")
+    outputs_map: dict[str, Path] = {
+        "per_seed": per_seed_path,
+        "summary": summary_path,
+        "pii_metrics": pii_metrics_path,
+        "fn_catalog": fn_catalog_path,
+        "summary_md": summary_md_path,
+        "metadata": metadata_path,
+    }
+    if sweep_frames:
+        sweep_path = out_path / f"e1_threshold_sweep_{split}.csv"
+        pd.concat(sweep_frames, ignore_index=True).to_csv(
+            sweep_path, index=False, encoding="utf-8", lineterminator="\n"
+        )
+        outputs_map["threshold_sweep"] = sweep_path
     summary_md_path.write_text(
         _format_summary_markdown(
             split=split,
@@ -477,14 +753,7 @@ def run_e1(
         "summary": summary_df,
         "pii_metrics": pii_metrics_df,
         "fn_catalog": fn_catalog_df,
-        "outputs": {
-            "per_seed": per_seed_path,
-            "summary": summary_path,
-            "pii_metrics": pii_metrics_path,
-            "fn_catalog": fn_catalog_path,
-            "summary_md": summary_md_path,
-            "metadata": metadata_path,
-        },
+        "outputs": outputs_map,
     }
 
 
@@ -502,12 +771,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cache-dir", type=Path, default=PROCESSED_DIR / "embedding_cache")
     parser.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS))
     parser.add_argument("--skip-minilm", action="store_true", default=False)
+    parser.add_argument("--save-gatekeeper-artifact", type=Path, default=None)
+    parser.add_argument("--locked-gatekeeper-artifact", type=Path, default=None)
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     args = parse_args(argv)
+    save_artifact = args.save_gatekeeper_artifact
+    if (
+        args.split == "val"
+        and save_artifact is None
+        and args.out_dir.resolve() == RESULTS_TABLES_DIR.resolve()
+    ):
+        save_artifact = DEFAULT_GATEKEEPER_ARTIFACT
     try:
         result = run_e1(
             split=args.split,
@@ -519,8 +797,10 @@ def main(argv: list[str] | None = None) -> int:
             cache_dir=args.cache_dir,
             seeds=args.seeds,
             skip_minilm=args.skip_minilm,
+            save_gatekeeper_artifact=save_artifact,
+            locked_gatekeeper_artifact=args.locked_gatekeeper_artifact,
         )
-    except PermissionError as exc:
+    except (PermissionError, ValueError) as exc:
         print(f"FIREWALL BLOCKED: {exc}", file=sys.stderr)
         return 1
 

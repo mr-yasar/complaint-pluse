@@ -63,8 +63,8 @@ _CONTEXT_SECRET_RE = re.compile(
 
 # Order 2: PASSWORD pattern (contextual disclosure with non-secret word guard)
 _PASSWORD_RE = re.compile(
-    r"(?i)(\b(?:temp(?:orary)?\s+password|new\s+password|current\s+password"
-    r"|ad\s+password|vpn\s+password|password|passwd|pwd|passcode|pin)"
+    r"(?i)(\b(?:temp(?:orary)?\s+pass(?:word|wd|code)?|new\s+pass(?:word|wd|code)?|current\s+pass(?:word|wd|code)?"
+    r"|ad\s+pass(?:word|wd|code)?|vpn\s+pass(?:word|wd|code)?|password|passwd|pwd|passcode|pass|pin)"
     r"\s*(?:is|was|:|=)\s*['\"]?)([^\s,;'\")\]]{4,})(['\"]?)"
 )
 

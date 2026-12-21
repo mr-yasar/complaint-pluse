@@ -1,0 +1,343 @@
+{
+  "config_source": "TUNED_ON_VAL",
+  "e3_metadata_path": "E:\\complaint pluse\\results\\tables\\e3_metadata_val.json",
+  "eoc_bootstrap_full_vs_p_only": {
+    "better_direction": "lower",
+    "ci_high": -266.66666666666674,
+    "ci_low": -1049.0,
+    "delta_a_minus_b": -617.7777777777776,
+    "is_significant_05": true,
+    "metric_name": "eoc_per_1000",
+    "model_a_name": "Full_CRS",
+    "model_b_name": "P_only",
+    "n_bootstrap": 1000,
+    "n_samples": 225,
+    "p_value_two_sided": 0.002,
+    "score_a": 1551.111111111111,
+    "score_b": 2168.8888888888887,
+    "seed": 42
+  },
+  "eval_summary": {
+    "abstained_error_capture_rate": 0.7352941176470589,
+    "auto_route_coverage": 0.6933333333333334,
+    "confidence_key": "top1_crs",
+    "crs_brier": 0.23168990221673388,
+    "crs_calibration": {
+      "accuracy": 0.8488888888888889,
+      "brier_climatology": 0.6666666666666667,
+      "brier_score": 0.23168990221673388,
+      "brier_skill_score": 0.6524651466748992,
+      "ece_adaptive_15": 0.1180125349436601,
+      "ece_fixed_10": 0.11478835758654529,
+      "log_loss": 0.4405483029307796,
+      "mce_fixed_10": 0.18447479158898028,
+      "mean_top1_confidence": 0.7359957582921394,
+      "n_bins_adaptive": 15,
+      "n_bins_fixed": 10,
+      "n_samples": 225,
+      "overconfidence_gap": -0.11289313059674955
+    },
+    "crs_ece_10": 0.11478835758654529,
+    "gate_counts": {
+      "GATE_1_NOVELTY": 23,
+      "GATE_2_LOW_CONFIDENCE": 43,
+      "GATE_3_LOW_MARGIN": 0,
+      "GATE_4_CONFLICT": 3,
+      "GATE_5_AUTO_ROUTE": 156
+    },
+    "gate_rates": {
+      "GATE_1_NOVELTY": 0.10222222222222223,
+      "GATE_2_LOW_CONFIDENCE": 0.19111111111111112,
+      "GATE_3_LOW_MARGIN": 0.0,
+      "GATE_4_CONFLICT": 0.013333333333333334,
+      "GATE_5_AUTO_ROUTE": 0.6933333333333334
+    },
+    "human_review_rate": 0.30666666666666664,
+    "multi_issue_breakdown": {
+      "multi_issue_caught_count": 3,
+      "multi_issue_caught_rate": 0.21428571428571427,
+      "multi_issue_gate4_count": 0,
+      "multi_issue_gate4_rate": 0.0,
+      "multi_issue_n": 14
+    },
+    "n_abstained_errors": 25,
+    "n_auto_routed": 156,
+    "n_human_review": 69,
+    "n_total": 225,
+    "n_total_errors": 34,
+    "novelty_breakdown": {
+      "known_accuracy": 0.912568306010929,
+      "known_aurc": 0.023197843958472318,
+      "known_auto_coverage": 0.7759562841530054,
+      "known_e_aurc": 0.019020731641720554,
+      "known_macro_f1": 0.9126366156399527,
+      "known_n": 183,
+      "known_selective_accuracy": 0.9507042253521126,
+      "known_selective_risk": 0.04929577464788737,
+      "unseen_catch_rate": 0.6666666666666666,
+      "unseen_caught_total": 28,
+      "unseen_gate1_recall": 0.16666666666666666,
+      "unseen_gate2_to_4_rescue_count": 21,
+      "unseen_leakage_rate": 0.33333333333333337,
+      "unseen_n": 42
+    },
+    "operational_cost": {
+      "all_manual_eoc_per_1000": 1000.0,
+      "blind_auto_eoc_per_1000": 3511.1111111111113,
+      "cost_spec": {
+        "cost_correct_auto": 0.0,
+        "cost_human_review": 1.0,
+        "cost_unseen_auto_leak": 15.0,
+        "cost_wrong_auto_known": 10.0
+      },
+      "eoc_per_1000": 1551.111111111111,
+      "n_correct_auto": 135,
+      "n_human_review": 69,
+      "n_total": 225,
+      "n_unseen_leak": 14,
+      "n_wrong_auto_known": 7,
+      "savings_vs_blind_auto_pct": 55.822784810126585,
+      "savings_vs_manual_pct": -55.11111111111111,
+      "total_cost": 349.0
+    },
+    "overall_accuracy": 0.8488888888888889,
+    "overall_macro_f1": 0.8504640626731605,
+    "per_class_f1": {
+      "APPLICATION": 0.8304093567251462,
+      "IT_ACCESS": 0.8450704225352113,
+      "NETWORK": 0.8759124087591241
+    },
+    "per_department_equity": {
+      "coverage_disparity": 0.039999999999999925,
+      "departments": {
+        "APPLICATION": {
+          "auto_route_coverage": 0.68,
+          "forced_recall": 0.9466666666666667,
+          "human_review_count": 24,
+          "selective_accuracy": 0.9607843137254902,
+          "selective_risk": 0.039215686274509776,
+          "support": 75
+        },
+        "IT_ACCESS": {
+          "auto_route_coverage": 0.72,
+          "forced_recall": 0.8,
+          "human_review_count": 21,
+          "selective_accuracy": 0.9444444444444444,
+          "selective_risk": 0.05555555555555558,
+          "support": 75
+        },
+        "NETWORK": {
+          "auto_route_coverage": 0.68,
+          "forced_recall": 0.8,
+          "human_review_count": 24,
+          "selective_accuracy": 0.9215686274509803,
+          "selective_risk": 0.07843137254901966,
+          "support": 75
+        }
+      },
+      "max_dept_coverage": 0.72,
+      "min_dept_coverage": 0.68
+    },
+    "risk_coverage": {
+      "accuracy_sla_table": [
+        {
+          "achieved_risk": 0.07650273224043716,
+          "achieved_selective_accuracy": 0.9234972677595629,
+          "is_achievable": true,
+          "max_coverage": 0.8133333333333334,
+          "n_selected": 183,
+          "target_selective_accuracy": 0.92
+        },
+        {
+          "achieved_risk": 0.045454545454545456,
+          "achieved_selective_accuracy": 0.9545454545454546,
+          "is_achievable": true,
+          "max_coverage": 0.6844444444444444,
+          "n_selected": 154,
+          "target_selective_accuracy": 0.95
+        },
+        {
+          "achieved_risk": 0.028368794326241134,
+          "achieved_selective_accuracy": 0.9716312056737588,
+          "is_achievable": true,
+          "max_coverage": 0.6266666666666667,
+          "n_selected": 141,
+          "target_selective_accuracy": 0.97
+        },
+        {
+          "achieved_risk": 0.01639344262295082,
+          "achieved_selective_accuracy": 0.9836065573770492,
+          "is_achievable": true,
+          "max_coverage": 0.5422222222222223,
+          "n_selected": 122,
+          "target_selective_accuracy": 0.98
+        }
+      ],
+      "aurc": 0.03831201673489166,
+      "coverage_operating_table": [
+        {
+          "actual_coverage": 0.5022222222222222,
+          "n_abstained": 112,
+          "n_selected": 113,
+          "oracle_risk_at_c": 0.0,
+          "selective_accuracy": 0.9823008849557522,
+          "selective_risk": 0.017699115044247787,
+          "target_coverage": 0.5
+        },
+        {
+          "actual_coverage": 0.6,
+          "n_abstained": 90,
+          "n_selected": 135,
+          "oracle_risk_at_c": 0.0,
+          "selective_accuracy": 0.9703703703703703,
+          "selective_risk": 0.02962962962962963,
+          "target_coverage": 0.6
+        },
+        {
+          "actual_coverage": 0.7022222222222222,
+          "n_abstained": 67,
+          "n_selected": 158,
+          "oracle_risk_at_c": 0.0,
+          "selective_accuracy": 0.9430379746835443,
+          "selective_risk": 0.056962025316455694,
+          "target_coverage": 0.7
+        },
+        {
+          "actual_coverage": 0.7511111111111111,
+          "n_abstained": 56,
+          "n_selected": 169,
+          "oracle_risk_at_c": 0.0,
+          "selective_accuracy": 0.9408284023668639,
+          "selective_risk": 0.05917159763313609,
+          "target_coverage": 0.75
+        },
+        {
+          "actual_coverage": 0.8,
+          "n_abstained": 45,
+          "n_selected": 180,
+          "oracle_risk_at_c": 0.0,
+          "selective_accuracy": 0.9277777777777778,
+          "selective_risk": 0.07222222222222222,
+          "target_coverage": 0.8
+        },
+        {
+          "actual_coverage": 0.8533333333333334,
+          "n_abstained": 33,
+          "n_selected": 192,
+          "oracle_risk_at_c": 0.005208333333333333,
+          "selective_accuracy": 0.9010416666666666,
+          "selective_risk": 0.09895833333333333,
+          "target_coverage": 0.85
+        },
+        {
+          "actual_coverage": 0.9022222222222223,
+          "n_abstained": 22,
+          "n_selected": 203,
+          "oracle_risk_at_c": 0.059113300492610835,
+          "selective_accuracy": 0.8817733990147784,
+          "selective_risk": 0.11822660098522167,
+          "target_coverage": 0.9
+        },
+        {
+          "actual_coverage": 0.9511111111111111,
+          "n_abstained": 11,
+          "n_selected": 214,
+          "oracle_risk_at_c": 0.10747663551401869,
+          "selective_accuracy": 0.8691588785046729,
+          "selective_risk": 0.1308411214953271,
+          "target_coverage": 0.95
+        },
+        {
+          "actual_coverage": 1.0,
+          "n_abstained": 0,
+          "n_selected": 225,
+          "oracle_risk_at_c": 0.1511111111111111,
+          "selective_accuracy": 0.8488888888888889,
+          "selective_risk": 0.1511111111111111,
+          "target_coverage": 1.0
+        }
+      ],
+      "e_aurc": 0.025936542978846372,
+      "full_coverage_accuracy": 0.8488888888888889,
+      "full_coverage_risk": 0.1511111111111111,
+      "n_correct": 191,
+      "n_errors": 34,
+      "n_samples": 225,
+      "normalized_e_aurc": 0.18694939147082326,
+      "oracle_aurc": 0.012375473756045287
+    },
+    "selective_accuracy": 0.9423076923076923,
+    "selective_macro_f1": 0.9424242424242424,
+    "selective_risk": 0.05769230769230771,
+    "selective_risk_lcb_95": 0.026716954185681173,
+    "selective_risk_ucb_95": 0.1066910275718608,
+    "status_counts": {
+      "AUTO_ROUTED": 156,
+      "CONFLICT_FLAGGED": 0,
+      "EMERGING_CANDIDATE": 23,
+      "HUMAN_REVIEW": 46,
+      "MULTI_ISSUE": 0
+    },
+    "status_rates": {
+      "AUTO_ROUTED": 0.6933333333333334,
+      "CONFLICT_FLAGGED": 0.0,
+      "EMERGING_CANDIDATE": 0.10222222222222223,
+      "HUMAN_REVIEW": 0.20444444444444446,
+      "MULTI_ISSUE": 0.0
+    },
+    "uncertainty_comparison": {
+      "margin": {
+        "aurc": 0.040243634808817964,
+        "e_aurc": 0.027868161052772678,
+        "normalized_e_aurc": 0.20087240440932816,
+        "oracle_aurc": 0.012375473756045287
+      },
+      "neg_entropy": {
+        "aurc": 0.0368749867343681,
+        "e_aurc": 0.024499512978322813,
+        "normalized_e_aurc": 0.1765913462856069,
+        "oracle_aurc": 0.012375473756045287
+      },
+      "top1_crs": {
+        "aurc": 0.03831201673489166,
+        "e_aurc": 0.025936542978846372,
+        "normalized_e_aurc": 0.18694939147082326,
+        "oracle_aurc": 0.012375473756045287
+      }
+    }
+  },
+  "executed_at_utc": "2026-12-21T08:15:28.337507+00:00",
+  "figures": {
+    "cost_coverage_pareto": "E:\\complaint pluse\\results\\figures\\e4_cost_coverage_pareto_val.png",
+    "gate_waterfall": "E:\\complaint pluse\\results\\figures\\e4_gate_waterfall_val.png",
+    "risk_coverage": "E:\\complaint pluse\\results\\figures\\e4_risk_coverage_val.png"
+  },
+  "n_error_catalog_rows": 24,
+  "routing_config": {
+    "alpha": 0.75,
+    "beta": 0.0,
+    "config_version": "e4_production_v1",
+    "enable_gate1_novelty": true,
+    "enable_gate4_conflict": true,
+    "gamma": 0.25,
+    "tau_conf": 0.6,
+    "tau_disagree_override_conf": 0.85,
+    "tau_margin": 0.05,
+    "tau_multi_margin": 0.25,
+    "tau_nov": 0.41
+  },
+  "routing_config_path": "E:\\complaint pluse\\results\\models\\e4_routing_config.json",
+  "routing_config_sha256": "3b4cd93a37502111ba3444b12d1aeabf5c87d8eac65607ab2864c26b0d231b58",
+  "rules_sha256": "1b68a7b055b9e74e9d19c5f8996c8665172716b88aa123ab9949e89153ccb2f0",
+  "seed": 42,
+  "selection_tier": "TIER1_SLA_AND_UNSEEN_SAFE",
+  "split": "val",
+  "targets": {
+    "max_unseen_leakage": 0.5,
+    "min_coverage": 0.5,
+    "min_dept_coverage": 0.25,
+    "target_selective_accuracy": 0.95,
+    "target_ucb_accuracy": 0.88
+  },
+  "used_fallback": false
+}

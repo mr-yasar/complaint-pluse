@@ -1,0 +1,52 @@
+{
+  "split": "val",
+  "seeds": [
+    42,
+    101,
+    202,
+    303,
+    404
+  ],
+  "skip_minilm": false,
+  "n_train": 1400,
+  "n_eval": 300,
+  "n_hard_negatives": 20,
+  "n_pii_rows": 100,
+  "overall_pii_recall": 0.944162,
+  "pii_status": "WARNING",
+  "train_csv_sha256": "29468032b93500780d47ae1a692205fde621d4a52eac66008748728a94bcc1ac",
+  "eval_csv_sha256": "99a102bee83db664c440f0903b189ab9a7f5773a38ef55b03c2ce5bf9886ed8f",
+  "threshold_source": "TUNED_ON_VAL",
+  "winner_gatekeeper": {
+    "backend": "tfidf",
+    "threshold": 0.44,
+    "selection_tier": "TIER1_FPR_CONSTRAINED",
+    "gk_pr_auc": 0.9630203273200257,
+    "val_metrics_default_050": {
+      "threshold": 0.5,
+      "gk_macro_f1": 0.8194254445964433,
+      "gk_overall_fpr": 0.16,
+      "gk_hard_negative_fpr": 0.1,
+      "gk_it_recall": 0.8577777777777778
+    },
+    "val_metrics_tuned": {
+      "threshold": 0.44,
+      "gk_macro_f1": 0.8153949429402552,
+      "gk_overall_fpr": 0.2,
+      "gk_hard_negative_fpr": 0.1,
+      "gk_it_recall": 0.8711111111111111
+    },
+    "artifact_path": "E:\\complaint pluse\\results\\models\\e1_gatekeeper.joblib"
+  },
+  "minilm_latency_ms": {
+    "count": 20,
+    "min_ms": 6.247,
+    "median_ms": 8.921,
+    "mean_ms": 10.879,
+    "p95_ms": 18.482,
+    "max_ms": 37.52,
+    "target_ms": 50.0,
+    "meets_target": true
+  },
+  "executed_at_utc": "2026-12-21T08:30:46.058751+00:00"
+}

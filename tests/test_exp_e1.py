@@ -301,6 +301,7 @@ def test_e1_cli_main_exits_0_on_val_and_allows_test_with_flag(tmp_path: Path) ->
         tmp_path, n_train_per_class=4, n_val_per_class=4, populate_locked_test=True
     )
 
+    art_path = tmp_path / "e1_gk.joblib"
     rc_val = e1_cli_main(
         [
             "--split", "val",
@@ -311,15 +312,18 @@ def test_e1_cli_main_exits_0_on_val_and_allows_test_with_flag(tmp_path: Path) ->
             "--cache-dir", str(tmp_path / "cache"),
             "--seeds", "42",
             "--skip-minilm",
+            "--save-gatekeeper-artifact", str(art_path),
         ]
     )
     assert rc_val == 0
+    assert art_path.exists()
     assert (out_dir / "e1_summary_val.md").exists()
 
     rc_test = e1_cli_main(
         [
             "--split", "test",
             "--allow-locked-test",
+            "--locked-gatekeeper-artifact", str(art_path),
             "--splits-dir", str(splits_dir),
             "--pii-eval-dir", str(pii_dir),
             "--locked-dir", str(locked_dir),
@@ -331,6 +335,56 @@ def test_e1_cli_main_exits_0_on_val_and_allows_test_with_flag(tmp_path: Path) ->
     )
     assert rc_test == 0
     assert (out_dir / "e1_summary_test.md").exists()
+
+
+def test_e1_test_split_refuses_to_retune_without_locked_gatekeeper_artifact(tmp_path: Path) -> None:
+    """Locked test E1 refuses to execute without --locked-gatekeeper-artifact."""
+    splits_dir, pii_dir, locked_dir, out_dir, _ = _build_e1_fixture(
+        tmp_path, n_train_per_class=4, n_val_per_class=4, populate_locked_test=True
+    )
+    with pytest.raises(ValueError, match="locked-gatekeeper-artifact"):
+        run_e1(
+            split="test",
+            allow_locked_test=True,
+            splits_dir=splits_dir,
+            pii_eval_dir=pii_dir,
+            locked_dir=locked_dir,
+            out_dir=out_dir,
+            cache_dir=tmp_path / "cache",
+            seeds=[42],
+            skip_minilm=True,
+            locked_gatekeeper_artifact=None,
+        )
+
+
+def test_e1_val_threshold_calibration_and_artifact_reload_applies_tuned_tau(tmp_path: Path) -> None:
+    """Saving E1 winner artifact embeds tuned tau_gk* and GatekeeperModel.load applies it."""
+    from core.gatekeeper import GatekeeperModel
+
+    splits_dir, pii_dir, locked_dir, out_dir, _ = _build_e1_fixture(
+        tmp_path, n_train_per_class=8, n_val_per_class=6, include_hard_negatives=True
+    )
+    art_path = tmp_path / "winner_gk.joblib"
+    result = run_e1(
+        split="val",
+        splits_dir=splits_dir,
+        pii_eval_dir=pii_dir,
+        locked_dir=locked_dir,
+        out_dir=out_dir,
+        cache_dir=tmp_path / "cache",
+        seeds=[42],
+        skip_minilm=True,
+        save_gatekeeper_artifact=art_path,
+    )
+    assert art_path.exists()
+    assert art_path.stat().st_size < 200 * 1024
+    assert (out_dir / "e1_threshold_sweep_val.csv").exists()
+    loaded = GatekeeperModel.load(art_path)
+    expected_tau = float(result["metadata"]["winner_gatekeeper"]["threshold"])
+    assert loaded.threshold == pytest.approx(expected_tau, abs=1e-9)
+    assert loaded.metadata["threshold_source"] == "TUNED_ON_VAL"
+    pred, prob = loaded.predict_one("Okta MFA locked out", "SSO authenticator token failed.")
+    assert pred == int(prob >= expected_tau)
 
 
 def test_preprocess_df_for_features_strips_html_and_masks_raw_pii() -> None:
