@@ -1,0 +1,4 @@
+config,tp,fp,fn,precision,recall,f1,fpr,spam_suppression_rate,cron_storm_suppression_rate,mean_lead_time_buckets
+Classical_Z_Only,2,0,1,1.0,0.6667,0.8,0.0,1.0,1.0,0.0
+Ensemble_No_Spam_Cron_Guards,3,2,0,0.6,1.0,0.75,0.0084,0.0,0.0,0.0
+Full_3Signal_Guarded_Detector,3,0,0,1.0,1.0,1.0,0.0,1.0,1.0,0.0

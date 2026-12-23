@@ -1,0 +1,11 @@
+{
+  "executed": true,
+  "failed": 0,
+  "fk_errors": 0,
+  "ingested": 12,
+  "median_latency_ms": 10.927850031293929,
+  "p95_latency_ms": 15.088569992803967,
+  "passed": true,
+  "polled": 12,
+  "raw_pii_db_leaks": 0
+}

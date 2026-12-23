@@ -1,0 +1,11 @@
+{
+  "greeting_strip_n": 108,
+  "label_shuffle_collapsed": true,
+  "label_shuffle_seed": 999,
+  "label_shuffle_val_f1": 0.49286472461375164,
+  "legacy_greeting_flip_rate": 0.0,
+  "legacy_typo_flip_rate": 0.02,
+  "typo_noise_n": 50,
+  "winner_greeting_flip_rate": 0.0,
+  "winner_typo_flip_rate": 0.04
+}

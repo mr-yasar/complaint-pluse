@@ -1,0 +1,5 @@
+retrieval_mode,active_recall_at_1,active_recall_at_3,active_mrr,active_ndcg_at_3,governance_leak_rate,out_of_scope_abstention_rate,cross_dept_contamination_rate,zero_unresolved_slot_rate,pending_approval_lock_rate,mean_latency_ms
+DENSE_ONLY,1.0,1.0,1.0,1.0,0.0,1.0,0.0,1.0,1.0,0.7514861046931602
+BM25F_ONLY,1.0,1.0,1.0,1.0,0.0,1.0,0.0,1.0,1.0,0.7315361047706878
+HYBRID_RRF,1.0,1.0,1.0,1.0,0.0,1.0,0.0,1.0,1.0,0.7115861161663715
+HYBRID_LINEAR,1.0,1.0,1.0,1.0,0.0,1.0,0.0,1.0,1.0,0.7123249977464892

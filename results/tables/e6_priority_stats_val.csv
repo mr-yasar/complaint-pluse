@@ -1,0 +1,5 @@
+comparison,metric,hybrid_val,baseline_val,diff_hybrid_minus_base,ci95_low,ci95_high,p_raw,p_holm,significant_05
+Hybrid_Full_Governed vs Rules_Only_Default,qwk,0.4749,0.0571,0.4177,0.2994,0.5382,0.001998,0.007992,True
+Hybrid_Full_Governed vs Rules_Only_Default,expected_sla_cost,1.3844,5.2844,-3.9,-4.5267,-3.3066,0.001998,0.007992,True
+Hybrid_Full_Governed vs MiniLM_Only,qwk,0.4749,0.4993,-0.0245,-0.0802,0.023,0.34965,0.699301,False
+Hybrid_Full_Governed vs MiniLM_Only,expected_sla_cost,1.3844,1.3533,0.0311,-0.1067,0.1645,0.665335,0.699301,False

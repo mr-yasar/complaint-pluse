@@ -1,0 +1,198 @@
+{
+  "as_of_date": "2026-12-22",
+  "atc_mae": 0.046839826839826834,
+  "coupled_cascade_verified": true,
+  "created_at_utc": "2026-12-22T16:19:43.629598+00:00",
+  "experiment": "E6_OPS_INTELLIGENCE",
+  "figures": {
+    "e6_atc_real_slice_calibration_val.png": {
+      "height_px": 1525,
+      "width_px": 3031
+    },
+    "e6_drift_7regime_and_page_hinkley_val.png": {
+      "height_px": 1601,
+      "width_px": 3892
+    },
+    "e6_priority_ablation_confusion_val.png": {
+      "height_px": 1537,
+      "width_px": 3411
+    },
+    "e6_sop_hybrid_rrf_abstention_val.png": {
+      "height_px": 1540,
+      "width_px": 3691
+    },
+    "e6_spike_3signal_timeline_val.png": {
+      "height_px": 2248,
+      "width_px": 3332
+    },
+    "e6_summarizer_4way_ablation_val.png": {
+      "height_px": 1531,
+      "width_px": 3030
+    }
+  },
+  "latency_ms": {
+    "mean_ms": 19.233556003309786,
+    "median_ms": 15.937099989969283,
+    "n_samples": 25,
+    "p95_ms": 38.52997999638316
+  },
+  "locked_priority_thresholds": {
+    "config_version": "e6_priority_locked_v1",
+    "p1_min": 58.0,
+    "p2_min": 49.13,
+    "p3_min": 28.0,
+    "w_ml": 1.0,
+    "w_rule": 0.0
+  },
+  "manifest_artifact_count": 11,
+  "n_eval_it": 225,
+  "n_train_it": 1050,
+  "page_hinkley_alarm": true,
+  "page_hinkley_alarm_window_idx": 5,
+  "priority_forensic": {
+    "label_shuffle_sanity_check": {
+      "passed": true,
+      "seed": 999,
+      "shuffled_accuracy": 0.22666666666666666,
+      "shuffled_macro_f1": 0.19865202436412283,
+      "shuffled_qwk": -0.08908560128072329
+    },
+    "locked_thresholds": {
+      "config_version": "e6_priority_locked_v1",
+      "p1_min": 58.0,
+      "p2_min": 49.13,
+      "p3_min": 28.0,
+      "w_ml": 1.0,
+      "w_rule": 0.0
+    },
+    "oob_optimism_audit": {
+      "evaluated": true,
+      "mean_in_qwk": 0.49041271399534303,
+      "mean_in_sla_cost": 1.4387333333333336,
+      "mean_oob_qwk": 0.43355445054674563,
+      "mean_oob_sla_cost": 1.5825078698586788,
+      "n_resamples": 100,
+      "qwk_optimism_gap": 0.0568582634485974,
+      "sla_cost_optimism_gap": 0.1437745365253451
+    },
+    "overfitting_audit_ml_only": {
+      "cv_folds": 5,
+      "cv_macro_f1": 0.4636751224149699,
+      "cv_qwk": 0.24979398526213714,
+      "overfit_warn": true,
+      "train_accuracy": 0.6742857142857143,
+      "train_macro_f1": 0.6452928475557786,
+      "train_qwk": 0.535371790871682,
+      "train_sla_cost": 1.4057142857142857,
+      "train_val_f1_gap": 0.15394104786619733,
+      "train_val_qwk_gap": 0.11959115293099931,
+      "val_accuracy": 0.5688888888888889,
+      "val_macro_f1": 0.4913517996895813,
+      "val_qwk": 0.41578063794068265,
+      "val_sla_cost": 1.7266666666666666
+    },
+    "split": "val"
+  },
+  "redteam_passed": 12,
+  "redteam_total": 12,
+  "seed": 42,
+  "sop_bootstrap_tests": [
+    {
+      "baseline_val": 1.0,
+      "comparison": "HYBRID_RRF vs DENSE_ONLY",
+      "diff": 0.0,
+      "metric": "active_recall_at_1",
+      "p_holm": 1.0,
+      "p_raw": 1.0,
+      "rrf_val": 1.0
+    },
+    {
+      "baseline_val": 1.0,
+      "comparison": "HYBRID_RRF vs BM25F_ONLY",
+      "diff": 0.0,
+      "metric": "active_recall_at_1",
+      "p_holm": 1.0,
+      "p_raw": 1.0,
+      "rrf_val": 1.0
+    }
+  ],
+  "sop_meta": {
+    "as_of_date": "2026-12-22",
+    "modes": [
+      "DENSE_ONLY",
+      "BM25F_ONLY",
+      "HYBRID_RRF",
+      "HYBRID_LINEAR"
+    ],
+    "n_queries": 36,
+    "sops_sha256": "ca4a28d1e460d3cc0bb6c82eaabf0ae7e71466d8145447600b7808377604db62"
+  },
+  "spike_full_summary": {
+    "cron_storm_suppression_rate": 1.0,
+    "f1": 1.0,
+    "false_positive_rate": 0.0,
+    "fn": 0,
+    "fp": 0,
+    "mean_lead_time_buckets": 0.0,
+    "n_scenarios": 5,
+    "precision": 1.0,
+    "recall": 1.0,
+    "spam_suppression_rate": 1.0,
+    "tp": 3
+  },
+  "split": "val",
+  "static_scan_counts": {
+    "mock_usage": 0,
+    "not_implemented": 0,
+    "pass_only_stubs": 0,
+    "skips_xfails": 0,
+    "todo_fixme": 0
+  },
+  "static_scan_passed": true,
+  "summarizer_paired_tests": [
+    {
+      "comparison": "submod_mmr vs lead_k",
+      "mean_diff": 0.106,
+      "metric": "mean_pairwise_redundancy",
+      "p_holm": 0.907093,
+      "p_raw": 0.453546
+    },
+    {
+      "comparison": "submod_mmr vs lead_k",
+      "mean_diff": 0.1153,
+      "metric": "centroid_coverage",
+      "p_holm": 0.131868,
+      "p_raw": 0.032967
+    },
+    {
+      "comparison": "submod_mmr vs personalized_lexrank_topk",
+      "mean_diff": -0.2735,
+      "metric": "mean_pairwise_redundancy",
+      "p_holm": 0.131868,
+      "p_raw": 0.035964
+    },
+    {
+      "comparison": "submod_mmr vs personalized_lexrank_topk",
+      "mean_diff": 0.0057,
+      "metric": "centroid_coverage",
+      "p_holm": 0.907093,
+      "p_raw": 0.755245
+    }
+  ],
+  "summarizer_sample_summaries": [
+    {
+      "cluster_index": 0,
+      "cluster_label": "IT_ACCESS :: security / medical / data",
+      "faithfulness": 1.0,
+      "n_emails": 29,
+      "summary_text": "Steps have been taken to secure the data, such as updating firewalls and limiting user access, but the breaches have not been fully resolved. Support Needed for Security Breach in Medical Data System An unauthorized access attempt has been detected on our hospital system, posing a risk to the security of medical data."
+    },
+    {
+      "cluster_index": 1,
+      "cluster_label": "IT_ACCESS :: reset / expire / change",
+      "faithfulness": 1.0,
+      "n_emails": 23,
+      "summary_text": "password reset for external account re expire days hi user getting suggest which steps resolve please further regards solution engineering engineering center tower wing thursday pm expire days importance high dear expire days change pc press ctrl alt delete choose change thanks ext information transmitted content communication confidential intended intended recipient affiliates subsidiaries intend"
+    }
+  ]
+}

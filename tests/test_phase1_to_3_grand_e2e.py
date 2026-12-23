@@ -837,7 +837,7 @@ def test_requirements_txt_covers_all_third_party_imports_in_repo() -> None:
     }
 
     stdlib = getattr(sys, "stdlib_module_names", set())
-    local_pkgs = {"core", "config", "scripts", "experiments"}
+    local_pkgs = {"core", "config", "scripts", "experiments", "api"}
     missing: list[str] = []
 
     for subdir in ("core", "config", "scripts", "experiments"):

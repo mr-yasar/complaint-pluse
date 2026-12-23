@@ -1,0 +1,6 @@
+model_name,backend,tau_star,train_f1,cv_f1,val_f1,train_val_gap,val_pr_auc,val_brier,val_ece_10,it_recall,it_recall_ci95,overall_fpr,hard_neg_fpr,gk_eoc_per_1000,oob_eoc_gap,artifact_kb
+Legacy_TFIDF_Baseline,tfidf,0.44,0.9723,0.8891,0.8154,0.1569,0.963,0.1317,0.1033,0.8711,"[0.820, 0.912]",0.2,0.1,1030.0,0.0,173.33
+Regularized_TFIDF_CV,tfidf,0.45,0.9399,0.8891,0.8216,0.1183,0.9627,0.1394,0.1117,0.8667,"[0.815, 0.908]",0.1733,0.1,1056.67,13.82,37.11
+Regularized_MiniLM_CV,minilm,0.4,0.9109,0.8596,0.7848,0.1261,0.9642,0.1421,0.0676,0.8311,"[0.776, 0.878]",0.2,0.05,1323.33,51.59,3.9
+Convex_Hybrid_CV,hybrid_ensemble,0.47,0.944,0.8946,0.801,0.143,0.9673,0.1336,0.076,0.84,"[0.785, 0.885]",0.1733,0.1,1256.67,25.7,40.78
+Stacked_Hybrid_CV,stacked_hybrid,0.5,0.9417,0.8997,0.8085,0.1333,0.9699,0.1137,0.0808,0.8622,"[0.810, 0.904]",0.2,0.1,1096.67,43.89,41.12

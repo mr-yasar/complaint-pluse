@@ -1,0 +1,17 @@
+{
+  "all_gates_passed": false,
+  "backup_path": null,
+  "backup_sha256": "75cc2fd4599093ec9ca4959fc918532ea70dd46610e0b22a9551dbdd876e7d2a",
+  "gates": {
+    "cost_non_regression": false,
+    "fpr_caps_satisfied": true,
+    "gap_reduced_by_0_02": true,
+    "label_shuffle_collapsed": true,
+    "pr_auc_non_regression": true,
+    "size_under_200kb": true
+  },
+  "promoted": false,
+  "promoted_sha256": null,
+  "rollback_dry_run_passed": false,
+  "winner_candidate": "Regularized_TFIDF_CV"
+}

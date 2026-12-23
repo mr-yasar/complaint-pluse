@@ -1,0 +1,47 @@
+{
+  "diagnostic_fp_count": 0,
+  "diagnostic_fps": [],
+  "diagnostic_tokens_checked": 25,
+  "fn": 0,
+  "fp": 2,
+  "overall_f1": 0.9949494949494949,
+  "overall_precision": 0.9899497487437185,
+  "overall_recall": 1.0,
+  "redos_all_under_10ms": true,
+  "redos_max_ms": 1.564,
+  "redos_timings": [
+    {
+      "length_chars": 20000,
+      "median_ms": 0.239,
+      "payload": "a_20k",
+      "under_10ms": true
+    },
+    {
+      "length_chars": 20000,
+      "median_ms": 1.223,
+      "payload": "at_4k",
+      "under_10ms": true
+    },
+    {
+      "length_chars": 20006,
+      "median_ms": 0.509,
+      "payload": "pass_20k",
+      "under_10ms": true
+    },
+    {
+      "length_chars": 10004,
+      "median_ms": 0.743,
+      "payload": "phone_5k",
+      "under_10ms": true
+    },
+    {
+      "length_chars": 18000,
+      "median_ms": 1.564,
+      "payload": "ip_6k",
+      "under_10ms": true
+    }
+  ],
+  "tp": 197,
+  "unicode_evasion_caught": 5,
+  "unicode_evasion_total": 5
+}

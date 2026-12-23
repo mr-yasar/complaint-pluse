@@ -1,0 +1,407 @@
+{
+  "schema_version": "priority_v1",
+  "version": "1.0.0",
+  "priority_levels": ["P1", "P2", "P3", "P4"],
+  "sla_minutes": {
+    "P1": 15,
+    "P2": 60,
+    "P3": 240,
+    "P4": 1440
+  },
+  "severity_weights": {
+    "P1": 100.0,
+    "P2": 66.67,
+    "P3": 33.33,
+    "P4": 0.0
+  },
+  "fusion_weights": {
+    "w_rule": 0.5,
+    "w_ml": 0.5
+  },
+  "subject_boost": 1.2,
+  "factor_caps": {
+    "severity": 40.0,
+    "blast_radius": 25.0,
+    "critical_asset": 20.0,
+    "spike_boost": 15.0
+  },
+  "context_bonuses": {
+    "multi_issue_detected": 6.0,
+    "emerging_candidate": 5.0,
+    "conflict_flagged": 3.0
+  },
+  "spike_boosts": {
+    "NONE": 0.0,
+    "WATCH": 5.0,
+    "SPIKE": 10.0,
+    "CRITICAL_OUTAGE": 15.0
+  },
+  "thresholds": {
+    "p1_min": 68.0,
+    "p2_min": 46.0,
+    "p3_min": 22.0
+  },
+  "asymmetric_cost_matrix": [
+    [0.0, 4.0, 10.0, 16.0],
+    [2.0, 0.0, 4.0, 9.0],
+    [5.0, 1.5, 0.0, 3.0],
+    [8.0, 3.0, 1.0, 0.0]
+  ],
+  "hard_floor_policies": {
+    "security_breach_floor": "P1",
+    "outage_plus_enterprise_blast_floor": "P1",
+    "critical_outage_spike_floor": "P1",
+    "active_spike_floor": "P2"
+  },
+  "deescalation_guard": {
+    "penalty": -22.0,
+    "patterns": [
+      {
+        "guard_id": "DEESC_NOT_URGENT",
+        "pattern": "\\b(?:not\\s+urgent|no\\s+rush|non[\\s-]?urgent|low\\s+priority|when\\s+you\\s+have\\s+time|no\\s+immediate\\s+action)\\b",
+        "description": "Explicit requester non-urgency phrasing."
+      },
+      {
+        "guard_id": "DEESC_FYI_RESOLVED",
+        "pattern": "\\b(?:fyi\\s+only|for\\s+your\\s+information\\s+only|already\\s+resolved|resolved\\s+now|issue\\s+resolved|no\\s+longer\\s+occurring)\\b",
+        "description": "Informational notice or self-resolved incident."
+      },
+      {
+        "guard_id": "DEESC_PLANNED_MAINT",
+        "pattern": "\\b(?:planned\\s+maintenance|scheduled\\s+maintenance|maintenance\\s+window|expected\\s+downtime|planned\\s+downtime)\\b",
+        "description": "Planned maintenance activity rather than unplanned outage."
+      },
+      {
+        "guard_id": "DEESC_TEST_DRILL",
+        "pattern": "\\b(?:test\\s+alert|drill\\s+only|tabletop\\s+exercise|fire\\s+drill|simulation\\s+only|mock\\s+incident)\\b",
+        "description": "Simulated drill or test alert."
+      }
+    ]
+  },
+  "rules": [
+    {
+      "rule_id": "SEV_SEC_BREACH_01",
+      "factor": "severity",
+      "tag": "SECURITY_BREACH",
+      "weight": 35.0,
+      "pattern": "\\b(?:security\\s+breach|data\\s+breach|ransomware|malware\\s+outbreak|active\\s+intrusion|compromised\\s+(?:account|credentials?|server|domain))\\b",
+      "exclude_pattern": "\\b(?:training|awareness|policy\\s+pdf|webinar|mock|drill|simulation)\\b",
+      "description": "Confirmed or suspected active security breach or ransomware."
+    },
+    {
+      "rule_id": "SEV_SEC_EXFIL_02",
+      "factor": "severity",
+      "tag": "SECURITY_BREACH",
+      "weight": 32.0,
+      "pattern": "\\b(?:unauthorized\\s+access|data\\s+exfiltration|credential\\s+leak|exposed\\s+(?:secrets?|keys?|database)|privilege\\s+escalation\\s+attack|phishing\\s+compromise)\\b",
+      "exclude_pattern": "\\b(?:training|quiz|prevent|policy|template|false\\s+positive)\\b",
+      "description": "Unauthorized access, credential exposure, or exfiltration."
+    },
+    {
+      "rule_id": "SEV_SEC_DDOS_03",
+      "factor": "severity",
+      "tag": "SECURITY_BREACH",
+      "weight": 30.0,
+      "pattern": "\\b(?:ddos\\s+attack|brute[\\s-]?force\\s+attack|zero[\\s-]?day\\s+exploit|sql\\s+injection\\s+attack|intrusion\\s+detected)\\b",
+      "exclude_pattern": "\\b(?:penetration\\s+test|pentest|authorized\\s+scan|training|drill)\\b",
+      "description": "Active cyber attack indicator."
+    },
+    {
+      "rule_id": "SEV_OUTAGE_01",
+      "factor": "severity",
+      "tag": "TOTAL_OUTAGE",
+      "weight": 28.0,
+      "pattern": "\\b(?:complete\\s+outage|total\\s+outage|system\\s+down|server\\s+outage|network\\s+down|service\\s+unavailable|hard\\s+down|production\\s+down|prod\\s+down)\\b",
+      "exclude_pattern": "\\b(?:prevent|avoid|past\\s+outage|post[\\s-]?mortem|summary\\s+of)\\b",
+      "description": "Total or production service outage."
+    },
+    {
+      "rule_id": "SEV_OUTAGE_02",
+      "factor": "severity",
+      "tag": "TOTAL_OUTAGE",
+      "weight": 25.0,
+      "pattern": "\\b(?:all\\s+services?\\s+(?:down|offline|unreachable)|offline\\s+since|unreachable\\s+for\\s+all|critical\\s+outage|major\\s+outage|p1\\s+incident|sev[\\s-]?1)\\b",
+      "exclude_pattern": "\\b(?:resolved|restored|previous|archived)\\b",
+      "description": "Major multi-service outage or Sev-1 marker."
+    },
+    {
+      "rule_id": "SEV_OUTAGE_03",
+      "factor": "severity",
+      "tag": "TOTAL_OUTAGE",
+      "weight": 24.0,
+      "pattern": "\\b(?:http\\s+50[234]|503\\s+service\\s+unavailable|502\\s+bad\\s+gateway|504\\s+gateway\\s+timeout|connection\\s+refused\\s+across)\\b",
+      "exclude_pattern": "\\b(?:staging|sandbox|dev\\s+env|local\\s+machine|test\\s+environment)\\b",
+      "description": "Gateway or service unavailability HTTP 5xx signal."
+    },
+    {
+      "rule_id": "SEV_DATA_LOSS_01",
+      "factor": "severity",
+      "tag": "DATA_LOSS_CORRUPTION",
+      "weight": 26.0,
+      "pattern": "\\b(?:data\\s+loss|data\\s+corruption|corrupted\\s+database|dropped\\s+table|deleted\\s+production|backup\\s+failure|restore\\s+failed)\\b",
+      "exclude_pattern": "\\b(?:retention\\s+policy|how\\s+to|sandbox|test\\s+db)\\b",
+      "description": "Active data loss, corruption, or failed recovery."
+    },
+    {
+      "rule_id": "SEV_DATA_LOSS_02",
+      "factor": "severity",
+      "tag": "DATA_LOSS_CORRUPTION",
+      "weight": 22.0,
+      "pattern": "\\b(?:ora-00600|ora-01555|sqlstate\\s+deadlock|replication\\s+lag\\s+critical|split[\\s-]?brain|disk\\s+array\\s+degraded)\\b",
+      "exclude_pattern": null,
+      "description": "Severe database or storage integrity fault."
+    },
+    {
+      "rule_id": "SEV_BLOCKER_01",
+      "factor": "severity",
+      "tag": "COMPLETE_BLOCKER",
+      "weight": 18.0,
+      "pattern": "\\b(?:work\\s+stopped|unable\\s+to\\s+work|completely\\s+blocked|cannot\\s+proceed|halted\\s+operations|business\\s+impacted|sla\\s+breach|deadline\\s+blocked)\\b",
+      "exclude_pattern": null,
+      "description": "Hard operational blocker halting work."
+    },
+    {
+      "rule_id": "SEV_BLOCKER_02",
+      "factor": "severity",
+      "tag": "COMPLETE_BLOCKER",
+      "weight": 16.0,
+      "pattern": "\\b(?:urgent|critical\\s+issue|emergency|immediately|asap|high\\s+priority|sev[\\s-]?2|p2\\s+incident)\\b",
+      "exclude_pattern": "\\b(?:not\\s+urgent|non[\\s-]?urgent|no\\s+rush)\\b",
+      "description": "Explicit urgency or Sev-2 indicator."
+    },
+    {
+      "rule_id": "SEV_CRASH_01",
+      "factor": "severity",
+      "tag": "PRODUCTION_CRASH",
+      "weight": 16.0,
+      "pattern": "\\b(?:production\\s+crash|keeps?\\s+crashing|unhandled\\s+exception|http\\s+500|fatal\\s+error|kernel\\s+panic|blue\\s+screen|system\\s+freeze|frozen\\s+ui)\\b",
+      "exclude_pattern": null,
+      "description": "Repeated application or system crash."
+    },
+    {
+      "rule_id": "SEV_CRASH_02",
+      "factor": "severity",
+      "tag": "PRODUCTION_CRASH",
+      "weight": 14.0,
+      "pattern": "\\b(?:ora-\\d{4,5}|batch\\s+job\\s+failed|payroll\\s+failed|settlement\\s+failed|timeout\\s+errors?|gateway\\s+failure)\\b",
+      "exclude_pattern": null,
+      "description": "Critical batch, Oracle, or gateway failure."
+    },
+    {
+      "rule_id": "SEV_AUTH_LOCK_01",
+      "factor": "severity",
+      "tag": "AUTH_LOCKOUT",
+      "weight": 12.0,
+      "pattern": "\\b(?:locked\\s+out|account\\s+locked|cannot\\s+log\\s*in|unable\\s+to\\s+log\\s*in|login\\s+fail(?:ed|ing|ure)|sso\\s+fail(?:ed|ing|ure)|mfa\\s+(?:blocked|failing|failed|rejected))\\b",
+      "exclude_pattern": null,
+      "description": "User authentication lockout preventing access."
+    },
+    {
+      "rule_id": "SEV_AUTH_LOCK_02",
+      "factor": "severity",
+      "tag": "AUTH_LOCKOUT",
+      "weight": 10.0,
+      "pattern": "\\b(?:password\\s+(?:is\\s+)?expired|token\\s+expired|access\\s+denied|permission\\s+denied|revoked\\s+access|403\\s+forbidden)\\b",
+      "exclude_pattern": null,
+      "description": "Credential expiration or access denial."
+    },
+    {
+      "rule_id": "SEV_DEGRADED_01",
+      "factor": "severity",
+      "tag": "DEGRADED_PERFORMANCE",
+      "weight": 9.0,
+      "pattern": "\\b(?:high\\s+latency|packet\\s+loss|intermittent\\s+(?:drops?|disconnects?|issue)|very\\s+slow|severe\\s+lag|degraded\\s+performance|frequent\\s+disconnects?|flapping)\\b",
+      "exclude_pattern": null,
+      "description": "Degraded throughput, latency, or intermittent drops."
+    },
+    {
+      "rule_id": "SEV_REQUEST_LOW_01",
+      "factor": "severity",
+      "tag": "GENERAL_REQUEST_INQUIRY",
+      "weight": -8.0,
+      "pattern": "\\b(?:general\\s+question|how\\s+(?:do|can)\\s+i|feature\\s+request|enhancement\\s+request|documentation\\s+update|informational\\s+query|minor\\s+cosmetic|typo\\s+in|password\\s+question)\\b",
+      "exclude_pattern": null,
+      "description": "Low-severity inquiry, cosmetic bug, or enhancement request."
+    },
+    {
+      "rule_id": "BLAST_ENT_01",
+      "factor": "blast_radius",
+      "tag": "ENTERPRISE_BLAST",
+      "weight": 22.0,
+      "pattern": "\\b(?:entire\\s+company|company[\\s-]?wide|enterprise[\\s-]?wide|organization[\\s-]?wide|org[\\s-]?wide|all\\s+employees|all\\s+users|everyone\\s+is\\s+(?:affected|down|blocked|unable))\\b",
+      "exclude_pattern": null,
+      "description": "Enterprise-wide or all-user blast radius."
+    },
+    {
+      "rule_id": "BLAST_ENT_02",
+      "factor": "blast_radius",
+      "tag": "ENTERPRISE_BLAST",
+      "weight": 20.0,
+      "pattern": "\\b(?:all\\s+offices?|all\\s+branches|global\\s+outage|all\\s+customers?|external\\s+customers?\\s+impacted|hundreds\\s+of\\s+users|thousands\\s+of\\s+users)\\b",
+      "exclude_pattern": null,
+      "description": "Global, multi-office, or external customer blast radius."
+    },
+    {
+      "rule_id": "BLAST_ENT_03",
+      "factor": "blast_radius",
+      "tag": "ENTERPRISE_BLAST",
+      "weight": 19.0,
+      "pattern": "\\b(?:(?:[1-9]\\d{2,})\\s+users\\s+affected|(?:5[0-9]|[6-9]\\d)\\s+users\\s+affected|widespread\\s+(?:outage|issue|impact)|everyone\\s+on\\s+the\\s+network)\\b",
+      "exclude_pattern": null,
+      "description": "Quantified 50+ affected users or widespread impact."
+    },
+    {
+      "rule_id": "BLAST_SITE_01",
+      "factor": "blast_radius",
+      "tag": "MULTI_SITE_DEPT",
+      "weight": 14.0,
+      "pattern": "\\b(?:entire\\s+department|whole\\s+department|multiple\\s+offices?|multiple\\s+sites?|branch\\s+office|regional\\s+office|entire\\s+building|whole\\s+building)\\b",
+      "exclude_pattern": null,
+      "description": "Department-wide, building-wide, or multi-site impact."
+    },
+    {
+      "rule_id": "BLAST_SITE_02",
+      "factor": "blast_radius",
+      "tag": "MULTI_SITE_DEPT",
+      "weight": 13.0,
+      "pattern": "\\b(?:(?:[2-4]\\d|1[0-9])\\s+users\\s+affected|multiple\\s+teams?|several\\s+departments?|finance\\s+department|hr\\s+department|sales\\s+department|engineering\\s+department)\\b",
+      "exclude_pattern": null,
+      "description": "10-49 affected users or named business department."
+    },
+    {
+      "rule_id": "BLAST_SITE_03",
+      "factor": "blast_radius",
+      "tag": "MULTI_SITE_DEPT",
+      "weight": 12.0,
+      "pattern": "\\b(?:all\\s+remote\\s+workers|remote\\s+staff\\s+affected|call\\s+center|warehouse\\s+operations|hospital\\s+wing|trading\\s+floor)\\b",
+      "exclude_pattern": null,
+      "description": "Operational cohort or remote workforce impact."
+    },
+    {
+      "rule_id": "BLAST_TEAM_01",
+      "factor": "blast_radius",
+      "tag": "TEAM_FLOOR",
+      "weight": 9.0,
+      "pattern": "\\b(?:my\\s+team|our\\s+team|entire\\s+team|whole\\s+team|colleagues?\\s+affected|several\\s+users|multiple\\s+users|everyone\\s+here)\\b",
+      "exclude_pattern": null,
+      "description": "Single team or multi-user local impact."
+    },
+    {
+      "rule_id": "BLAST_TEAM_02",
+      "factor": "blast_radius",
+      "tag": "TEAM_FLOOR",
+      "weight": 8.0,
+      "pattern": "\\b(?:floor\\s+\\d+|\\d+(?:st|nd|rd|th)\\s+floor|conference\\s+room|wing\\s+[a-z0-9]|subnet|vlan\\s+\\d+)\\b",
+      "exclude_pattern": null,
+      "description": "Localized floor, wing, or VLAN impact."
+    },
+    {
+      "rule_id": "BLAST_TEAM_03",
+      "factor": "blast_radius",
+      "tag": "TEAM_FLOOR",
+      "weight": 7.0,
+      "pattern": "\\b(?:[2-9]\\s+users\\s+affected|two\\s+colleagues|shared\\s+workstation|kiosk\\s+terminals?)\\b",
+      "exclude_pattern": null,
+      "description": "Small group (2-9 users) impact."
+    },
+    {
+      "rule_id": "ASSET_IAM_01",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_IDENTITY",
+      "weight": 15.0,
+      "pattern": "\\b(?:active\\s+directory|domain\\s+controller|okta|azure\\s+ad|entra\\s+id|sso\\s+provider|identity\\s+provider|ldap\\s+server|saml|kerberos)\\b",
+      "exclude_pattern": null,
+      "description": "Enterprise identity and SSO infrastructure."
+    },
+    {
+      "rule_id": "ASSET_VPN_02",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_NETWORK",
+      "weight": 14.0,
+      "pattern": "\\b(?:vpn\\s+gateway|vpn\\s+concentrator|anyconnect|globalprotect|wireguard\\s+gateway|ipsec\\s+tunnel|remote\\s+access\\s+gateway)\\b",
+      "exclude_pattern": null,
+      "description": "Enterprise remote access VPN gateway."
+    },
+    {
+      "rule_id": "ASSET_NETCORE_03",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_NETWORK",
+      "weight": 16.0,
+      "pattern": "\\b(?:core\\s+firewall|core\\s+router|core\\s+switch|dns\\s+server|internal\\s+nameserver|dhcp\\s+server|bgp\\s+peer|load\\s+balancer|wan\\s+uplink)\\b",
+      "exclude_pattern": null,
+      "description": "Core routing, DNS, DHCP, or firewall infrastructure."
+    },
+    {
+      "rule_id": "ASSET_DB_04",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_DATABASE",
+      "weight": 18.0,
+      "pattern": "\\b(?:production\\s+(?:db|database)|prod\\s+(?:db|database)|oracle\\s+db|sql\\s+server|mysql\\s+cluster|primary\\s+database|warehouse\\s+db)\\b",
+      "exclude_pattern": null,
+      "description": "Production relational or warehouse database."
+    },
+    {
+      "rule_id": "ASSET_ERP_05",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_BUSINESS_APP",
+      "weight": 15.0,
+      "pattern": "\\b(?:sap\\s+erp|erp\\s+system|erp\\s+portal|billing\\s+system|payroll\\s+system|general\\s+ledger|invoice\\s+processing|finance\\s+system)\\b",
+      "exclude_pattern": null,
+      "description": "Core ERP, billing, or payroll business platform."
+    },
+    {
+      "rule_id": "ASSET_PAYMENT_06",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_REVENUE",
+      "weight": 18.0,
+      "pattern": "\\b(?:payment\\s+gateway|checkout\\s+service|customer\\s+portal|client[\\s-]?facing\\s+api|pos\\s+terminal|point\\s+of\\s+sale|merchant\\s+portal)\\b",
+      "exclude_pattern": null,
+      "description": "Revenue-generating payment or customer portal."
+    },
+    {
+      "rule_id": "ASSET_MAIL_07",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_COMMS",
+      "weight": 12.0,
+      "pattern": "\\b(?:exchange\\s+server|email\\s+server|mail\\s+gateway|outlook\\s+365|microsoft\\s+365|google\\s+workspace\\s+mail)\\b",
+      "exclude_pattern": null,
+      "description": "Enterprise email and collaboration backbone."
+    },
+    {
+      "rule_id": "ASSET_CLOUD_08",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_INFRA",
+      "weight": 16.0,
+      "pattern": "\\b(?:kubernetes\\s+cluster|k8s\\s+prod|production\\s+cluster|aws\\s+prod|azure\\s+prod|gcp\\s+prod|hypervisor|vmware\\s+esxi|vcenter)\\b",
+      "exclude_pattern": null,
+      "description": "Cloud orchestration or virtualization platform."
+    },
+    {
+      "rule_id": "ASSET_BACKUP_09",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_STORAGE",
+      "weight": 13.0,
+      "pattern": "\\b(?:backup\\s+server|disaster\\s+recovery|dr\\s+site|san\\s+storage|nas\\s+cluster|object\\s+storage|archive\\s+vault)\\b",
+      "exclude_pattern": null,
+      "description": "Backup, disaster recovery, or shared storage array."
+    },
+    {
+      "rule_id": "ASSET_PAM_10",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_IDENTITY",
+      "weight": 15.0,
+      "pattern": "\\b(?:secrets?\\s+vault|cyberark|privileged\\s+access|pam\\s+portal|root\\s+ca|certificate\\s+authority|pki\\s+server|hsm)\\b",
+      "exclude_pattern": null,
+      "description": "Privileged access, secrets vault, or PKI infrastructure."
+    },
+    {
+      "rule_id": "ASSET_API_11",
+      "factor": "critical_asset",
+      "tag": "CRITICAL_INFRA",
+      "weight": 14.0,
+      "pattern": "\\b(?:api\\s+gateway|auth\\s+service|reverse\\s+proxy|ingress\\s+controller|message\\s+broker|production\\s+server|prod\\s+server)\\b",
+      "exclude_pattern": null,
+      "description": "Core API gateway, ingress, or production server."
+    }
+  ]
+}

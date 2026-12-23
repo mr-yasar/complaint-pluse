@@ -1,0 +1,5 @@
+retrieval_mode,n_active_queries,perturbed_top1_hits,perturbed_top1_retention
+DENSE_ONLY,18,18,1.0
+BM25F_ONLY,18,18,1.0
+HYBRID_RRF,18,18,1.0
+HYBRID_LINEAR,18,18,1.0

@@ -1,0 +1,19 @@
+{
+  "gates": {
+    "cost_non_regression": false,
+    "fpr_caps_satisfied": true,
+    "gap_reduced_by_0_02": true,
+    "pr_auc_non_regression": true
+  },
+  "legacy_eoc": 1030.0,
+  "legacy_gap": 0.15690670170076115,
+  "promoted": false,
+  "winner_eoc": 1056.6666666666667,
+  "winner_gap": 0.11854244647033974,
+  "winner_hard_neg_fpr": 0.1,
+  "winner_name": "Regularized_TFIDF_CV",
+  "winner_overall_fpr": 0.17333333333333334,
+  "winner_pr_auc": 0.9627462323390341,
+  "winner_tau": 0.455,
+  "winner_val_f1": 0.8216039053532658
+}

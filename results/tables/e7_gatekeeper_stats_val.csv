@@ -1,0 +1,5 @@
+candidate,eoc_diff_vs_legacy,eoc_ci95_low,eoc_ci95_high,bootstrap_p_raw,mcnemar_p_raw,bootstrap_p_holm,mcnemar_p_holm
+Regularized_TFIDF_CV,26.67,-76.67,130.0,0.827173,1.0,1.0,1.0
+Regularized_MiniLM_CV,293.33,20.0,593.33,0.041958,0.107752,0.125874,0.431009
+Convex_Hybrid_CV,226.67,63.33,400.0,0.003996,0.179688,0.015984,0.539062
+Stacked_Hybrid_CV,66.67,-100.0,200.0,0.533467,0.6875,1.0,1.0

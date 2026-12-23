@@ -1,0 +1,39 @@
+{
+  "path1_outage_skip": {
+    "action": "SKIPPED_NO_RETRAIN_REQUIRED",
+    "drift_status": "TRANSIENT_OUTAGE_SKEW",
+    "passed": true
+  },
+  "path2_monopoly_block": {
+    "max_officer_share": 0.9,
+    "passed": true,
+    "reasons": [
+      "single_officer_monopoly:0.900>0.700"
+    ]
+  },
+  "path3_conflict_quarantine": {
+    "conflict_rate": 1.0,
+    "passed": true,
+    "quarantined": 12
+  },
+  "path4_bad_candidate_rejected": {
+    "passed": true,
+    "rejection_reasons": [
+      "macro_f1_non_regression",
+      "per_dept_recall_non_regression",
+      "overfit_gap_ok",
+      "canary_smoke_pass"
+    ]
+  },
+  "path5_acid_crash_abort": {
+    "passed": true,
+    "zero_split_brain": true
+  },
+  "path6_promote_backup_auto_rollback": {
+    "auto_rollback_triggered": true,
+    "entry_count": 6,
+    "passed": true,
+    "registry_integrity_ok": true,
+    "sqlite_backup_integrity_ok": true
+  }
+}

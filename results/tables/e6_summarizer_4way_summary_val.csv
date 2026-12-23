@@ -1,0 +1,5 @@
+method,n_clusters,extractive_faithfulness,mean_pairwise_redundancy,centroid_coverage,diagnostic_token_recall,email_coverage_ratio,pool_token_recall,mean_latency_ms
+lead_k,6,1.0,0.2709,0.3377,0.0,0.0901,0.0344,0.0
+uniform_lexrank_topk,6,1.0,0.6404,0.4489,0.0,0.0824,0.0869,1.03
+personalized_lexrank_topk,6,1.0,0.6504,0.4473,0.0,0.0824,0.0892,0.9
+personalized_lexrank_submod_mmr,6,1.0,0.3769,0.4529,0.0,0.1231,0.0742,5.62

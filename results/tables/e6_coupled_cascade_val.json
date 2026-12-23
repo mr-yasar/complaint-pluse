@@ -1,0 +1,30 @@
+{
+  "cascade_verified": true,
+  "state_a_quiet": {
+    "active_spike_level": "NONE",
+    "draft_outcome": "GROUNDED_SOP_DRAFT",
+    "drift_status": "HEALTHY",
+    "hard_floor_applied": null,
+    "outage_override_applied": false,
+    "priority_level": "P1",
+    "priority_score": 62.0675
+  },
+  "state_b_live_outage": {
+    "active_spike_level": "CRITICAL_OUTAGE",
+    "cluster_psi": 0.39450412204178514,
+    "detected_alerts_count": 1,
+    "draft_id": 1,
+    "draft_outcome": "OUTAGE_ADVISORY_DRAFT",
+    "drift_retrain_scope": "MONITOR_OUTAGE_RECOVERY",
+    "drift_snapshot_id": 1,
+    "drift_status": "TRANSIENT_OUTAGE_SKEW",
+    "hard_floor_applied": null,
+    "non_spiking_cluster_psi": 0.0433212333524438,
+    "outage_disambiguation_applied": true,
+    "outage_override_applied": true,
+    "priority_level": "P1",
+    "priority_score": 62.0675,
+    "summary_faithfulness": 1.0,
+    "summary_preview": "Cisco AnyConnect VPN tunnel dropping with DNS timeout error code ERR-423 on office floor 24."
+  }
+}

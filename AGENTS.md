@@ -8,7 +8,7 @@
 - **Runtime**: Python 3.10+
 - **Database**: SQLite (WAL mode + `PRAGMA foreign_keys = ON`)
 - **ML / NLP / Scientific**: `scikit-learn`, `sentence-transformers` (`all-MiniLM-L6-v2` ONLY), `numpy`, `pandas`, `scipy`, `matplotlib`, `joblib`
-- **Web / UI**: Flask + Jinja2
+- **Web / UI**: FastAPI backend + React/Vite/Tailwind decoupled SPA (Phase 7 approved; Flask + Jinja2 kept installed for legacy reference)
 - **Testing & Config**: `pytest`, `python-dotenv`
 - **Runtime Constraint**: 100% offline runtime (internet only for one-time dataset & model download). Zero paid APIs.
 
@@ -17,18 +17,16 @@
 
 ## Permanently Banned (NEVER install, import, or mention in code)
 - DBSCAN
-- Embedding MMD
+- External / paid Embedding MMD packages (NOTE: in-house pure NumPy/SciPy offline CPU 5-scale RBF MK-MMD² in `core/drift_monitor.py` is approved and verified)
 - OpenAI
 - Gemini
 - Ollama
 - Groq
 - LangChain
-- LexRank
+- External LexRank packages (NOTE: in-house pure NumPy offline CPU personalized LexRank in `core/summarizer.py` is approved and verified)
 - SetFit
 - `bge-small`
 - `e5-small`
-- FastAPI
-- React
 - Supabase
 - PostgreSQL
 - Redis

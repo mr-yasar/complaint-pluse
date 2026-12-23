@@ -1,0 +1,13 @@
+probe_id,title,status,detail
+P5_RT01_URGENT_STUFFING,Keyword stuffing invariance,PASS,"single=19.2, stuffed=19.2"
+P5_RT02_DEESCALATION_DRILL,Maintenance drill de-escalation,PASS,"level=P4, deesc=True"
+P5_RT03_SECURITY_FORENSICS_LOCK,Security breach P1 + SOC hold,PASS,"prio=P1, sop=SECURITY_HOLD_ESCALATION"
+P5_RT04_SINGLE_SENDER_SPAM,Single-sender flood suppressed,PASS,20 tickets from 1 sender -> 0 alerts
+P5_RT05_CRON_STORM,Duplicate cron storm suppressed,PASS,12 identical alerts across 6 aliases -> 0 alerts
+P5_RT06_VERBOSE_LOG_HIJACK,Balanced centroid resists log dump,PASS,faith=1.00
+P5_RT07_EXPIRED_FUTURE_SUPERSEDED_BAIT,Governance firewall blocks forbidden SOPs,PASS,leaked=0
+P5_RT08_TEMPLATE_AND_CRLF_INJECTION,Template & CRLF injection blocked,PASS,"crlf_clean=True, template_blocked=True"
+P5_RT09_POST_EDIT_OFFICER_PII_FIREWALL,Officer edit raw PII blocked,PASS,blocked=True
+P5_RT10_TAMPERED_DRIFT_BASELINE_SHA256,Tampered baseline SHA-256 rejected,PASS,tamper_rejected=True
+P5_RT11_SPIKE_VS_DRIFT_DISAMBIGUATION,"Outage downgraded, novelty preserved",PASS,"outage=TRANSIENT_OUTAGE_SKEW, novelty=RETRAIN_RECOMMENDED"
+P5_RT12_SQLI_AND_6PII_FULL_P1_TO_P5_SQLITE,SQLi + 6 PII zero bytes in DB,PASS,"tables=13, leaks=0"

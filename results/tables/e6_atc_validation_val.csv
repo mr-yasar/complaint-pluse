@@ -1,0 +1,6 @@
+slice_name,n_samples,true_accuracy,atc_predicted_accuracy,signed_error,abs_error
+known_it_only,183,0.9126,0.9126,0.0,0.0
+all_it,225,0.8489,0.8711,0.0222,0.0222
+PUBLIC_ANONYMIZED,99,0.7374,0.8081,0.0707,0.0707
+PUBLIC_SYNTHETIC,90,0.9222,0.9,-0.0222,0.0222
+VAL_UNSEEN,42,0.5714,0.6905,0.119,0.119

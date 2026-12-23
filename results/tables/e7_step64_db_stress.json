@@ -1,0 +1,185 @@
+{
+  "batch_vs_per_row": {
+    "micro_batch_32": {
+      "n_rows": 150,
+      "speedup_vs_per_row_x": 1.21,
+      "txns": 5,
+      "wall_ms": 41.93,
+      "writes_per_sec": 3577.53
+    },
+    "per_row": {
+      "n_rows": 150,
+      "txns": 150,
+      "wall_ms": 50.72,
+      "writes_per_sec": 2957.36
+    }
+  },
+  "created_at_utc": "2026-12-23T04:17:56.464431+00:00",
+  "dlq_poison_pill_proof": {
+    "last_replay_summary": {
+      "inspected": 1,
+      "pending_retry_count": 0,
+      "permanent_failure_count": 1,
+      "replayed_count": 0
+    },
+    "passed": true,
+    "permanent_failure_count": 1,
+    "replayed_count": 2
+  },
+  "figures": {
+    "e7_step64_sqlite_scale_keyset_val.png": {
+      "height_px": 1601,
+      "size_kb": 211.76,
+      "width_px": 3989
+    },
+    "e7_step64_wal_contention_batch_val.png": {
+      "height_px": 1600,
+      "size_kb": 203.48,
+      "width_px": 3989
+    }
+  },
+  "observability_rotation_proof": {
+    "db_canary_leaks": 0,
+    "forged_lines": 0,
+    "invalid_json_lines": 0,
+    "log_canary_leaks": 0,
+    "passed": true,
+    "ring_canary_leaks": 0,
+    "rotated_file_count": 6,
+    "total_lines": 247
+  },
+  "scale_50k_rows": {
+    "after_indexes": {
+      "deep_page_offset_45k": {
+        "max_ms": 94.528,
+        "p50_ms": 66.826,
+        "p95_ms": 85.706
+      },
+      "dept_active_queue": {
+        "max_ms": 0.775,
+        "p50_ms": 0.622,
+        "p95_ms": 0.703
+      },
+      "dept_p1_critical": {
+        "max_ms": 0.771,
+        "p50_ms": 0.658,
+        "p95_ms": 0.716
+      },
+      "global_human_review": {
+        "max_ms": 0.631,
+        "p50_ms": 0.591,
+        "p95_ms": 0.617
+      }
+    },
+    "before_indexes": {
+      "deep_page_offset_45k": {
+        "max_ms": 100.717,
+        "p50_ms": 84.784,
+        "p95_ms": 98.059
+      },
+      "dept_active_queue": {
+        "max_ms": 16.307,
+        "p50_ms": 9.816,
+        "p95_ms": 12.821
+      },
+      "dept_p1_critical": {
+        "max_ms": 8.213,
+        "p50_ms": 6.3,
+        "p95_ms": 7.874
+      },
+      "global_human_review": {
+        "max_ms": 4.864,
+        "p50_ms": 4.425,
+        "p95_ms": 4.743
+      }
+    },
+    "deep_page_keyset_cursor": {
+      "max_ms": 1.09,
+      "p50_ms": 0.83,
+      "p95_ms": 0.962
+    },
+    "explain_query_plan": [
+      "SEARCH complaints USING INDEX idx_complaints_status_created_id (routing_status=?)"
+    ],
+    "keyset_vs_offset_speedup_x": 89.091,
+    "uses_index": true
+  },
+  "step": "PHASE6_STEP6_4",
+  "wal_24_thread_contention": {
+    "concurrent_backup_drill": {
+      "backup_path": "C:\\Users\\MD7161~1.YAS\\AppData\\Local\\Temp\\cp_s64_stress_y0f_4c1o\\backups\\wal_stress_drill_backup_20261223T041751Z_20888.db",
+      "dst_complaints": 94,
+      "dst_emails": 138,
+      "fk_error_count": 0,
+      "integrity_ok": true,
+      "passed": true,
+      "row_parity_ok": true,
+      "sha256": "809ce11a3845ab590eb0641c4a0faf8630150d26ef9de672290ef82f688f517c",
+      "src_complaints": 94,
+      "src_emails": 138
+    },
+    "health": {
+      "db_size_bytes": 532480,
+      "dlq_counts_by_status": {
+        "DISCARDED": 0,
+        "PENDING": 0,
+        "PERMANENT_FAILURE": 0,
+        "REPLAYED": 0
+      },
+      "foreign_keys": true,
+      "index_count": 13,
+      "integrity_ok": true,
+      "journal_mode": "wal",
+      "retry_stats": {
+        "failed_after_retries": 0,
+        "max_retry_depth": 0,
+        "max_wait_ms": 798.126,
+        "total_batch_txns": 0,
+        "total_busy_errors": 0,
+        "total_retries": 0,
+        "total_rows_committed": 180,
+        "total_write_txns": 180
+      },
+      "status": "HEALTHY",
+      "table_counts": {
+        "audit_logs": 132,
+        "complaints": 132,
+        "emails_ingested": 190,
+        "reply_drafts": 132,
+        "sops": 0,
+        "spike_alerts": 0
+      },
+      "wal_bloat_warning": false,
+      "wal_size_bytes": 4342512
+    },
+    "maintenance": {
+      "busy": 0,
+      "checkpoint_mode": "PASSIVE",
+      "checkpointed_pages": 871,
+      "log_pages": 871,
+      "optimized": true
+    },
+    "readers_query_only": {
+      "ops": 180,
+      "p50_ms": 5.726,
+      "p95_ms": 23.987
+    },
+    "retry_stats": {
+      "failed_after_retries": 0,
+      "max_retry_depth": 0,
+      "max_wait_ms": 798.126,
+      "total_batch_txns": 0,
+      "total_busy_errors": 0,
+      "total_retries": 0,
+      "total_rows_committed": 180,
+      "total_write_txns": 180
+    },
+    "total_ops": 360,
+    "unhandled_errors": [],
+    "writers": {
+      "ops": 180,
+      "p50_ms": 0.977,
+      "p95_ms": 140.338
+    }
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "created_at_utc": "2026-12-22T17:10:03.589727+00:00",
+  "figures": {
+    "e7_priority_ordinal_regularization_val.png": {
+      "height_px": 1593,
+      "size_kb": 263.99,
+      "width_px": 3931
+    },
+    "e7_shadow_retrain_security_val.png": {
+      "height_px": 1542,
+      "size_kb": 200.21,
+      "width_px": 3930
+    }
+  },
+  "gatekeeper_fine_cv": {
+    "gates": {
+      "cost_non_regression": false,
+      "fpr_caps_satisfied": true,
+      "gap_reduced_by_0_02": true,
+      "pr_auc_non_regression": true
+    },
+    "legacy_eoc": 1030.0,
+    "legacy_gap": 0.15690670170076115,
+    "promoted": false,
+    "winner_eoc": 1056.6666666666667,
+    "winner_gap": 0.11854244647033974,
+    "winner_hard_neg_fpr": 0.1,
+    "winner_name": "Regularized_TFIDF_CV",
+    "winner_overall_fpr": 0.17333333333333334,
+    "winner_pr_auc": 0.9627462323390341,
+    "winner_tau": 0.455,
+    "winner_val_f1": 0.8216039053532658
+  },
+  "priority_oob_audit": {
+    "mean_in_qwk": 0.43639851085564657,
+    "mean_oob_qwk": 0.3914880095428858,
+    "n_resamples": 100,
+    "qwk_optimism_gap": 0.04491050131276075
+  },
+  "priority_shuffled_qwk": -0.05237020316027108,
+  "priority_verdict": {
+    "artifact_size_bytes": 196165,
+    "canary_checks": {
+      "canary_prio_cosmetic": true,
+      "canary_prio_outage": true,
+      "canary_prio_ransomware": true
+    },
+    "candidate_metrics": {
+      "C": 0.02,
+      "architecture": "pca_multiclass_lr",
+      "ml_train_f1": 0.4358769789687756,
+      "ml_train_val_gap": 0.009316658641598807,
+      "ml_val_f1": 0.4265603203271768,
+      "p1_recall": 0.6470588235294118,
+      "pca_components": 64,
+      "val_macro_f1": 0.4065417554581641,
+      "val_qwk": 0.4266163284568193,
+      "val_sla_cost": 1.768888888888889
+    },
+    "champion_metrics": {
+      "ml_train_f1": 0.6452928475557786,
+      "ml_train_val_gap": 0.15394104786619733,
+      "ml_val_f1": 0.4913517996895813,
+      "p1_recall": 0.7352941176470589,
+      "val_macro_f1": 0.43667207645282585,
+      "val_qwk": 0.4799800112436755,
+      "val_sla_cost": 1.3844444444444444
+    },
+    "created_utc": "2026-12-22T17:09:23.971564+00:00",
+    "gate_checks": {
+      "canary_smoke_pass": true,
+      "cooldown_ok": true,
+      "label_shuffle_collapsed": true,
+      "overfit_gap_ok": true,
+      "p1_recall_non_regression": false,
+      "qwk_non_regression": false,
+      "size_under_200kb": true,
+      "sla_cost_non_regression": false
+    },
+    "label_shuffle_collapsed": true,
+    "metric_deltas": {
+      "gap_delta": -0.1446,
+      "qwk_delta": -0.0534,
+      "sla_cost_delta": 0.3844
+    },
+    "per_class_deltas": {
+      "p1_recall": -0.0882
+    },
+    "promoted": false,
+    "promotion_receipt": null,
+    "rejection_reasons": [
+      "qwk_non_regression",
+      "sla_cost_non_regression",
+      "p1_recall_non_regression"
+    ],
+    "retrain_scope": "FULL_PIPELINE_RETRAIN",
+    "shadow_passed": false,
+    "target_component": "priority_bundle"
+  },
+  "registry_integrity": {
+    "entry_count": 2,
+    "errors": [],
+    "integrity_ok": true,
+    "snapshots_checked": 3
+  },
+  "six_paths_all_passed": true,
+  "step": "PHASE6_STEP6_2",
+  "summarizer_cluster1_excerpt": "password reset july pm re expire days dear password reset for external user sent thursday february automatic your password expire days la va sa director contact va password reset for sent wednesday february password reset for hi tried today log into using address or ad password but work also requested password reset ap",
+  "summarizer_cluster1_has_footer": false,
+  "summarizer_mean_coverage": 0.45508333333333334,
+  "summarizer_mean_redundancy": 0.4921333333333333
+}

@@ -1,0 +1,4 @@
+source_type,n_samples,qwk,macro_f1,within_1_tier_accuracy,p1_recall,expected_sla_cost
+PUBLIC_ANONYMIZED,99,0.1775,0.3288,0.9899,1.0,0.601
+PUBLIC_SYNTHETIC,90,0.3631,0.3521,0.8333,0.7742,2.0833
+SYNTHETIC_CONTROLLED,36,0.3301,0.3388,0.8333,0.3333,1.7917

@@ -1,0 +1,506 @@
+{
+  "schema_version": "sops_v1",
+  "organization": "Nexora IT Solutions Pvt. Ltd.",
+  "version": "1.0.0",
+  "default_as_of_date": "2026-12-22",
+  "sops": [
+    {
+      "sop_id": "SOP-ACC-001",
+      "title": "Active Directory Password Expiry & Self-Service Reset",
+      "department": "IT_ACCESS",
+      "version": "1.2.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["AD password", "expired", "SSPR", "password reset", "credential expiry", "change password"],
+      "trigger_summary": "User Active Directory or corporate domain password has expired and requires self-service password reset.",
+      "resolution_steps": [
+        "Open the Nexora Self-Service Password Reset (SSPR) portal from a trusted device.",
+        "Verify your identity using your enrolled authenticator app or registered recovery method.",
+        "Set a new passphrase meeting complexity requirements (14+ characters, no recent reuse).",
+        "Lock and unlock your workstation or wait 5 minutes for domain controller sync before signing in again."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "iam-support@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease follow these steps:\n{resolution_steps_block}\n\nIf you remain blocked, reply to this ticket or contact {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-ACC-002",
+      "title": "Active Directory Account Lockout & Unlock Verification",
+      "department": "IT_ACCESS",
+      "version": "1.1.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["locked out", "account locked", "disabled account", "bad password threshold", "unlock account", "lockout"],
+      "trigger_summary": "User domain account is locked out or disabled after exceeding the failed sign-in threshold.",
+      "resolution_steps": [
+        "Pause any automatic mail or Wi-Fi clients on mobile devices that may be caching stale credentials.",
+        "Wait 15 minutes for automatic soft-lockout expiry or request verification from the IAM desk.",
+        "Clear saved corporate entries from Windows Credential Manager or macOS Keychain.",
+        "Sign in once manually and confirm the lockout counter remains clear."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "iam-support@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nRecommended recovery steps:\n{resolution_steps_block}\n\nFor persistent lockouts, reach {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-ACC-003",
+      "title": "Okta / Microsoft Authenticator MFA & TOTP Re-Enrollment",
+      "department": "IT_ACCESS",
+      "version": "1.3.0",
+      "effective_date": "2025-02-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["MFA", "2FA", "OTP", "Okta", "Authenticator", "TOTP", "push notification failed", "new phone"],
+      "trigger_summary": "Multi-factor authentication push notifications fail, OTP codes are rejected, or user replaced their mobile device.",
+      "resolution_steps": [
+        "Enable automatic date and time sync on your mobile device to eliminate TOTP clock drift.",
+        "Confirm push notifications and background network access are enabled for Okta Verify or Microsoft Authenticator.",
+        "If switching phones, complete identity-verified MFA factor reset with the IAM desk.",
+        "Re-enroll your authenticator app and test a fresh sign-in in a private browser window."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "mfa-desk@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease perform these steps:\n{resolution_steps_block}\n\nNeed a factor reset? Contact {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-ACC-004",
+      "title": "Enterprise SSO / SAML / Entra ID Sign-In Failure",
+      "department": "IT_ACCESS",
+      "version": "1.2.0",
+      "effective_date": "2025-01-15",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["SSO", "SAML", "AADSTS", "Entra ID", "federation loop", "assertion rejected", "single sign-on", "OAuth"],
+      "trigger_summary": "Enterprise single sign-on redirects in a federation loop or rejects SAML/Entra ID assertions with AADSTS errors.",
+      "resolution_steps": [
+        "Open an incognito/private browser window to bypass stale session cookies and cached tokens.",
+        "Clear site data specifically for login.microsoftonline.com and the Nexora SSO portal.",
+        "Verify your system clock is within 2 minutes of corporate NTP time.",
+        "Capture any displayed AADSTS error code and correlation ID for IAM escalation if sign-in still fails."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "sso-ops@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nFollow these diagnostic steps:\n{resolution_steps_block}\n\nIf the federation loop persists, contact {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-ACC-005",
+      "title": "RBAC Security Group, Folder Permission & Admin Elevation",
+      "department": "IT_ACCESS",
+      "version": "1.1.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["permission denied", "sudo", "admin rights", "RBAC", "security group", "folder permission", "403 forbidden", "privilege"],
+      "trigger_summary": "Employee requests role-based access control group membership, shared folder permissions, or temporary admin elevation.",
+      "resolution_steps": [
+        "Submit the exact target resource name, security group, or role along with business justification.",
+        "Obtain manager approval through the Nexora Access Governance portal.",
+        "Ensure least-privilege duration is specified for any elevated or sudo rights.",
+        "Once provisioned, sign out and back in to refresh your Kerberos/OAuth group claims."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "access-governance@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nNext steps to complete your access request:\n{resolution_steps_block}\n\nFor urgent elevation reviews, contact {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-ACC-006",
+      "title": "Shared Mailbox, Onboarding Provisioning & Delegate Access",
+      "department": "IT_ACCESS",
+      "version": "1.0.0",
+      "effective_date": "2025-03-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["shared mailbox", "onboarding access", "delegate permission", "mailbox delegation", "send as", "new hire account"],
+      "trigger_summary": "Request to grant shared mailbox delegation, Send As permissions, or baseline onboarding account provisioning.",
+      "resolution_steps": [
+        "Confirm the exact shared mailbox alias or new-hire employee record identifier.",
+        "Verify mailbox owner or hiring manager approval is attached to the request.",
+        "Wait up to 60 minutes after provisioning for automapping propagation in Outlook.",
+        "Restart Outlook and confirm the shared mailbox appears under the primary folder tree."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "iam-provisioning@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease review the steps below:\n{resolution_steps_block}\n\nQuestions can be directed to {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-NET-001",
+      "title": "Cisco AnyConnect / GlobalProtect VPN Tunnel Drop & Timeout",
+      "department": "NETWORK",
+      "version": "2.1.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["VPN", "AnyConnect", "GlobalProtect", "DTLS", ":8443", "tunnel drop", "disconnects", "VPN timeout"],
+      "trigger_summary": "Remote access VPN client disconnects intermittently, fails DTLS negotiation, or times out connecting on port 8443.",
+      "resolution_steps": [
+        "Confirm your home/local internet connection reaches external sites before retrying the VPN tunnel.",
+        "Disconnect AnyConnect or GlobalProtect completely, restart the client service, and select the nearest regional gateway.",
+        "Disable conflicting third-party VPN software and verify UDP 443 / TCP 8443 outbound traffic is permitted.",
+        "Test falling back from DTLS to TLS if the tunnel drops every few minutes."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "netops-vpn@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease try these VPN remediation steps:\n{resolution_steps_block}\n\nIf disconnects continue, contact {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-NET-002",
+      "title": "Corporate Wi-Fi / 802.1X SSID & Certificate Reconnection",
+      "department": "NETWORK",
+      "version": "1.2.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["Wi-Fi", "SSID", "eduroam", "WLAN", "802.1X", "wireless certificate", "wifi drops"],
+      "trigger_summary": "Device fails to associate with the corporate 802.1X wireless SSID or loses wireless authentication certificate.",
+      "resolution_steps": [
+        "Forget the corporate Wi-Fi SSID profile from your OS network settings.",
+        "Verify your machine certificate is still valid and not expired in the system certificate store.",
+        "Reconnect to the corporate SSID using 802.1X domain credentials and accept only the verified Nexora root CA.",
+        "Toggle Wi-Fi off for 10 seconds and re-check signal strength and band assignment (5 GHz preferred)."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "netops-wireless@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease follow these wireless steps:\n{resolution_steps_block}\n\nFor ongoing SSID issues, reach {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-NET-003",
+      "title": "Internal DNS Resolution, DHCP Lease & IP Conflict Triage",
+      "department": "NETWORK",
+      "version": "1.1.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["DNS", "NXDOMAIN", "DHCP", "IP conflict", "nameserver", "hostname resolution", "ipconfig"],
+      "trigger_summary": "Workstation fails to resolve internal hostnames (NXDOMAIN), cannot acquire a DHCP lease, or reports duplicate IP conflict.",
+      "resolution_steps": [
+        "Flush the local DNS resolver cache (ipconfig /flushdns on Windows or dscacheutil on macOS).",
+        "Renew your DHCP address lease (ipconfig /release followed by ipconfig /renew).",
+        "Confirm the adapter uses corporate DNS servers rather than hardcoded manual entries.",
+        "Capture the failing internal hostname and nslookup output if NXDOMAIN persists."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "netops-core@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease execute these DNS/DHCP steps:\n{resolution_steps_block}\n\nEscalate persistent conflicts to {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-NET-004",
+      "title": "Firewall Port Exception, Proxy Auth 407 & ACL Request",
+      "department": "NETWORK",
+      "version": "1.0.0",
+      "effective_date": "2025-02-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["firewall", "port blocked", "proxy 407", "ACL", "VLAN", "egress blocked", "outbound port"],
+      "trigger_summary": "Traffic is blocked by corporate firewall ACL, VLAN segmentation, or outbound proxy returning HTTP 407 authentication errors.",
+      "resolution_steps": [
+        "Confirm the source subnet/VLAN, destination host category, protocol, and TCP/UDP port required.",
+        "For HTTP 407 proxy errors, re-authenticate your browser or update proxy credentials in system settings.",
+        "Attach security/business justification for any new firewall port exception.",
+        "Avoid disabling local host firewall controls while awaiting ACL change approval."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "netsec-firewall@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease review the required steps:\n{resolution_steps_block}\n\nSecurity review inquiries: {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-NET-005",
+      "title": "High Latency, Packet Loss & Wired Ethernet Switch Port Triage",
+      "department": "NETWORK",
+      "version": "1.1.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["packet loss", "ping timeout", "traceroute", "ethernet", "LAN port", "high latency", "switch port", "duplex"],
+      "trigger_summary": "Wired workstation experiences packet loss, ping timeouts, degraded latency, or dead Ethernet wall jack/switch port.",
+      "resolution_steps": [
+        "Reseat the Ethernet patch cable at both the workstation and wall jack, verifying link LEDs.",
+        "Test an alternate known-good patch cable or neighboring wall jack to isolate hardware faults.",
+        "Run a short ping and traceroute to the internal gateway and attach packet-loss percentage.",
+        "Report the exact wall-jack label, floor, and desk location for switch-port inspection."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "netops-lan@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease run these triage checks:\n{resolution_steps_block}\n\nIf link loss persists, contact {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-NET-006",
+      "title": "Branch Office Gateway, Core Router & WAN Outage Escalation",
+      "department": "NETWORK",
+      "version": "1.4.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["network outage", "default gateway unreachable", "WAN down", "branch offline", "core router", "circuit down"],
+      "trigger_summary": "Branch office loses WAN connectivity, default gateway is unreachable, or core router outage affects multiple users.",
+      "resolution_steps": [
+        "Do not power-cycle core rack routers or ISP handoff equipment without NetOps approval.",
+        "Confirm whether neighboring desks or the entire branch floor are offline.",
+        "Check if automatic cellular/secondary WAN failover has activated.",
+        "Provide site code, affected user count, and approximate outage start time for immediate carrier escalation."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "netops-noc@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease follow these escalation steps:\n{resolution_steps_block}\n\nNOC escalation desk: {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-APP-001",
+      "title": "Oracle / Relational SQL Database Fault & Deadlock Triage",
+      "department": "APPLICATION",
+      "version": "1.3.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["ORA-01017", "ORA-12154", "ORA-00060", "SQLSTATE", "deadlock", "connection pool timeout", "database error"],
+      "trigger_summary": "Application encounters Oracle or relational SQL authentication errors, TNS resolution failures, deadlocks, or connection pool exhaustion.",
+      "resolution_steps": [
+        "Record the exact error code (e.g., ORA-01017, ORA-12154, SQLSTATE) and transaction timestamp.",
+        "Verify whether the failing batch job or query can safely retry after transient deadlock rollback.",
+        "Check service account secret rotation status without pasting raw credentials into tickets.",
+        "Escalate repeated connection pool timeouts to the DBA team with correlation ID and workload name."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "dba-oncall@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nRecommended database triage steps:\n{resolution_steps_block}\n\nDBA escalation contact: {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-APP-002",
+      "title": "Production Microservice HTTP 5xx & API Gateway Outage",
+      "department": "APPLICATION",
+      "version": "1.2.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["HTTP 500", "502 Bad Gateway", "503 Service Unavailable", "504 Gateway Timeout", "REST API", "API gateway"],
+      "trigger_summary": "Production web service or REST API gateway returns HTTP 500, 502, 503, or 504 errors.",
+      "resolution_steps": [
+        "Capture the exact HTTP status code, endpoint path, request timestamp, and trace/request ID.",
+        "Wait 2 minutes and retry once to rule out brief rolling deployment restarts.",
+        "Check whether the error affects all endpoints or a single downstream dependency.",
+        "Escalate sustained 5xx errors immediately to the Application SRE team."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "app-sre@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease follow these triage steps:\n{resolution_steps_block}\n\nSRE escalation contact: {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-APP-003",
+      "title": "SAP / ERP Billing Module, Invoice Posting & Portal Error",
+      "department": "APPLICATION",
+      "version": "1.1.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["SAP GUI", "ERP billing", "Workday", "posting failed", "invoice export", "batch posting", "SAP"],
+      "trigger_summary": "SAP GUI, Workday, or ERP billing/finance module fails during invoice posting or report export.",
+      "resolution_steps": [
+        "Do not resubmit the invoice batch repeatedly to prevent duplicate financial postings.",
+        "Note the transaction code, document reference, fiscal period, and exact error banner.",
+        "Clear browser cache (for web ERP) or restart SAP GUI and verify the target production client.",
+        "Escalate stuck posting queues to Enterprise Finance Apps support for safe reconciliation."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "erp-support@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease follow these ERP steps:\n{resolution_steps_block}\n\nFinance Apps contact: {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-APP-004",
+      "title": "Jira, Confluence & SharePoint Workspace Sync & Webhook Fault",
+      "department": "APPLICATION",
+      "version": "1.0.0",
+      "effective_date": "2025-02-15",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["Jira", "Confluence", "SharePoint", "ServiceNow", "webhook sync", "board freeze", "workspace sync"],
+      "trigger_summary": "Collaboration workspaces including Jira, Confluence, SharePoint, or ServiceNow fail webhook sync or render errors.",
+      "resolution_steps": [
+        "Test loading the affected workspace in a private browser session to rule out browser extensions.",
+        "Confirm recent workflow, plugin, or webhook configuration changes on the affected project.",
+        "Note the project key, page URL path, and failure timestamp for audit review.",
+        "Escalate broken cross-system webhooks to the Collaboration Platform team."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "collab-apps@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nRecommended troubleshooting steps:\n{resolution_steps_block}\n\nCollaboration team: {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-APP-005",
+      "title": "Outlook & Excel Desktop Crash, Add-in Hang & OST/PST Repair",
+      "department": "APPLICATION",
+      "version": "1.2.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["outlook.pst", "Outlook freeze", "Excel macro crash", "safe mode", "OST", "PST", "add-in hang"],
+      "trigger_summary": "Desktop Outlook or Excel freezes, crashes on macros/add-ins, or encounters corrupted local OST/PST data files.",
+      "resolution_steps": [
+        "Launch Outlook or Excel in Safe Mode (hold Ctrl while opening, or run with /safe) to isolate faulty add-ins.",
+        "Temporarily disable recently installed COM add-ins and test opening the affected workbook or mailbox.",
+        "For Outlook data errors, run the Microsoft Inbox Repair Tool (SCANPST.EXE) against a backed-up copy of outlook.pst.",
+        "Run Quick Repair on Microsoft Office from Installed Apps if crashes persist."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "desktop-apps@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease follow these desktop application steps:\n{resolution_steps_block}\n\nDesktop Apps support: {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-APP-006",
+      "title": "Deployment Failure, NullPointerException & Rollback Triage",
+      "department": "APPLICATION",
+      "version": "1.1.0",
+      "effective_date": "2025-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["stack trace", "NullPointerException", "unhandled exception", "build failed", "rollback", "deployment failure"],
+      "trigger_summary": "Production release triggers unhandled exceptions, NullPointerException stack traces, failed builds, or requires rollback.",
+      "resolution_steps": [
+        "Freeze further releases to the affected service immediately until impact is assessed.",
+        "Attach the sanitized stack trace, build identifier, and release change ticket number.",
+        "Initiate the approved previous-artifact rollback procedure if user-facing error rates remain elevated.",
+        "Open a follow-up post-incident review with Release Engineering once service stability returns."
+      ],
+      "outage_suppress_user_steps": true,
+      "escalation_contact": "release-eng@nexora.internal",
+      "reply_template": "{incident_banner}Hello,\n\nTicket {ticket_ref} ({department} | Priority {priority_level} | SLA {sla_eta}) has been matched to approved procedure {sop_id} v{sop_version}: {sop_title}.\n\nPlease follow these release triage steps:\n{resolution_steps_block}\n\nRelease Engineering: {escalation_contact}.\n\nRegards,\nNexora IT Service Desk"
+    },
+    {
+      "sop_id": "SOP-ACC-EXP-099",
+      "title": "Legacy RSA SecurID Hardware Token Reset",
+      "department": "IT_ACCESS",
+      "version": "0.9.0",
+      "effective_date": "2021-01-01",
+      "expiry_date": "2024-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["RSA SecurID", "hardware fob", "keyfob token", "SecurID PIN"],
+      "trigger_summary": "Retired RSA SecurID physical hardware keyfob token resynchronization procedure.",
+      "resolution_steps": [
+        "Read the serial number printed on the back of the physical RSA SecurID fob.",
+        "Contact the retired legacy token desk to issue a replacement PIN.",
+        "Wait 10 minutes before trying the next 6-digit token code."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "legacy-iam@nexora.internal",
+      "reply_template": "{incident_banner}Ticket {ticket_ref} ({department} | {priority_level} | {sla_eta}) - {sop_id} v{sop_version}: {sop_title}\n{resolution_steps_block}\nContact: {escalation_contact}"
+    },
+    {
+      "sop_id": "SOP-NET-EXP-099",
+      "title": "Legacy Pulse Secure SSL-VPN v8 Client",
+      "department": "NETWORK",
+      "version": "0.8.0",
+      "effective_date": "2020-01-01",
+      "expiry_date": "2024-06-30",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["Pulse Secure", "SSL-VPN v8", "Juniper Pulse"],
+      "trigger_summary": "Retired Pulse Secure SSL-VPN version 8 legacy troubleshooting procedure.",
+      "resolution_steps": [
+        "Open Pulse Secure v8 legacy desktop tray client.",
+        "Re-import the deprecated v8 profile XML.",
+        "Contact legacy remote access support if tunnel fails."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "legacy-net@nexora.internal",
+      "reply_template": "{incident_banner}Ticket {ticket_ref} ({department} | {priority_level} | {sla_eta}) - {sop_id} v{sop_version}: {sop_title}\n{resolution_steps_block}\nContact: {escalation_contact}"
+    },
+    {
+      "sop_id": "SOP-APP-EXP-099",
+      "title": "Legacy On-Prem Exchange 2016 Mail Relay",
+      "department": "APPLICATION",
+      "version": "0.7.0",
+      "effective_date": "2020-01-01",
+      "expiry_date": "2025-03-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["Exchange 2016", "on-prem mail relay", "EMC queue"],
+      "trigger_summary": "Retired on-premises Exchange 2016 SMTP relay queue flush procedure.",
+      "resolution_steps": [
+        "Connect to legacy Exchange 2016 mailbox server.",
+        "Inspect queued SMTP messages in the EMC console.",
+        "Restart the transport service after approval."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "legacy-mail@nexora.internal",
+      "reply_template": "{incident_banner}Ticket {ticket_ref} ({department} | {priority_level} | {sla_eta}) - {sop_id} v{sop_version}: {sop_title}\n{resolution_steps_block}\nContact: {escalation_contact}"
+    },
+    {
+      "sop_id": "SOP-ACC-FUT-098",
+      "title": "2027 Passkey-Only Zero-Password Migration",
+      "department": "IT_ACCESS",
+      "version": "2.0.0",
+      "effective_date": "2027-03-01",
+      "expiry_date": "2029-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["passkey migration", "zero-password 2027", "WebAuthn rollout"],
+      "trigger_summary": "Future-dated 2027 organization-wide migration to passwordless WebAuthn passkeys.",
+      "resolution_steps": [
+        "Register two hardware-backed passkeys in the 2027 portal.",
+        "Validate passwordless sign-in on primary workstation.",
+        "Confirm legacy password fallback removal with IAM."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "iam-future@nexora.internal",
+      "reply_template": "{incident_banner}Ticket {ticket_ref} ({department} | {priority_level} | {sla_eta}) - {sop_id} v{sop_version}: {sop_title}\n{resolution_steps_block}\nContact: {escalation_contact}"
+    },
+    {
+      "sop_id": "SOP-NET-FUT-098",
+      "title": "2027 IPv6-Only Campus Rollout",
+      "department": "NETWORK",
+      "version": "2.0.0",
+      "effective_date": "2027-04-01",
+      "expiry_date": "2029-12-31",
+      "is_active": true,
+      "superseded_by": null,
+      "diagnostic_keywords": ["IPv6-only campus", "NAT64 transition", "DNS64 rollout"],
+      "trigger_summary": "Future-dated 2027 campus transition procedure to IPv6-only NAT64/DNS64 VLANs.",
+      "resolution_steps": [
+        "Enable IPv6 autoconfiguration on managed workstation adapters.",
+        "Verify DNS64 synthesis for legacy IPv4 SaaS endpoints.",
+        "Report incompatible tools to the IPv6 transition working group."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "netops-ipv6@nexora.internal",
+      "reply_template": "{incident_banner}Ticket {ticket_ref} ({department} | {priority_level} | {sla_eta}) - {sop_id} v{sop_version}: {sop_title}\n{resolution_steps_block}\nContact: {escalation_contact}"
+    },
+    {
+      "sop_id": "SOP-NET-SUP-097",
+      "title": "Deprecated OpenVPN v2 Static Key Tunnel SOP",
+      "department": "NETWORK",
+      "version": "0.5.0",
+      "effective_date": "2022-01-01",
+      "expiry_date": "2027-12-31",
+      "is_active": false,
+      "superseded_by": "SOP-NET-001",
+      "diagnostic_keywords": ["OpenVPN v2", "static key tunnel", "ovpn profile"],
+      "trigger_summary": "Deprecated OpenVPN v2 static key configuration guide superseded by AnyConnect/GlobalProtect.",
+      "resolution_steps": [
+        "Install deprecated OpenVPN v2 client.",
+        "Load static key ovpn configuration profile.",
+        "Verify tunnel routing manually."
+      ],
+      "outage_suppress_user_steps": false,
+      "escalation_contact": "netops-vpn@nexora.internal",
+      "reply_template": "{incident_banner}Ticket {ticket_ref} ({department} | {priority_level} | {sla_eta}) - {sop_id} v{sop_version}: {sop_title}\n{resolution_steps_block}\nContact: {escalation_contact}"
+    }
+  ]
+}

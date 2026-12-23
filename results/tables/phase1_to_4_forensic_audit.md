@@ -1,6 +1,6 @@
 # Phase 1–4 Forensic Audit Dossier
 
-- **Executed UTC:** `2026-12-21T08:31:02.683050+00:00` | **Seed:** `42`
+- **Executed UTC:** `2026-12-22T16:36:38.639966+00:00` | **Seed:** `42`
 - **Train SHA-256:** `29468032b93500780d47ae1a692205fde621d4a52eac66008748728a94bcc1ac`
 - **Val SHA-256:** `99a102bee83db664c440f0903b189ab9a7f5773a38ef55b03c2ce5bf9886ed8f`
 
@@ -10,7 +10,7 @@
 | Split | n | Tau | Macro-F1 | PR-AUC | IT Recall | Overall FPR | Hard-Neg FPR |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Train | 1400 | 0.44 | 0.9723 | 0.9990 | 0.9876 | 0.0457 | 0.0172 |
-| 5-Fold CV | 1400 | 0.44 | 0.8783 | 0.9856 | 0.9762 | 0.2686 | 0.2241 |
+| 5-Fold CV | 1400 | 0.44 | 0.8792 | 0.9856 | 0.9771 | 0.2686 | 0.2241 |
 | Val (0.50) | 300 | 0.50 | 0.8194 | 0.9630 | 0.8578 | 0.1600 | 0.1000 |
 | Val (`tau_gk*`) | 300 | 0.44 | 0.8154 | 0.9630 | 0.8711 | 0.2000 | 0.1000 |
 
@@ -19,8 +19,8 @@
 
 | Split | n | Accuracy | Macro-F1 | ECE-10 | Brier | Log Loss |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Train | 1050 | 0.9390 | 0.9390 | 0.0877 | 0.1010 | 0.2101 |
-| 5-Fold CV | 1050 | 0.8724 | 0.8723 | 0.0534 | 0.1888 | 0.3426 |
+| Train | 1050 | 0.9390 | 0.9390 | 0.0876 | 0.1009 | 0.2100 |
+| 5-Fold CV | 1050 | 0.8714 | 0.8714 | 0.0535 | 0.1888 | 0.3425 |
 | Val (`KNOWN`) | 183 | 0.9016 | 0.9015 | 0.0683 | 0.1606 | 0.3074 |
 
 ### Val 3×3 Confusion Matrix (`rows=true, cols=pred`)
@@ -38,7 +38,7 @@
 | `APPLICATION` | 61 | 0.8769 | 0.9344 | 0.9048 |
 
 ## 3. Spherical K-Means (`K*=6`, `tau_nov=0.41`)
-- Mean max cosine similarity: `train_it=0.6118` ± `0.1411` | `val_known_it=0.5914` ± `0.1434` | `val_unseen_it=0.5061` ± `0.0919`
+- Mean max cosine similarity: `train_it=0.6119` ± `0.1412` | `val_known_it=0.5914` ± `0.1434` | `val_unseen_it=0.5061` ± `0.0919`
 
 | Cluster | Size | Dominant Dept | Purity | Label |
 | ---: | ---: | --- | ---: | --- |
@@ -60,10 +60,10 @@
 | `SYNTHETIC_CONTROLLED` | 47 | 1.0000 | 1.0000 | 1.0000 | 0.0000 | 36 | 0.9722 | 0.9722 | 0.9722 | 0.9722 |
 
 ## 5. Nuclear Label-Shuffle Sanity Check
-- Real Val Macro-F1: `0.9015` vs Shuffled (`seed=999`) Val Macro-F1: **`0.3821`** (`collapsed_below_0_50=True`)
+- Real Val Macro-F1: `0.9015` vs Shuffled (`seed=999`) Val Macro-F1: **`0.3884`** (`collapsed_below_0_50=True`)
 
 ## 6. End-to-End CPU Latency & Artifact/Figure Manifest
-- Single-email full pipeline CPU latency (`n=30`): median **`13.74 ms`**, mean `15.52 ms`, p95 **`28.27 ms`**, max `37.36 ms`
+- Single-email full pipeline CPU latency (`n=30`): median **`14.82 ms`**, mean `18.51 ms`, p95 **`39.73 ms`**, max `48.25 ms`
 
 | Artifact | Exists | Size (KB) | `<200 KB` | SHA-256 |
 | --- | :---: | ---: | :---: | --- |
