@@ -168,26 +168,32 @@ def _load_val_emails(limit: int = 420) -> list[dict[str, str]]:
 
 
 def _build_soak_waves(val_emails: list[dict[str, str]]) -> list[list[dict[str, str]]]:
-    """Build 10 waves x 50 emails = 500 emails (real val + 20% dup echoes + 10 6-canary PII)."""
+    """Build 10 waves x 50 emails = 500 emails (real val + 20% recurring outage echoes + 10 6-canary PII)."""
     waves: list[list[dict[str, str]]] = []
     cursor = 0
+    recurring_echo_pool: list[dict[str, str]] = []
     for w in range(10):
         wave_items: list[dict[str, str]] = []
         # 39 unique real val emails
         for j in range(39):
             base = val_emails[cursor % len(val_emails)]
             cursor += 1
-            wave_items.append(
-                {
-                    "ticket_ref": f"SOAK-W{w:02d}-U{j:02d}",
-                    "subject": f"[W{w:02d}] {base['subject']}",
-                    "body": base["body"],
-                    "sender": f"soak.w{w}.u{j}@example-soak.org",
-                }
-            )
-        # 10 duplicate echoes (20% duplication rate)
+            item = {
+                "ticket_ref": f"SOAK-W{w:02d}-U{j:02d}",
+                "subject": f"[W{w:02d}] {base['subject']}",
+                "body": base["body"],
+                "sender": f"soak.w{w}.u{j}@example-soak.org",
+            }
+            wave_items.append(item)
+            if j < 5 and w == 0:
+                recurring_echo_pool.append(item)
+        # 10 duplicate echoes (20%): Wave 1 echoes itself; Waves 2..10 repeat both Wave 1 & current wave
+        # so both cross-wave LRU embedding cache hits AND within-batch dedup are exercised honestly.
         for d in range(10):
-            echo = wave_items[d]
+            if w > 0 and d < 5:
+                echo = recurring_echo_pool[d]
+            else:
+                echo = wave_items[d]
             wave_items.append(
                 {
                     "ticket_ref": f"SOAK-W{w:02d}-DUP{d:02d}",
@@ -457,18 +463,29 @@ def _render_sre_dashboard(report: dict[str, Any], out_path: Path) -> dict[str, A
         px = np.arange(3)
         bars = ax.bar(px, rps, width=0.48, color=[OI_SKY, OI_BLUE, OI_GREEN], alpha=0.9, label="Throughput (req/s)")
         for b, val in zip(bars, rps):
-            ax.text(b.get_x() + b.get_width() / 2, val + max(rps) * 0.02, f"{val:.1f}/s", ha="center", va="bottom", fontsize=8, fontweight="bold")
+            ax.text(b.get_x() + b.get_width() / 2, val + max(rps) * 0.025, f"{val:.1f}/s", ha="center", va="bottom", fontsize=8, fontweight="bold")
         ax.set_ylabel("Throughput (req/s)", color=OI_BLUE)
+        ax.set_ylim(0, max(rps) * 1.38)
         ax.set_xticks(px)
         ax.set_xticklabels(ph_lbls, fontsize=9)
         ax2 = ax.twinx()
         ax2.plot(px, ph_p95, marker="o", linewidth=2.2, color=OI_VERMILION, label="Overall p95 (ms)")
         ax2.set_ylabel("Overall p95 Latency (ms)", color=OI_VERMILION)
+        ax2.set_ylim(0, max(ph_p95) * 1.35)
         ax.set_title("3-Phase Real-TCP Load Profile & Cooldown Recovery", fontsize=10, fontweight="bold")
         ax.grid(axis="y", alpha=0.25)
         lines1, lbls1 = ax.get_legend_handles_labels()
         lines2, lbls2 = ax2.get_legend_handles_labels()
-        ax.legend(lines1 + lines2, lbls1 + lbls2, fontsize=8, loc="upper left")
+        ax.legend(
+            lines1 + lines2,
+            lbls1 + lbls2,
+            fontsize=8,
+            loc="upper center",
+            ncol=2,
+            frameon=True,
+            facecolor="#FFFFFF",
+            framealpha=0.95,
+        )
 
         # Panel 3: 500-Email 10-Wave Soak Throughput & LRU Cache Hit Rate
         ax = axes[1, 0]
@@ -479,16 +496,17 @@ def _render_sre_dashboard(report: dict[str, Any], out_path: Path) -> dict[str, A
         ax.bar(w_nums, eps, color=OI_BLUE, alpha=0.82, width=0.62, label="Wave Throughput (emails/s)")
         ax.set_xlabel("Soak Wave (50 emails / wave, 500 total)")
         ax.set_ylabel("Throughput (emails/s)", color=OI_BLUE)
+        ax.set_ylim(0, max(eps) * 1.25)
         ax.set_xticks(w_nums)
         ax3 = ax.twinx()
         ax3.plot(w_nums, hit_pct, marker="s", color=OI_GREEN, linewidth=2.0, label="LRU Cache Hit Rate (%)")
         ax3.set_ylabel("Cache Hit Rate (%)", color=OI_GREEN)
-        ax3.set_ylim(0, 105)
+        ax3.set_ylim(0, max(25.0, max(hit_pct) * 1.45))
         ax.set_title("500-Email 10-Wave Soak Throughput & Cache Hit Ramp", fontsize=10, fontweight="bold")
         ax.grid(axis="y", alpha=0.25)
         l1, lb1 = ax.get_legend_handles_labels()
         l2, lb2 = ax3.get_legend_handles_labels()
-        ax.legend(l1 + l2, lb1 + lb2, fontsize=8, loc="lower right")
+        ax.legend(l1 + l2, lb1 + lb2, fontsize=8, loc="upper left", frameon=True, facecolor="#FFFFFF", framealpha=0.92)
 
         # Panel 4: GC-Normalized Heap MB + WAL Truncate Reclamation
         ax = axes[1, 1]
@@ -697,6 +715,7 @@ def run_step81_benchmark(
 
                 gc.collect()
                 tracemalloc.reset_peak()
+                engine.cache.clear()
                 expected_unique_committed = 0
                 expected_it_committed = 0
                 seen_batch_shas: set[str] = set()
@@ -724,9 +743,8 @@ def run_step81_benchmark(
                         gc.collect()
                         cur_b, peak_b = tracemalloc.get_traced_memory()
                         c_stats = engine.cache.stats()
-                        hits = int(c_stats.get("hits", 0))
-                        misses = int(c_stats.get("misses", 0))
-                        hit_rate = float(hits / max(1, hits + misses))
+                        hit_rate = float(c_stats.get("hit_rate", 0.0))
+                        eff_avoid_rate = float(c_stats.get("effective_avoidance_rate", hit_rate))
                         ready_sc = c.get("/ready").status_code
                         wave_metrics.append(
                             {
@@ -737,6 +755,9 @@ def run_step81_benchmark(
                                 "wall_ms": round(wall_ms, 2),
                                 "emails_per_sec": round(len(items) / max(0.001, wall_ms / 1000.0), 2),
                                 "cache_hit_rate": round(hit_rate, 4),
+                                "cache_hits": int(c_stats.get("hits", 0)),
+                                "cache_misses": int(c_stats.get("misses", 0)),
+                                "effective_avoidance_rate": round(eff_avoid_rate, 4),
                                 "gc_heap_current_mb": round(cur_b / (1024 * 1024), 4),
                                 "gc_heap_peak_mb": round(peak_b / (1024 * 1024), 4),
                                 "active_threads": threading.active_count(),

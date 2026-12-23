@@ -1,0 +1,154 @@
+{
+  "phase": "8.2",
+  "generated_at_utc": "2026-12-23T05:47:49.805824+00:00",
+  "all_chaos_and_races_passed": true,
+  "chaos_passed_count": 8,
+  "chaos_total_count": 8,
+  "races_passed_count": 3,
+  "races_total_count": 3,
+  "chaos_drills": [
+    {
+      "drill": "corrupted_hot_reload_zero_downtime",
+      "passed": true,
+      "joblib_rejected": true,
+      "contract_rejected": true,
+      "fingerprint_preserved": true,
+      "reader_requests": 27,
+      "reader_non_200": 0,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 818.54
+    },
+    {
+      "drill": "concurrent_hot_backup_restore_under_write_storm",
+      "passed": true,
+      "write_status_hist": {
+        "200": 8
+      },
+      "backup_integrity_ok": true,
+      "backup_fk_errors": 0,
+      "backup_dst_complaints": 4,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 1058.48
+    },
+    {
+      "drill": "admission_control_503_saturation_and_recovery",
+      "passed": true,
+      "status_hist": {
+        "200": 1,
+        "503": 11
+      },
+      "retry_after_present_on_503": true,
+      "recovery_status": 200,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 728.79
+    },
+    {
+      "drill": "dlq_self_healing_and_poison_pill_permanent_cap",
+      "passed": true,
+      "replayed_count": 2,
+      "permanent_failure_count": 1,
+      "pass4_inspected": 0,
+      "complaints_created": 2,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 538.41
+    },
+    {
+      "drill": "rate_limit_429_and_per_account_lockout_423_isolation",
+      "passed": true,
+      "count_429": 8,
+      "health_during_429": 200,
+      "attacker_lockout_status": 423,
+      "innocent_officer_login_status": 200,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 1116.27
+    },
+    {
+      "drill": "graceful_shutdown_drain_and_airplane_mode_hardened_boot",
+      "passed": true,
+      "drain_api_status": 503,
+      "drain_ready_status": 503,
+      "drain_health_status": 200,
+      "wal_integrity_ok": true,
+      "airplane_smoke_ok": true,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 12309.65
+    },
+    {
+      "drill": "uncheckpointed_wal_cold_restart_durability",
+      "passed": true,
+      "wal_existed_pre_stop": true,
+      "tickets_survived": 10,
+      "overrides_survived": true,
+      "revoked_jwt_status": 401,
+      "integrity_ok": true,
+      "fk_errors": 0,
+      "raw_pii_leaks": 0,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 1051.76
+    },
+    {
+      "drill": "fifty_vu_identical_vpn_outage_stampede",
+      "passed": true,
+      "vus": 50,
+      "cache_misses_minilm_encodes": 1,
+      "avoided_encodes": 49,
+      "cache_hits": 46,
+      "coalesced_hits": 3,
+      "complaints_rows_persisted": 1,
+      "status_hist": {
+        "200": 50
+      },
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 1614.65
+    }
+  ],
+  "atomic_races": [
+    {
+      "drill": "ten_way_concurrent_draft_approval_race",
+      "passed": true,
+      "status_hist": {
+        "200": 1,
+        "409": 9
+      },
+      "approval_audit_rows": 1,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 889.94
+    },
+    {
+      "drill": "ten_way_concurrent_idempotency_key_intake_race",
+      "passed": true,
+      "status_hist": {
+        "200": 10
+      },
+      "complaints_rows_persisted": 1,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 758.24
+    },
+    {
+      "drill": "ten_way_concurrent_governance_mutex_race",
+      "passed": true,
+      "status_hist": {
+        "200": 6,
+        "409": 4
+      },
+      "mutex_409_count": 4,
+      "registry_integrity_ok": true,
+      "post_race_ready_status": 200,
+      "http_5xx_count": 0,
+      "sqlite_lock_errors": 0,
+      "wall_ms": 1099.84
+    }
+  ],
+  "raw_pii_bytes_found": 0,
+  "traceback_leaks": 0
+}
