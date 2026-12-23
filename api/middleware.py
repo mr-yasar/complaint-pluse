@@ -174,10 +174,22 @@ class AppSecASGIMiddleware:
             return
 
         t0 = time.perf_counter()
-        raw_headers = {k.lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        raw_header_list = list(scope.get("headers", []))
+        raw_headers = {k.lower(): v.decode("latin-1") for k, v in raw_header_list}
         inbound_rid = raw_headers.get(b"x-request-id", "").strip()
         request_id = inbound_rid if _SAFE_REQ_ID_RE.match(inbound_rid) else uuid.uuid4().hex[:16]
         scope.setdefault("state", {})["request_id"] = request_id
+
+        auth_header_count = sum(1 for k, _ in raw_header_list if k.lower() == b"authorization")
+        if auth_header_count > 1:
+            await self._send_json_error(
+                send,
+                status.HTTP_400_BAD_REQUEST,
+                "DUPLICATE_AUTH_HEADER",
+                "Multiple Authorization headers are forbidden.",
+                request_id,
+            )
+            return
 
         method = str(scope.get("method", "GET")).upper()
         path = str(scope.get("path", "/"))
@@ -386,6 +398,11 @@ def register_exception_handlers(app: FastAPI) -> None:
         ]
         msg = f"Invalid request payload (fields: {', '.join(fields) or 'body'})."
         return _error_json(status.HTTP_422_UNPROCESSABLE_CONTENT, "VALIDATION_ERROR", msg, rid)
+
+    @app.exception_handler(OverflowError)
+    async def _overflow_exc_handler(request: Request, exc: OverflowError) -> JSONResponse:
+        rid = getattr(request.state, "request_id", "unknown")
+        return _error_json(status.HTTP_400_BAD_REQUEST, "BAD_REQUEST", "Integer parameter out of range.", rid)
 
     @app.exception_handler(ValueError)
     async def _value_exc_handler(request: Request, exc: ValueError) -> JSONResponse:

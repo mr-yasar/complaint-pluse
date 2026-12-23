@@ -1,0 +1,58 @@
+{
+  "phase": "8",
+  "generated_at_utc": "2026-12-23T06:09:12.997243+00:00",
+  "phase8_all_gates_passed": true,
+  "step81": {
+    "all_slos_passed": true,
+    "slos_passed": 16,
+    "slos_total": 16,
+    "peak_50vu_rps": 36.33,
+    "soak_heap_slope_mb_per_100": 0.1234,
+    "wal_post_truncate_kb": 4.05,
+    "raw_pii_bytes_found": 0
+  },
+  "step82": {
+    "all_chaos_and_races_passed": true,
+    "chaos_passed": 8,
+    "chaos_total": 8,
+    "races_passed": 3,
+    "races_total": 3,
+    "passed": 11,
+    "total": 11,
+    "raw_pii_bytes_found": 0,
+    "traceback_leaks": 0
+  },
+  "step83": {
+    "all_step83_passed": true,
+    "corpus_sha256": "9db3996bfdebfe8166829b565da936a3860cd00694373db2969128e1fb94bda2",
+    "probes_passed": 120,
+    "probes_total": 120,
+    "http_5xx_count": 0,
+    "traceback_leaks": 0,
+    "raw_pii_bytes_found": 0,
+    "redos_direct_parser_max_ms": 50.316,
+    "redos_parser_http_max_ms": 64.725,
+    "redos_intake_http_max_ms": 1104.111,
+    "redos_max_latency_ms": 1104.111,
+    "collateral_isolation_passed": true,
+    "forensics_passed": true,
+    "manifest_verified": 11,
+    "manifest_expected": 11
+  },
+  "figures": {
+    "figure1_load_soak": {
+      "path": "results/figures/e8_load_50vu_latency_and_soak_val.png",
+      "width_px": 4200,
+      "height_px": 2760,
+      "size_kb": 551.33,
+      "open_figures_after_close": 0
+    },
+    "figure2_chaos_fuzzer": {
+      "path": "results/figures/e8_chaos_8drill_and_fuzzer120_val.png",
+      "width_px": 4200,
+      "height_px": 2760,
+      "size_kb": 515.53,
+      "open_figures_after_close": 0
+    }
+  }
+}

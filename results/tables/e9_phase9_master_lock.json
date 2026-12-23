@@ -1,0 +1,41 @@
+{
+  "phase": "9",
+  "generated_at_utc": "2026-12-23T07:16:41.389273+00:00",
+  "phase9_all_gates_passed": true,
+  "step91": {
+    "pii_micro_f1": 0.997375,
+    "pii_raw_leaks": 0,
+    "bal_crs_acc": 0.817778,
+    "bal_crs_mf1": 0.818348,
+    "skw_crs_acc": 0.897778,
+    "skw_crs_mf1": 0.889863,
+    "bal_sla_red_pct": 34.608696,
+    "skw_sla_red_pct": 29.945055,
+    "bit_deterministic_match": true,
+    "output_zero_pii_verified": true
+  },
+  "step92": {
+    "mode": "PENDING_HUMAN_ANNOTATOR_B_WITH_MODEL_REFERENCE",
+    "agreement_label": "MODEL_VS_PRIMARY_ANNOTATOR_AGREEMENT",
+    "human_annotator_b_populated": false,
+    "gk_kappa": 0.853333,
+    "dept_kappa": 0.875,
+    "prio_qwk": 0.514493,
+    "disagreement_count": 83
+  },
+  "seals": {
+    "model_verified": 11,
+    "model_expected": 11,
+    "model_manifest_intact": true,
+    "locked_verified": 3,
+    "locked_manifest_intact": true,
+    "leakage_audit_status": "PASS"
+  },
+  "figure": {
+    "path": "results/figures/e9_step92_iaa_kappa_and_ceiling.png",
+    "width_px": 4200,
+    "height_px": 2820,
+    "size_kb": 450.68,
+    "open_figures_after_close": 0
+  }
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import time
@@ -255,10 +256,16 @@ def create_app(
         uname = payload.username.strip()
 
         locked, retry_after = state.login_tracker.check_locked(uname)
+        spec = OFFICER_BY_USERNAME.get(uname)
+        audit_actor = (
+            spec["officer_code"]
+            if spec is not None
+            else f"unknown:{hashlib.sha256(uname.lower().encode('utf-8')).hexdigest()[:10]}"
+        )
         if locked:
             state.record_security_audit(
                 action_type="AUTH_ACCOUNT_LOCKED",
-                officer_id=uname,
+                officer_id=audit_actor,
                 db_officer_id=None,
                 complaint_id=None,
                 reason=f"lockout_active_retry_{retry_after}s",
@@ -270,7 +277,6 @@ def create_app(
                 headers={"Retry-After": str(retry_after)},
             )
 
-        spec = OFFICER_BY_USERNAME.get(uname)
         db_row = state.pool.get_reader().execute(
             "SELECT officer_id, password_hash, is_active FROM officers WHERE username = ?;",
             (uname,),
@@ -286,7 +292,7 @@ def create_app(
             act = "AUTH_ACCOUNT_LOCKED" if just_locked else "AUTH_LOGIN_FAILED"
             state.record_security_audit(
                 action_type=act,
-                officer_id=spec["officer_code"] if spec else uname,
+                officer_id=audit_actor,
                 db_officer_id=None,
                 complaint_id=None,
                 reason="invalid_credentials" if not just_locked else f"locked_for_{lock_sec}s",
@@ -564,6 +570,8 @@ def create_app(
     ) -> Any:
         state: AppState = request.app.state.app_state
         rid = getattr(request.state, "request_id", None)
+        if int(complaint_id) < 1 or int(complaint_id) > 9_223_372_036_854_775_807:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found.")
         reader = state.pool.get_reader()
         row = reader.execute(
             """

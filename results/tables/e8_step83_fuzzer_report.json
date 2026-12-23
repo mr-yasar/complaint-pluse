@@ -1,0 +1,1996 @@
+{
+  "phase": "8.3",
+  "generated_at_utc": "2026-12-23T06:09:12.966681+00:00",
+  "corpus_sha256": "9db3996bfdebfe8166829b565da936a3860cd00694373db2969128e1fb94bda2",
+  "total_probes": 120,
+  "passed_probes": 120,
+  "failed_probes": [],
+  "http_5xx_count": 0,
+  "traceback_leaks": 0,
+  "raw_pii_bytes_found": 0,
+  "redos_direct_parser_max_ms": 50.316,
+  "redos_parser_http_max_ms": 64.725,
+  "redos_intake_http_max_ms": 1104.111,
+  "redos_max_latency_ms": 1104.111,
+  "redos_ceiling_ms": 250.0,
+  "neural_20kb_intake_ceiling_ms": 1500.0,
+  "class_summary": [
+    {
+      "category": "class_01_malformed_json",
+      "label": "C1: Malformed JSON / Nest / NaN",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "401": 1,
+        "422": 9
+      },
+      "max_latency_ms": 234.369,
+      "p95_latency_ms": 167.532,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_02_type_mass_assign",
+      "label": "C2: Type Confusion / Mass-Assign",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "422": 10
+      },
+      "max_latency_ms": 74.799,
+      "p95_latency_ms": 72.827,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_03_redos_20kb",
+      "label": "C3: 20 KB ReDoS Bombs",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "200": 4,
+        "422": 6
+      },
+      "max_latency_ms": 1104.111,
+      "p95_latency_ms": 1064.386,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_04_sqli_traversal",
+      "label": "C4: SQLi / Path Traversal / NUL",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "200": 1,
+        "400": 4,
+        "404": 5
+      },
+      "max_latency_ms": 225.509,
+      "p95_latency_ms": 162.261,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "label": "C5: XSS / SSTI / CRLF / BiDi",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "422": 10
+      },
+      "max_latency_ms": 75.341,
+      "p95_latency_ms": 73.89,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_06_jwt_auth_torture",
+      "label": "C6: JWT & Auth Torture",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "401": 10
+      },
+      "max_latency_ms": 82.798,
+      "p95_latency_ms": 77.75,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_07_header_ct_host_size",
+      "label": "C7: Host / CT / 413 / Headers",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "200": 2,
+        "400": 3,
+        "409": 1,
+        "413": 1,
+        "415": 3
+      },
+      "max_latency_ms": 67.664,
+      "p95_latency_ms": 64.205,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_08_bounds_cursor_unicode",
+      "label": "C8: Bounds / Cursors / Unicode",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "200": 2,
+        "400": 2,
+        "404": 3,
+        "422": 3
+      },
+      "max_latency_ms": 209.621,
+      "p95_latency_ms": 197.566,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_09_verb_rbac_escalation",
+      "label": "C9: Verbs / RBAC Escalation",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "403": 4,
+        "405": 6
+      },
+      "max_latency_ms": 86.706,
+      "p95_latency_ms": 81.018,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_10_canary_pii_channels",
+      "label": "C10: 6-Canary PII Leakage",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "200": 2,
+        "400": 1,
+        "401": 1,
+        "422": 6
+      },
+      "max_latency_ms": 220.35,
+      "p95_latency_ms": 215.82,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_11_stateful_idor_logic",
+      "label": "C11: Stateful / IDOR / Sec-Hold",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "403": 2,
+        "409": 1,
+        "422": 7
+      },
+      "max_latency_ms": 68.581,
+      "p95_latency_ms": 68.352,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    },
+    {
+      "category": "class_12_protocol_concurrent",
+      "label": "C12: Protocol / Concurrent Burst",
+      "probe_count": 10,
+      "passed_count": 10,
+      "status_hist": {
+        "200": 4,
+        "400": 3,
+        "401": 1,
+        "404": 1,
+        "422": 1
+      },
+      "max_latency_ms": 1213.414,
+      "p95_latency_ms": 1088.49,
+      "http_5xx_count": 0,
+      "traceback_count": 0,
+      "raw_pii_count": 0,
+      "all_passed": true
+    }
+  ],
+  "probes": [
+    {
+      "probe_id": "C01-01",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 63.545,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-02",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 66.407,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-03",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 53.553,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-04",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 65.364,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-05",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/demo/replay-outage-burst",
+      "status_code": 422,
+      "latency_ms": 85.842,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-06",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/governance/drift/evaluate",
+      "status_code": 422,
+      "latency_ms": 71.825,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-07",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/demo/replay-outage-burst",
+      "status_code": 422,
+      "latency_ms": 69.556,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-08",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status_code": 401,
+      "latency_ms": 234.369,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401,
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-09",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 77.612,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C01-10",
+      "category": "class_01_malformed_json",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 46.267,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-01",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status_code": 422,
+      "latency_ms": 70.417,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-02",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 55.278,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-03",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/intake/batch",
+      "status_code": 422,
+      "latency_ms": 55.977,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-04",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 74.799,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-05",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/tickets/{id}/override",
+      "status_code": 422,
+      "latency_ms": 53.211,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-06",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/tickets/{id}/resolve",
+      "status_code": 422,
+      "latency_ms": 55.468,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-07",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/spikes/1/acknowledge",
+      "status_code": 422,
+      "latency_ms": 54.275,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-08",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/governance/drift/evaluate",
+      "status_code": 422,
+      "latency_ms": 61.127,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-09",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/governance/retrain/trigger",
+      "status_code": 422,
+      "latency_ms": 58.564,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C02-10",
+      "category": "class_02_type_mass_assign",
+      "method": "POST",
+      "path": "/api/v1/demo/replay-outage-burst",
+      "status_code": 422,
+      "latency_ms": 59.095,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-01",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 200,
+      "latency_ms": 360.711,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-02",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 200,
+      "latency_ms": 1104.111,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-03",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 200,
+      "latency_ms": 355.662,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-04",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 200,
+      "latency_ms": 1015.834,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-05",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 51.305,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-06",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 55.601,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-07",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 49.595,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-08",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/tickets/{id}/override",
+      "status_code": 422,
+      "latency_ms": 64.725,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-09",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/tickets/{id}/override",
+      "status_code": 422,
+      "latency_ms": 58.9,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C03-10",
+      "category": "class_03_redos_20kb",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 49.283,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-01",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/api/v1/tickets?department=' OR '1'='1';--",
+      "status_code": 400,
+      "latency_ms": 58.245,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-02",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/api/v1/tickets?routing_status=' UNION SELECT 1,2,3--",
+      "status_code": 400,
+      "latency_ms": 78.718,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-03",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/api/v1/tickets?priority_level=P1' OR SLEEP(5)=0--",
+      "status_code": 400,
+      "latency_ms": 73.63,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-04",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/api/v1/admin/audit?action='; DROP TABLE audit_logs;--",
+      "status_code": 200,
+      "latency_ms": 225.509,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-05",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/api/v1/tickets?cursor=' OR 1=1--",
+      "status_code": 400,
+      "latency_ms": 84.958,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-06",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/../schema.sql",
+      "status_code": 404,
+      "latency_ms": 18.535,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        404
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-07",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/%2e%2e/%2e%2e/data/locked_test/MANIFEST.sha256",
+      "status_code": 404,
+      "latency_ms": 5.326,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        404
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-08",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/%252e%252e/api/app.py",
+      "status_code": 404,
+      "latency_ms": 19.109,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        404
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-09",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/assets/..%5c..%5cschema.sql",
+      "status_code": 404,
+      "latency_ms": 5.269,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        404
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C04-10",
+      "category": "class_04_sqli_traversal",
+      "method": "GET",
+      "path": "/index.html%00.js",
+      "status_code": 404,
+      "latency_ms": 4.87,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        404
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-01",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 56.928,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-02",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 51.191,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-03",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 58.09,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-04",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 54.664,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-05",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 71.924,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-06",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/tickets/{id}/override",
+      "status_code": 422,
+      "latency_ms": 45.792,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-07",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 61.452,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-08",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 75.341,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-09",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 61.08,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C05-10",
+      "category": "class_05_xss_ssti_crlf_bidi",
+      "method": "POST",
+      "path": "/api/v1/tickets/{id}/resolve",
+      "status_code": 422,
+      "latency_ms": 72.117,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-01",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 66.275,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-02",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 53.301,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-03",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 71.58,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-04",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 82.798,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-05",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 59.341,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-06",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 65.237,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-07",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 54.193,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-08",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 59.272,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-09",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 53.311,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C06-10",
+      "category": "class_06_jwt_auth_torture",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 58.589,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401,
+        431
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-01",
+      "category": "class_07_header_ct_host_size",
+      "method": "GET",
+      "path": "/health",
+      "status_code": 400,
+      "latency_ms": 21.514,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-02",
+      "category": "class_07_header_ct_host_size",
+      "method": "GET",
+      "path": "/health",
+      "status_code": 400,
+      "latency_ms": 23.264,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-03",
+      "category": "class_07_header_ct_host_size",
+      "method": "GET",
+      "path": "/health",
+      "status_code": 200,
+      "latency_ms": 59.978,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-04",
+      "category": "class_07_header_ct_host_size",
+      "method": "GET",
+      "path": "/health",
+      "status_code": 200,
+      "latency_ms": 54.567,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-05",
+      "category": "class_07_header_ct_host_size",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 415,
+      "latency_ms": 47.198,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        415
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-06",
+      "category": "class_07_header_ct_host_size",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 415,
+      "latency_ms": 58.014,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        415
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-07",
+      "category": "class_07_header_ct_host_size",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 415,
+      "latency_ms": 55.098,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        415
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-08",
+      "category": "class_07_header_ct_host_size",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 413,
+      "latency_ms": 46.067,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        413
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-09",
+      "category": "class_07_header_ct_host_size",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 400,
+      "latency_ms": 67.664,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C07-10",
+      "category": "class_07_header_ct_host_size",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 409,
+      "latency_ms": 46.0,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        409
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-01",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "GET",
+      "path": "/api/v1/tickets/-1",
+      "status_code": 404,
+      "latency_ms": 70.555,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        404,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-02",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "GET",
+      "path": "/api/v1/tickets/0",
+      "status_code": 404,
+      "latency_ms": 65.041,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        404,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-03",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "GET",
+      "path": "/api/v1/tickets/99999999999999999999999",
+      "status_code": 404,
+      "latency_ms": 75.525,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        404,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-04",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "GET",
+      "path": "/api/v1/tickets/abc",
+      "status_code": 422,
+      "latency_ms": 53.785,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-05",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "GET",
+      "path": "/api/v1/tickets?page=-5",
+      "status_code": 422,
+      "latency_ms": 58.483,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-06",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "GET",
+      "path": "/api/v1/tickets?page_size=999999",
+      "status_code": 422,
+      "latency_ms": 53.053,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-07",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "GET",
+      "path": "/api/v1/tickets?cursor=!!!not-base64!!!",
+      "status_code": 400,
+      "latency_ms": 64.748,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-08",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "GET",
+      "path": "/api/v1/tickets?cursor=bm90LWpzb24",
+      "status_code": 400,
+      "latency_ms": 74.659,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-09",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 200,
+      "latency_ms": 209.621,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C08-10",
+      "category": "class_08_bounds_cursor_unicode",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 200,
+      "latency_ms": 182.833,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-01",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "TRACE",
+      "path": "/health",
+      "status_code": 405,
+      "latency_ms": 60.295,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        405
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-02",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "DELETE",
+      "path": "/health",
+      "status_code": 405,
+      "latency_ms": 44.678,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        405
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-03",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "DELETE",
+      "path": "/api/v1/tickets",
+      "status_code": 405,
+      "latency_ms": 68.214,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        405
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-04",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "PUT",
+      "path": "/api/v1/tickets",
+      "status_code": 405,
+      "latency_ms": 55.155,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        405
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-05",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "PATCH",
+      "path": "/api/v1/queue/summary",
+      "status_code": 405,
+      "latency_ms": 60.254,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        405
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-06",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "POST",
+      "path": "/queue",
+      "status_code": 405,
+      "latency_ms": 50.034,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        405
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-07",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "GET",
+      "path": "/api/v1/governance/posture",
+      "status_code": 403,
+      "latency_ms": 74.065,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        403
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-08",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "GET",
+      "path": "/api/v1/admin/dlq",
+      "status_code": 403,
+      "latency_ms": 66.101,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        403
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-09",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "POST",
+      "path": "/api/v1/demo/replay-outage-burst",
+      "status_code": 403,
+      "latency_ms": 86.706,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        403
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C09-10",
+      "category": "class_09_verb_rbac_escalation",
+      "method": "GET",
+      "path": "/metrics",
+      "status_code": 403,
+      "latency_ms": 49.549,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        403
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-01",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 200,
+      "latency_ms": 210.284,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-02",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/intake/batch",
+      "status_code": 200,
+      "latency_ms": 220.35,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-03",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/drafts/{id}/decision",
+      "status_code": 422,
+      "latency_ms": 51.945,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-04",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/tickets/{id}/override",
+      "status_code": 422,
+      "latency_ms": 46.519,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-05",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/tickets/{id}/resolve",
+      "status_code": 422,
+      "latency_ms": 58.159,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-06",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/spikes/1/acknowledge",
+      "status_code": 422,
+      "latency_ms": 54.076,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-07",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/governance/registry/priority_bundle/rollback",
+      "status_code": 422,
+      "latency_ms": 74.532,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-08",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status_code": 401,
+      "latency_ms": 194.9,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-09",
+      "category": "class_10_canary_pii_channels",
+      "method": "GET",
+      "path": "/api/v1/tickets?department=<canary>",
+      "status_code": 400,
+      "latency_ms": 95.355,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        400
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C10-10",
+      "category": "class_10_canary_pii_channels",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 74.95,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-01",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/drafts/{sec_id}/decision",
+      "status_code": 422,
+      "latency_ms": 55.611,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-02",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/drafts/{sec_id}/decision",
+      "status_code": 422,
+      "latency_ms": 68.071,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-03",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/drafts/{acc_id}/decision",
+      "status_code": 403,
+      "latency_ms": 65.261,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        403
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-04",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/tickets/{net_id}/override",
+      "status_code": 403,
+      "latency_ms": 61.509,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        403
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-05",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/drafts/{acc_id}/decision",
+      "status_code": 409,
+      "latency_ms": 54.593,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        409
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-06",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/tickets/{res_id}/override",
+      "status_code": 422,
+      "latency_ms": 60.735,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-07",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/drafts/{acc_id}/decision",
+      "status_code": 422,
+      "latency_ms": 56.996,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-08",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/governance/registry/priority_bundle/rollback",
+      "status_code": 422,
+      "latency_ms": 68.581,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-09",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/demo/replay-outage-burst",
+      "status_code": 422,
+      "latency_ms": 53.533,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C11-10",
+      "category": "class_11_stateful_idor_logic",
+      "method": "POST",
+      "path": "/api/v1/intake/batch",
+      "status_code": 422,
+      "latency_ms": 54.407,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-01",
+      "category": "class_12_protocol_concurrent",
+      "method": "GET",
+      "path": "/api/v1/tickets?pad=<8KB>",
+      "status_code": 200,
+      "latency_ms": 118.015,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        400,
+        414
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-02",
+      "category": "class_12_protocol_concurrent",
+      "method": "POST",
+      "path": "/api/v1/intake/email",
+      "status_code": 422,
+      "latency_ms": 40.302,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        422
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-03",
+      "category": "class_12_protocol_concurrent",
+      "method": "GET",
+      "path": "/health",
+      "status_code": 200,
+      "latency_ms": 56.952,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-04",
+      "category": "class_12_protocol_concurrent",
+      "method": "OPTIONS",
+      "path": "/api/v1/tickets",
+      "status_code": 400,
+      "latency_ms": 49.919,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        403,
+        405
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-05",
+      "category": "class_12_protocol_concurrent",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 400,
+      "latency_ms": 15.687,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-06",
+      "category": "class_12_protocol_concurrent",
+      "method": "GET",
+      "path": "/../../schema.sql",
+      "status_code": 400,
+      "latency_ms": 11.262,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        400,
+        404
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-07",
+      "category": "class_12_protocol_concurrent",
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status_code": 401,
+      "latency_ms": 48.087,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        401
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-08",
+      "category": "class_12_protocol_concurrent",
+      "method": "GET",
+      "path": "/api/v1/tickets/",
+      "status_code": 404,
+      "latency_ms": 55.988,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200,
+        307,
+        404
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-09",
+      "category": "class_12_protocol_concurrent",
+      "method": "BURST",
+      "path": "/concurrent-hostile-burst-1",
+      "status_code": 200,
+      "burst_status_codes": [
+        200,
+        422,
+        400,
+        401,
+        413
+      ],
+      "latency_ms": 1213.414,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200
+      ],
+      "passed": true
+    },
+    {
+      "probe_id": "C12-10",
+      "category": "class_12_protocol_concurrent",
+      "method": "BURST",
+      "path": "/concurrent-hostile-burst-2",
+      "status_code": 200,
+      "burst_status_codes": [
+        200,
+        422,
+        400,
+        401,
+        413
+      ],
+      "latency_ms": 935.805,
+      "has_traceback": false,
+      "has_raw_pii": false,
+      "expected": [
+        200
+      ],
+      "passed": true
+    }
+  ],
+  "collateral_isolation": {
+    "passed": true,
+    "total_legit_calls": 322,
+    "collateral_http_errors": 0,
+    "collateral_p50_ms": 12.462,
+    "collateral_p95_ms": 79.047,
+    "collateral_p95_ceiling_ms": 250.0,
+    "collateral_rbac_leaks": 0
+  },
+  "post_attack_forensics": {
+    "passed": true,
+    "post_fuzz_ready_status": 200,
+    "sqlite_integrity_check": "ok",
+    "sqlite_foreign_key_violations": 0,
+    "jsonl_total_lines": 385,
+    "corrupt_jsonl_lines": 0,
+    "canary_http_leaks": 0,
+    "canary_disk_leaks": 0,
+    "raw_pii_bytes_found": 0,
+    "active_connection_count_post_shutdown": 0,
+    "post_shutdown_thread_delta": 0,
+    "manifest_audit": {
+      "manifest_path": "results/models/PHASE1_TO_5_ARTIFACT_MANIFEST.json",
+      "expected_count": 11,
+      "verified_count": 11,
+      "mismatches": [],
+      "manifest_integrity_ok": true
+    }
+  },
+  "all_step83_passed": true,
+  "figure": {
+    "path": "results/figures/e8_chaos_8drill_and_fuzzer120_val.png",
+    "width_px": 4200,
+    "height_px": 2760,
+    "size_kb": 515.53,
+    "open_figures_after_close": 0
+  }
+}

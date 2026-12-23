@@ -552,10 +552,12 @@ def _render_sre_dashboard(report: dict[str, Any], out_path: Path) -> dict[str, A
     finally:
         plt.close(fig)
 
-    from PIL import Image
+    import struct
 
-    with Image.open(out_path) as im:
-        w_px, h_px = im.size
+    hdr = out_path.read_bytes()[:24]
+    if hdr[:8] != b"\x89PNG\r\n\x1a\n" or hdr[12:16] != b"IHDR":
+        raise RuntimeError(f"Generated file is not a valid PNG: {out_path}")
+    w_px, h_px = struct.unpack(">II", hdr[16:24])
     return {
         "path": str(out_path.relative_to(PROJECT_ROOT).as_posix()),
         "width_px": int(w_px),

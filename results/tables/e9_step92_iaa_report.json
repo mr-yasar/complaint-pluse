@@ -1,0 +1,373 @@
+{
+  "phase": "9.2",
+  "generated_at_utc": "2026-12-23T07:16:41.387203+00:00",
+  "seed": 42,
+  "n_bootstrap": 2000,
+  "mode": "PENDING_HUMAN_ANNOTATOR_B_WITH_MODEL_REFERENCE",
+  "agreement_label": "MODEL_VS_PRIMARY_ANNOTATOR_AGREEMENT",
+  "human_annotator_b_populated": false,
+  "disk_audit": {
+    "files": [
+      {
+        "file": "_dual_annotation_key.csv",
+        "rows": 450,
+        "columns": [
+          "email_id",
+          "department",
+          "priority_level",
+          "is_multi_issue"
+        ],
+        "annotator_fill": {}
+      },
+      {
+        "file": "annotator_b_blind_template.csv",
+        "rows": 400,
+        "columns": [
+          "row_sha256_10",
+          "masked_subject",
+          "masked_body",
+          "annotator_b_it_or_nonit",
+          "annotator_b_department",
+          "annotator_b_priority",
+          "annotator_b_notes"
+        ],
+        "annotator_fill": {
+          "annotator_b_it_or_nonit": 0,
+          "annotator_b_department": 0,
+          "annotator_b_priority": 0,
+          "annotator_b_notes": 0
+        }
+      },
+      {
+        "file": "blind_400_dept.csv",
+        "rows": 400,
+        "columns": [
+          "email_id",
+          "subject",
+          "body",
+          "annotator2_department",
+          "annotator2_is_multi_issue",
+          "annotator2_notes"
+        ],
+        "annotator_fill": {
+          "annotator2_department": 0,
+          "annotator2_is_multi_issue": 0,
+          "annotator2_notes": 0
+        }
+      },
+      {
+        "file": "blind_80_priority.csv",
+        "rows": 80,
+        "columns": [
+          "email_id",
+          "subject",
+          "body",
+          "annotator2_priority",
+          "annotator2_notes"
+        ],
+        "annotator_fill": {
+          "annotator2_priority": 0,
+          "annotator2_notes": 0
+        }
+      },
+      {
+        "file": "pilot_50.csv",
+        "rows": 50,
+        "columns": [
+          "email_id",
+          "subject",
+          "body",
+          "annotator2_department",
+          "annotator2_priority",
+          "annotator2_notes"
+        ],
+        "annotator_fill": {
+          "annotator2_department": 0,
+          "annotator2_priority": 0,
+          "annotator2_notes": 0
+        }
+      }
+    ],
+    "max_annotator_b_filled": 0,
+    "human_annotator_b_populated": false
+  },
+  "annotator_b_template_path": "data/processed/dual_annotation/annotator_b_blind_template.csv",
+  "tasks": {
+    "gatekeeper": {
+      "task": "Gatekeeper (IT vs Non-IT)",
+      "labels": [
+        "NON_IT",
+        "IT"
+      ],
+      "n_samples": 400,
+      "weights": "unweighted",
+      "alpha_level": "nominal",
+      "observed_agreement_po": 0.945,
+      "expected_agreement_pe": 0.625,
+      "cohens_kappa": {
+        "point": 0.853333,
+        "ci95_low": 0.792914,
+        "ci95_high": 0.910711,
+        "ci95_half_width": 0.058898,
+        "n_samples": 400,
+        "adequacy_note": "ADEQUATE_PRECISION (n>=50, half_width<=0.10)"
+      },
+      "pabak": 0.89,
+      "gwets_ac": {
+        "point": 0.912,
+        "ci95_low": 0.87199,
+        "ci95_high": 0.947487,
+        "ci95_half_width": 0.037748,
+        "n_samples": 400,
+        "adequacy_note": "ADEQUATE_PRECISION (n>=50, half_width<=0.10)"
+      },
+      "krippendorffs_alpha": 0.853517,
+      "landis_koch_band": "Almost Perfect",
+      "confusion_matrix": [
+        [
+          89,
+          11
+        ],
+        [
+          11,
+          289
+        ]
+      ],
+      "bowker_symmetry": {
+        "chi2": 0.0,
+        "df": 1,
+        "p_value": 1.0,
+        "systematic_bias_detected": false
+      },
+      "per_class_kappa": [
+        {
+          "label": "NON_IT",
+          "kappa": 0.853333,
+          "observed_agreement_po": 0.945,
+          "pabak": 0.89,
+          "support_a": 100,
+          "support_b": 100,
+          "support_total": 200,
+          "landis_koch_band": "Almost Perfect"
+        },
+        {
+          "label": "IT",
+          "kappa": 0.853333,
+          "observed_agreement_po": 0.945,
+          "pabak": 0.89,
+          "support_a": 300,
+          "support_b": 300,
+          "support_total": 600,
+          "landis_koch_band": "Almost Perfect"
+        }
+      ]
+    },
+    "department": {
+      "task": "3-Department Routing",
+      "labels": [
+        "IT_ACCESS",
+        "NETWORK",
+        "APPLICATION"
+      ],
+      "n_samples": 300,
+      "weights": "unweighted",
+      "alpha_level": "nominal",
+      "observed_agreement_po": 0.916667,
+      "expected_agreement_pe": 0.333333,
+      "cohens_kappa": {
+        "point": 0.875,
+        "ci95_low": 0.824924,
+        "ci95_high": 0.919836,
+        "ci95_half_width": 0.047456,
+        "n_samples": 300,
+        "adequacy_note": "ADEQUATE_PRECISION (n>=50, half_width<=0.10)"
+      },
+      "pabak": 0.833333,
+      "gwets_ac": {
+        "point": 0.875011,
+        "ci95_low": 0.825125,
+        "ci95_high": 0.920142,
+        "ci95_half_width": 0.047509,
+        "n_samples": 300,
+        "adequacy_note": "ADEQUATE_PRECISION (n>=50, half_width<=0.10)"
+      },
+      "krippendorffs_alpha": 0.875186,
+      "landis_koch_band": "Almost Perfect",
+      "confusion_matrix": [
+        [
+          92,
+          3,
+          5
+        ],
+        [
+          4,
+          90,
+          6
+        ],
+        [
+          5,
+          2,
+          93
+        ]
+      ],
+      "bowker_symmetry": {
+        "chi2": 2.142857,
+        "df": 3,
+        "p_value": 0.54329125,
+        "systematic_bias_detected": false
+      },
+      "per_class_kappa": [
+        {
+          "label": "IT_ACCESS",
+          "kappa": 0.872818,
+          "observed_agreement_po": 0.943333,
+          "pabak": 0.886667,
+          "support_a": 100,
+          "support_b": 101,
+          "support_total": 201,
+          "landis_koch_band": "Almost Perfect"
+        },
+        {
+          "label": "NETWORK",
+          "kappa": 0.886076,
+          "observed_agreement_po": 0.95,
+          "pabak": 0.9,
+          "support_a": 100,
+          "support_b": 95,
+          "support_total": 195,
+          "landis_koch_band": "Almost Perfect"
+        },
+        {
+          "label": "APPLICATION",
+          "kappa": 0.866337,
+          "observed_agreement_po": 0.94,
+          "pabak": 0.88,
+          "support_a": 100,
+          "support_b": 104,
+          "support_total": 204,
+          "landis_koch_band": "Almost Perfect"
+        }
+      ]
+    },
+    "priority": {
+      "task": "4-Tier Priority (P1-P4)",
+      "labels": [
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "n_samples": 80,
+      "weights": "quadratic",
+      "alpha_level": "ordinal",
+      "observed_agreement_po": 0.55,
+      "expected_agreement_pe": 0.325,
+      "cohens_kappa": {
+        "point": 0.514493,
+        "ci95_low": 0.328851,
+        "ci95_high": 0.688814,
+        "ci95_half_width": 0.179982,
+        "n_samples": 80,
+        "adequacy_note": "MODERATE_PRECISION (n>=50, wide_CI)"
+      },
+      "pabak": 0.1,
+      "gwets_ac": {
+        "point": 0.738234,
+        "ci95_low": 0.605729,
+        "ci95_high": 0.851624,
+        "ci95_half_width": 0.122948,
+        "n_samples": 80,
+        "adequacy_note": "MODERATE_PRECISION (n>=50, wide_CI)"
+      },
+      "krippendorffs_alpha": 0.526217,
+      "landis_koch_band": "Moderate",
+      "confusion_matrix": [
+        [
+          10,
+          5,
+          0,
+          0
+        ],
+        [
+          7,
+          7,
+          5,
+          0
+        ],
+        [
+          5,
+          6,
+          26,
+          0
+        ],
+        [
+          2,
+          0,
+          6,
+          1
+        ]
+      ],
+      "bowker_symmetry": {
+        "chi2": 13.424242,
+        "df": 5,
+        "p_value": 0.01971149,
+        "systematic_bias_detected": true
+      },
+      "per_class_kappa": [
+        {
+          "label": "P1",
+          "kappa": 0.366667,
+          "observed_agreement_po": 0.7625,
+          "pabak": 0.525,
+          "support_a": 15,
+          "support_b": 24,
+          "support_total": 39,
+          "landis_koch_band": "Fair"
+        },
+        {
+          "label": "P2",
+          "kappa": 0.191564,
+          "observed_agreement_po": 0.7125,
+          "pabak": 0.425,
+          "support_a": 19,
+          "support_b": 18,
+          "support_total": 37,
+          "landis_koch_band": "Slight"
+        },
+        {
+          "label": "P3",
+          "kappa": 0.446889,
+          "observed_agreement_po": 0.725,
+          "pabak": 0.45,
+          "support_a": 37,
+          "support_b": 37,
+          "support_total": 74,
+          "landis_koch_band": "Moderate"
+        },
+        {
+          "label": "P4",
+          "kappa": 0.181586,
+          "observed_agreement_po": 0.9,
+          "pabak": 0.8,
+          "support_a": 9,
+          "support_b": 1,
+          "support_total": 10,
+          "landis_koch_band": "Slight"
+        }
+      ]
+    }
+  },
+  "disagreement_count": 83,
+  "disagreement_counts_by_task": {
+    "DEPARTMENT_3CLASS": 25,
+    "GATEKEEPER_IT_VS_NONIT": 22,
+    "PRIORITY_P1_P4": 36
+  },
+  "figure": {
+    "path": "results/figures/e9_step92_iaa_kappa_and_ceiling.png",
+    "width_px": 4200,
+    "height_px": 2820,
+    "size_kb": 450.68,
+    "open_figures_after_close": 0
+  }
+}

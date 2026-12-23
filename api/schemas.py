@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 
 class LoginRequest(BaseModel):
@@ -215,7 +215,7 @@ class DraftDecisionRequest(BaseModel):
     edited_subject: str | None = Field(default=None, max_length=250)
     edited_body: str | None = Field(default=None, max_length=8000)
     reason: str = Field(..., min_length=3, max_length=500)
-    acknowledge_security_hold: bool = False
+    acknowledge_security_hold: StrictBool = False
     expected_status: str | None = Field(default=None, max_length=40)
 
 
@@ -299,7 +299,7 @@ class RegistryRollbackRequest(BaseModel):
 
     target_bundle_id: str | None = Field(default=None, max_length=128)
     reason: str = Field(..., min_length=5, max_length=300)
-    confirm_rollback: bool = True
+    confirm_rollback: StrictBool = True
 
 
 class DLQResolveRequest(BaseModel):
