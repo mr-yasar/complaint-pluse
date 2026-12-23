@@ -507,7 +507,7 @@ async def list_spikes(
     items = []
     for r in rows:
         cid = int(r["cluster_id"])
-        dom_dept = state.cluster_dept_map.get(cid, "NETWORK")
+        dom_dept = state.cluster_dept_map.get(cid, "UNMAPPED")
         if eff_dept is not None and dom_dept != eff_dept:
             continue
         items.append(
@@ -585,7 +585,7 @@ async def acknowledge_spike(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Spike alert not found.")
 
-    dom_dept = state.cluster_dept_map.get(int(row["cluster_id"]), "NETWORK")
+    dom_dept = state.cluster_dept_map.get(int(row["cluster_id"]), "UNMAPPED")
     enforce_department_access(officer, dom_dept, state, rid, resource_ref=f"spike:{alert_id}")
 
     old_st = str(row["status"])
@@ -635,7 +635,7 @@ async def cluster_summary(
     if c_row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cluster not found.")
 
-    dom_dept = state.cluster_dept_map.get(int(cluster_id), "NETWORK")
+    dom_dept = state.cluster_dept_map.get(int(cluster_id), "UNMAPPED")
     enforce_department_access(officer, dom_dept, state, rid, resource_ref=f"cluster:{cluster_id}")
 
     def _summarize() -> dict[str, Any]:

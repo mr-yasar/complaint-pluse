@@ -204,25 +204,48 @@ def verify_hs256_jwt(
 
 
 class LoginAttemptTracker:
-    """Thread-safe per-username brute-force lockout guard."""
+    """Thread-safe per-username brute-force lockout guard with bounded TTL eviction."""
 
-    def __init__(self, max_failures: int = 5, lockout_seconds: int = 300) -> None:
+    def __init__(self, max_failures: int = 5, lockout_seconds: int = 300, max_tracked_keys: int = 4096) -> None:
         self.max_failures: int = int(max_failures)
         self.lockout_seconds: int = int(lockout_seconds)
+        self.max_tracked_keys: int = max(16, int(max_tracked_keys))
         self._lock = threading.Lock()
         self._failures: dict[str, int] = {}
         self._locked_until: dict[str, float] = {}
+        self._last_seen: dict[str, float] = {}
+
+    def _prune_unlocked(self, now: float) -> None:
+        cutoff = now - float(max(self.lockout_seconds, 60))
+        expired_locks = [k for k, u in self._locked_until.items() if now >= u]
+        for k in expired_locks:
+            self._locked_until.pop(k, None)
+            self._failures.pop(k, None)
+            self._last_seen.pop(k, None)
+        stale_keys = [k for k, ts in self._last_seen.items() if ts <= cutoff and k not in self._locked_until]
+        for k in stale_keys:
+            self._failures.pop(k, None)
+            self._last_seen.pop(k, None)
+        if len(self._last_seen) > self.max_tracked_keys:
+            overflow = len(self._last_seen) - self.max_tracked_keys
+            oldest = sorted(self._last_seen.items(), key=lambda kv: kv[1])[:overflow]
+            for k, _ in oldest:
+                self._failures.pop(k, None)
+                self._locked_until.pop(k, None)
+                self._last_seen.pop(k, None)
 
     def check_locked(self, username: str) -> tuple[bool, int]:
         key = str(username).strip().lower()
         now = time.monotonic()
         with self._lock:
+            self._prune_unlocked(now)
             until = self._locked_until.get(key)
             if until is None:
                 return False, 0
             if now >= until:
                 self._locked_until.pop(key, None)
                 self._failures.pop(key, None)
+                self._last_seen.pop(key, None)
                 return False, 0
             return True, max(1, int(until - now) + 1)
 
@@ -230,8 +253,11 @@ class LoginAttemptTracker:
         key = str(username).strip().lower()
         now = time.monotonic()
         with self._lock:
+            self._prune_unlocked(now)
             cnt = self._failures.get(key, 0) + 1
             self._failures[key] = cnt
+            self._last_seen[key] = now
+            self._prune_unlocked(now)
             if cnt >= self.max_failures:
                 until = now + float(self.lockout_seconds)
                 self._locked_until[key] = until
@@ -243,6 +269,7 @@ class LoginAttemptTracker:
         with self._lock:
             self._failures.pop(key, None)
             self._locked_until.pop(key, None)
+            self._last_seen.pop(key, None)
 
 
 def revoke_token_in_sqlite(

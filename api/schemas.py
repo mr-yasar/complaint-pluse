@@ -275,23 +275,23 @@ class SpikeAckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     note: str = Field(..., min_length=3, max_length=500)
-    mark_resolved: bool = False
+    mark_resolved: StrictBool = False
 
 
 class DriftEvaluateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     lookback_hours: int = Field(default=48, ge=1, le=720)
-    persist: bool = True
-    include_active_spikes: bool = True
+    persist: StrictBool = True
+    include_active_spikes: StrictBool = True
 
 
 class RetrainTriggerRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     target_component: Literal["department_classifier", "priority_scorer"] = "department_classifier"
-    dry_run: bool = True
-    force_ignore_drift_scope: bool = False
+    dry_run: StrictBool = True
+    force_ignore_drift_scope: StrictBool = False
 
 
 class RegistryRollbackRequest(BaseModel):
@@ -299,7 +299,7 @@ class RegistryRollbackRequest(BaseModel):
 
     target_bundle_id: str | None = Field(default=None, max_length=128)
     reason: str = Field(..., min_length=5, max_length=300)
-    confirm_rollback: StrictBool = True
+    confirm_rollback: StrictBool = False
 
 
 class DLQResolveRequest(BaseModel):
@@ -324,4 +324,4 @@ class DemoReplayRequest(BaseModel):
         "adversarial_security_and_pii_wave",
     ] = "vpn_outage_cascade"
     burst_size: int = Field(default=12, ge=6, le=24)
-    run_full_cascade: bool = True
+    run_full_cascade: StrictBool = True

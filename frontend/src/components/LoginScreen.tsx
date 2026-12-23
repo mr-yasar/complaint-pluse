@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Lock, Server, ShieldCheck, UserCheck } from 'lucide-react';
@@ -5,32 +6,34 @@ import { ApiError, apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { ReadyStatus } from '../types/api';
 
-const PRESETS = [
-  {
-    username: 'acc_officer',
-    password: 'Nexora!Access2026',
-    label: 'IT Access Officer',
-    dept: 'IT_ACCESS',
-  },
-  {
-    username: 'net_officer',
-    password: 'Nexora!Network2026',
-    label: 'Network Officer',
-    dept: 'NETWORK',
-  },
-  {
-    username: 'app_officer',
-    password: 'Nexora!App2026',
-    label: 'Application Officer',
-    dept: 'APPLICATION',
-  },
-  {
-    username: 'triage_admin',
-    password: 'Nexora!Admin2026',
-    label: 'Triage Command Admin',
-    dept: 'ALL + GOVERNANCE',
-  },
-];
+const PRESETS = import.meta.env.DEV
+  ? [
+      {
+        username: 'acc_officer',
+        password: 'Nexora!Access2026',
+        label: 'IT Access Officer',
+        dept: 'IT_ACCESS',
+      },
+      {
+        username: 'net_officer',
+        password: 'Nexora!Network2026',
+        label: 'Network Officer',
+        dept: 'NETWORK',
+      },
+      {
+        username: 'app_officer',
+        password: 'Nexora!App2026',
+        label: 'Application Officer',
+        dept: 'APPLICATION',
+      },
+      {
+        username: 'triage_admin',
+        password: 'Nexora!Admin2026',
+        label: 'Triage Command Admin',
+        dept: 'ALL + GOVERNANCE',
+      },
+    ]
+  : [];
 
 export function LoginScreen() {
   const { login } = useAuth();
@@ -196,37 +199,39 @@ export function LoginScreen() {
             </button>
           </form>
 
-          <div className="mt-6 border-t border-slate-200 pt-5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Local Dev Officer Presets
-              </span>
-              <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                Live FastAPI Auth
-              </span>
+          {PRESETS.length > 0 && (
+            <div className="mt-6 border-t border-slate-200 pt-5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Local Dev Officer Presets
+                </span>
+                <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                  Live FastAPI Auth
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.username}
+                    type="button"
+                    disabled={submitting || lockoutSec > 0}
+                    onClick={() => {
+                      setUsername(p.username);
+                      setPassword(p.password);
+                      void performLogin(p.username, p.password);
+                    }}
+                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs hover:border-sky-400 hover:bg-sky-50 disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-1.5 font-medium text-slate-800">
+                      <UserCheck className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
+                      {p.label}
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500">{p.dept}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {PRESETS.map((p) => (
-                <button
-                  key={p.username}
-                  type="button"
-                  disabled={submitting || lockoutSec > 0}
-                  onClick={() => {
-                    setUsername(p.username);
-                    setPassword(p.password);
-                    void performLogin(p.username, p.password);
-                  }}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs hover:border-sky-400 hover:bg-sky-50 disabled:opacity-50"
-                >
-                  <span className="flex items-center gap-1.5 font-medium text-slate-800">
-                    <UserCheck className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
-                    {p.label}
-                  </span>
-                  <span className="font-mono text-[10px] text-slate-500">{p.dept}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </section>
       </div>
     </main>

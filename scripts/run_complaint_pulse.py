@@ -188,82 +188,112 @@ def build_settings(
         enable_demo_replay=not hardened,
         allow_live_retrain_promote=False,
         enforce_offline_env=True,
+        hardened=hardened,
     )
+
+
+def _ensure_ephemeral_hardened_smoke_passwords() -> dict[str, str | None]:
+    """Inject strong ephemeral in-memory officer passwords ONLY for --smoke-test --hardened."""
+    env_names = (
+        "CP_ACC_OFFICER_PASSWORD",
+        "CP_NET_OFFICER_PASSWORD",
+        "CP_APP_OFFICER_PASSWORD",
+        "CP_TRIAGE_ADMIN_PASSWORD",
+    )
+    previous: dict[str, str | None] = {}
+    for name in env_names:
+        previous[name] = os.environ.get(name)
+        if not previous[name] or len(str(previous[name])) < 12:
+            os.environ[name] = secrets.token_urlsafe(18)
+    return previous
+
+
+def _restore_env(previous: dict[str, str | None]) -> None:
+    for name, val in previous.items():
+        if val is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = val
 
 
 def run_ephemeral_smoke_test(*, hardened: bool = False, dist_dir: Path = DEFAULT_FRONTEND_DIST) -> dict[str, Any]:
     """Boot real Uvicorn against an isolated temp DB, probe core endpoints, and shut down cleanly."""
+    prev_pw_env = _ensure_ephemeral_hardened_smoke_passwords() if hardened else {}
     with tempfile.TemporaryDirectory(prefix="cp_smoke_") as tmp:
         tmp_path = Path(tmp)
         port = _find_free_port("127.0.0.1")
-        cfg = build_settings(
-            db_path=tmp_path / "smoke.db",
-            log_path=tmp_path / "smoke.jsonl",
-            registry_dir=tmp_path / "registry",
-            dist_dir=dist_dir,
-            hardened=hardened,
-        )
-        app = create_app(cfg)
-        uv_cfg = uvicorn.Config(
-            app,
-            host="127.0.0.1",
-            port=port,
-            log_level="warning",
-            server_header=False,
-            date_header=False,
-        )
-        server = uvicorn.Server(uv_cfg)
-        thread = threading.Thread(target=server.run, daemon=True)
-        thread.start()
-
-        base = f"http://127.0.0.1:{port}"
         try:
-            deadline = time.monotonic() + 45.0
-            ready_up = False
-            while time.monotonic() < deadline:
-                if server.started:
-                    ready_up = True
-                    break
-                if not thread.is_alive():
-                    raise RuntimeError("Uvicorn server thread exited unexpectedly during startup.")
-                time.sleep(0.1)
-            if not ready_up:
-                raise RuntimeError("Timed out waiting for ephemeral Uvicorn server startup.")
+            cfg = build_settings(
+                db_path=tmp_path / "smoke.db",
+                log_path=tmp_path / "smoke.jsonl",
+                registry_dir=tmp_path / "registry",
+                dist_dir=dist_dir,
+                hardened=hardened,
+            )
+            app = create_app(cfg)
+            uv_cfg = uvicorn.Config(
+                app,
+                host="127.0.0.1",
+                port=port,
+                log_level="warning",
+                server_header=False,
+                date_header=False,
+            )
+            server = uvicorn.Server(uv_cfg)
+            thread = threading.Thread(target=server.run, daemon=True)
+            thread.start()
 
-            with httpx.Client(base_url=base, timeout=15.0) as client:
-                r_health = client.get("/health")
-                r_ready = client.get("/ready")
-                r_spa = client.get("/")
-                r_me = client.get("/api/v1/auth/me")
-                r_bad_api = client.get("/api/v1/nonexistent-smoke-path")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                deadline = time.monotonic() + 45.0
+                ready_up = False
+                while time.monotonic() < deadline:
+                    if server.started:
+                        ready_up = True
+                        break
+                    if not thread.is_alive():
+                        raise RuntimeError("Uvicorn server thread exited unexpectedly during startup.")
+                    time.sleep(0.1)
+                if not ready_up:
+                    raise RuntimeError("Timed out waiting for ephemeral Uvicorn server startup.")
 
-            assert r_health.status_code == 200, f"/health returned {r_health.status_code}"
-            assert r_ready.status_code == 200, f"/ready returned {r_ready.status_code}"
-            assert r_ready.json().get("db_integrity_ok") is True, "DB integrity check failed"
-            assert r_ready.json().get("db_journal_mode") == "wal", "WAL mode not active"
-            assert r_spa.status_code == 200 and "text/html" in r_spa.headers.get("content-type", "")
-            assert r_me.status_code == 401, f"/api/v1/auth/me returned {r_me.status_code}"
-            assert r_bad_api.status_code == 404, f"Unknown API route returned {r_bad_api.status_code}"
-            assert "server" not in {k.lower() for k in r_health.headers.keys()}, "Server header leaked"
+                with httpx.Client(base_url=base, timeout=15.0) as client:
+                    r_health = client.get("/health")
+                    r_ready = client.get("/ready")
+                    r_spa = client.get("/")
+                    r_me = client.get("/api/v1/auth/me")
+                    r_bad_api = client.get("/api/v1/nonexistent-smoke-path")
 
-            return {
-                "status": "SMOKE_TEST_PASSED",
-                "hardened": hardened,
-                "port": port,
-                "probes": {
-                    "/health": r_health.status_code,
-                    "/ready": r_ready.status_code,
-                    "/": r_spa.status_code,
-                    "/api/v1/auth/me": r_me.status_code,
-                    "/api/v1/nonexistent-smoke-path": r_bad_api.status_code,
-                },
-                "db_journal_mode": r_ready.json().get("db_journal_mode"),
-                "db_integrity_ok": r_ready.json().get("db_integrity_ok"),
-                "offline_mode_enforced": r_ready.json().get("offline_mode_enforced"),
-            }
+                assert r_health.status_code == 200, f"/health returned {r_health.status_code}"
+                assert r_ready.status_code == 200, f"/ready returned {r_ready.status_code}"
+                assert r_ready.json().get("db_integrity_ok") is True, "DB integrity check failed"
+                assert r_ready.json().get("db_journal_mode") == "wal", "WAL mode not active"
+                assert r_spa.status_code == 200 and "text/html" in r_spa.headers.get("content-type", "")
+                assert r_me.status_code == 401, f"/api/v1/auth/me returned {r_me.status_code}"
+                assert r_bad_api.status_code == 404, f"Unknown API route returned {r_bad_api.status_code}"
+                assert "server" not in {k.lower() for k in r_health.headers.keys()}, "Server header leaked"
+
+                return {
+                    "status": "SMOKE_TEST_PASSED",
+                    "hardened": hardened,
+                    "port": port,
+                    "probes": {
+                        "/health": r_health.status_code,
+                        "/ready": r_ready.status_code,
+                        "/": r_spa.status_code,
+                        "/api/v1/auth/me": r_me.status_code,
+                        "/api/v1/nonexistent-smoke-path": r_bad_api.status_code,
+                    },
+                    "db_journal_mode": r_ready.json().get("db_journal_mode"),
+                    "db_integrity_ok": r_ready.json().get("db_integrity_ok"),
+                    "offline_mode_enforced": r_ready.json().get("offline_mode_enforced"),
+                }
+            finally:
+                server.should_exit = True
+                thread.join(timeout=10.0)
         finally:
-            server.should_exit = True
-            thread.join(timeout=10.0)
+            if prev_pw_env:
+                _restore_env(prev_pw_env)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

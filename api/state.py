@@ -99,8 +99,31 @@ def ensure_api_runtime_tables(conn: sqlite3.Connection) -> None:
         conn.execute(ddl)
 
 
-def seed_nexora_officers(conn: sqlite3.Connection) -> dict[str, int]:
-    """Idempotently seed the 4 least-privilege Nexora officers into schema.sql officers table."""
+def seed_nexora_officers(conn: sqlite3.Connection, *, hardened: bool = False) -> dict[str, int]:
+    """Idempotently seed the 4 least-privilege Nexora officers into schema.sql officers table.
+
+    In hardened=True mode, refuse startup unless EVERY officer password env var is
+    explicitly set, >= 12 characters, and distinct from the local dev default password.
+    """
+    resolved_passwords: dict[str, str] = {}
+    if hardened:
+        for spec in SEEDED_OFFICERS:
+            env_name = str(spec["password_env"])
+            env_pw = os.environ.get(env_name, "")
+            if not env_pw:
+                raise RuntimeError(
+                    f"Hardened mode requires environment variable {env_name} to be set."
+                )
+            if len(env_pw) < 12:
+                raise RuntimeError(
+                    f"Hardened mode requires {env_name} to be at least 12 characters."
+                )
+            if env_pw == spec["default_password"]:
+                raise RuntimeError(
+                    f"Hardened mode rejects known default dev password for {env_name}."
+                )
+            resolved_passwords[spec["username"]] = env_pw
+
     id_map: dict[str, int] = {}
     for spec in SEEDED_OFFICERS:
         existing = conn.execute(
@@ -110,7 +133,11 @@ def seed_nexora_officers(conn: sqlite3.Connection) -> dict[str, int]:
         if existing is not None:
             id_map[spec["username"]] = int(existing["officer_id"])
             continue
-        pw = os.environ.get(spec["password_env"], spec["default_password"])
+        pw = (
+            resolved_passwords[spec["username"]]
+            if hardened
+            else os.environ.get(spec["password_env"], spec["default_password"])
+        )
         pw_hash = hash_password_pbkdf2(pw)
         oid = int(
             conn.execute(
@@ -404,6 +431,112 @@ class AppState:
             )
         return int(row["status_code"]), json.loads(str(row["response_json"]))
 
+    def reserve_or_replay_idempotency(
+        self,
+        *,
+        key: str,
+        officer_id: str,
+        endpoint: str,
+        request_sha256: str,
+    ) -> tuple[str, int, dict[str, Any] | None]:
+        """Atomically reserve an Idempotency-Key inside BEGIN IMMEDIATE (prevents TOCTOU overwrites)."""
+        now = int(time.time())
+        exp = now + int(self.settings.idempotency_ttl_seconds)
+        now_s = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        writer = self.pool.get_writer()
+
+        def _reserve(c: sqlite3.Connection) -> tuple[str, int, dict[str, Any] | None]:
+            row = c.execute(
+                """
+                SELECT request_sha256, status_code, response_json, expires_at
+                FROM api_idempotency_keys
+                WHERE idempotency_key = ? AND officer_id = ? AND endpoint = ?;
+                """,
+                (key, officer_id, endpoint),
+            ).fetchone()
+            if row is not None:
+                if int(row["expires_at"]) <= now:
+                    c.execute(
+                        "DELETE FROM api_idempotency_keys WHERE idempotency_key = ? AND officer_id = ? AND endpoint = ?;",
+                        (key, officer_id, endpoint),
+                    )
+                else:
+                    if str(row["request_sha256"]) != str(request_sha256):
+                        return "CONFLICT", 409, None
+                    sc = int(row["status_code"])
+                    if sc == -1:
+                        return "IN_FLIGHT", 0, None
+                    return "REPLAY", sc, json.loads(str(row["response_json"]))
+            c.execute(
+                """
+                INSERT INTO api_idempotency_keys (
+                    idempotency_key, officer_id, endpoint, request_sha256,
+                    status_code, response_json, created_at, expires_at
+                ) VALUES (?, ?, ?, ?, -1, '{}', ?, ?);
+                """,
+                (key, officer_id, endpoint, request_sha256, now_s, exp),
+            )
+            return "ACQUIRED", 0, None
+
+        outcome, sc, body = execute_write_with_retry(
+            writer, _reserve, config=self.ops_config, tracker=self.retry_tracker
+        )
+        if outcome == "CONFLICT":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Idempotency-Key was already used with a different request payload.",
+            )
+        return outcome, sc, body
+
+    async def acquire_idempotency(
+        self,
+        *,
+        key: str,
+        officer_id: str,
+        endpoint: str,
+        request_sha256: str,
+        wait_timeout: float = 30.0,
+    ) -> tuple[str, int, dict[str, Any] | None]:
+        """Async wrapper that waits cleanly if an identical request is currently in-flight."""
+        deadline = time.monotonic() + float(wait_timeout)
+        while True:
+            outcome, sc, body = await asyncio.to_thread(
+                self.reserve_or_replay_idempotency,
+                key=key,
+                officer_id=officer_id,
+                endpoint=endpoint,
+                request_sha256=request_sha256,
+            )
+            if outcome != "IN_FLIGHT":
+                return outcome, sc, body
+            if time.monotonic() >= deadline:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Idempotency-Key request still in progress; retry shortly.",
+                )
+            await asyncio.sleep(0.02)
+
+    def release_idempotency_inflight(
+        self,
+        *,
+        key: str,
+        officer_id: str,
+        endpoint: str,
+    ) -> None:
+        writer = self.pool.get_writer()
+        execute_write_with_retry(
+            writer,
+            lambda c: c.execute(
+                """
+                DELETE FROM api_idempotency_keys
+                WHERE idempotency_key = ? AND officer_id = ? AND endpoint = ? AND status_code = -1;
+                """,
+                (key, officer_id, endpoint),
+            ),
+            config=self.ops_config,
+            tracker=self.retry_tracker,
+        )
+
     def store_idempotency(
         self,
         *,
@@ -419,20 +552,42 @@ class AppState:
         now_s = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
         scrubbed_json = json.dumps(scrub_pii_recursive(response_payload), separators=(",", ":"))
         writer = self.pool.get_writer()
-        execute_write_with_retry(
-            writer,
-            lambda c: c.execute(
+
+        def _store(c: sqlite3.Connection) -> None:
+            cur = c.execute(
                 """
-                INSERT OR REPLACE INTO api_idempotency_keys (
-                    idempotency_key, officer_id, endpoint, request_sha256,
-                    status_code, response_json, created_at, expires_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                UPDATE api_idempotency_keys
+                SET status_code = ?, response_json = ?, created_at = ?, expires_at = ?
+                WHERE idempotency_key = ? AND officer_id = ? AND endpoint = ? AND request_sha256 = ?;
                 """,
-                (key, officer_id, endpoint, request_sha256, int(status_code), scrubbed_json, now_s, exp),
-            ),
-            config=self.ops_config,
-            tracker=self.retry_tracker,
-        )
+                (int(status_code), scrubbed_json, now_s, exp, key, officer_id, endpoint, request_sha256),
+            )
+            if cur.rowcount == 0:
+                existing = c.execute(
+                    """
+                    SELECT request_sha256 FROM api_idempotency_keys
+                    WHERE idempotency_key = ? AND officer_id = ? AND endpoint = ?;
+                    """,
+                    (key, officer_id, endpoint),
+                ).fetchone()
+                if existing is not None:
+                    if str(existing["request_sha256"]) != str(request_sha256):
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail="Idempotency-Key was already used with a different request payload.",
+                        )
+                    return
+                c.execute(
+                    """
+                    INSERT INTO api_idempotency_keys (
+                        idempotency_key, officer_id, endpoint, request_sha256,
+                        status_code, response_json, created_at, expires_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (key, officer_id, endpoint, request_sha256, int(status_code), scrubbed_json, now_s, exp),
+                )
+
+        execute_write_with_retry(writer, _store, config=self.ops_config, tracker=self.retry_tracker)
 
     def record_security_audit(
         self,

@@ -91,6 +91,10 @@ _PRODUCTION_INDEXES_DDL: tuple[str, ...] = (
     CREATE INDEX IF NOT EXISTS idx_dlq_status_created
     ON dead_letter_queue(status, created_at);
     """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_spike_alerts_cluster_status
+    ON spike_alerts(cluster_id, status);
+    """,
 )
 
 
@@ -692,7 +696,7 @@ def persist_pipeline_batch_atomically(
 ) -> dict[str, Any]:
     """Commit batch in 1 WAL transaction; on single-item fault auto-fallback per item & DLQ bad row."""
     if not items:
-        return {"committed_count": 0, "deduplicated_count": 0, "quarantined_count": 0, "used_fallback": False, "dlq_ids": []}
+        return {"committed_count": 0, "deduplicated_count": 0, "quarantined_count": 0, "used_fallback": False, "dlq_ids": [], "items": []}
 
     cfg = SQLiteOpsConfig() if config is None else config
     try:
@@ -722,6 +726,14 @@ def persist_pipeline_batch_atomically(
                 "quarantined_count": 0,
                 "used_fallback": False,
                 "dlq_ids": [],
+                "items": [
+                    {
+                        "email_id": int(o.get("email_id", 0)),
+                        "complaint_id": None if o.get("complaint_id") is None else int(o["complaint_id"]),
+                        "deduplicated": bool(o.get("deduplicated", False)),
+                    }
+                    for o in outcomes
+                ],
             }
         )
     except Exception:
@@ -731,6 +743,7 @@ def persist_pipeline_batch_atomically(
     committed = 0
     dedup = 0
     dlq_ids: list[int] = []
+    item_outcomes: list[dict[str, Any]] = []
     for res, raw_id, ts in items:
         try:
             o = persist_pipeline_result_atomically(
@@ -750,6 +763,13 @@ def persist_pipeline_batch_atomically(
                 dedup += 1
             else:
                 committed += 1
+            item_outcomes.append(
+                {
+                    "email_id": int(o.get("email_id", 0)),
+                    "complaint_id": None if o.get("complaint_id") is None else int(o["complaint_id"]),
+                    "deduplicated": bool(o.get("deduplicated", False)),
+                }
+            )
         except Exception as exc:
             dlq_id = quarantine_failed_intake(
                 conn,
@@ -765,6 +785,7 @@ def persist_pipeline_batch_atomically(
                 logger=logger,
             )
             dlq_ids.append(dlq_id)
+            item_outcomes.append({"email_id": 0, "complaint_id": None, "deduplicated": False, "quarantined": True})
     return _json_safe(
         {
             "committed_count": committed,
@@ -772,6 +793,7 @@ def persist_pipeline_batch_atomically(
             "quarantined_count": len(dlq_ids),
             "used_fallback": True,
             "dlq_ids": dlq_ids,
+            "items": item_outcomes,
         }
     )
 

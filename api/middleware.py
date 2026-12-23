@@ -93,18 +93,34 @@ def _select_header_profile(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 class SlidingWindowRateLimiter:
-    """Thread-safe per-client sliding-window rate limiter."""
+    """Thread-safe per-client sliding-window rate limiter with bounded TTL eviction."""
 
-    def __init__(self, max_requests: int = 120, window_seconds: int = 60) -> None:
+    def __init__(self, max_requests: int = 120, window_seconds: int = 60, max_tracked_clients: int = 4096) -> None:
         self.max_requests: int = int(max_requests)
         self.window_seconds: float = float(window_seconds)
+        self.max_tracked_clients: int = max(16, int(max_tracked_clients))
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
+
+    def _prune_unlocked(self, cutoff: float) -> None:
+        stale = [k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff]
+        for k in stale:
+            self._buckets.pop(k, None)
+        if len(self._buckets) > self.max_tracked_clients:
+            overflow = len(self._buckets) - self.max_tracked_clients
+            oldest = sorted(
+                self._buckets.items(),
+                key=lambda kv: kv[1][-1] if kv[1] else 0.0,
+            )[:overflow]
+            for k, _ in oldest:
+                self._buckets.pop(k, None)
 
     def allow(self, client_key: str) -> tuple[bool, int, int]:
         now = time.monotonic()
         cutoff = now - self.window_seconds
         with self._lock:
+            if len(self._buckets) >= self.max_tracked_clients or client_key not in self._buckets:
+                self._prune_unlocked(cutoff)
             dq = self._buckets.get(client_key)
             if dq is None:
                 dq = deque()
@@ -115,6 +131,8 @@ class SlidingWindowRateLimiter:
                 retry_after = max(1, int(self.window_seconds - (now - dq[0])) + 1)
                 return False, 0, retry_after
             dq.append(now)
+            if len(self._buckets) > self.max_tracked_clients:
+                self._prune_unlocked(cutoff)
             remaining = max(0, self.max_requests - len(dq))
             return True, remaining, 0
 

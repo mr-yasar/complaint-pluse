@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import mimetypes
@@ -125,7 +126,7 @@ def create_app(
         writer = pool.get_writer()
         ensure_production_indexes_and_dlq(writer, run_analyze=True)
         ensure_api_runtime_tables(writer)
-        seed_nexora_officers(writer)
+        seed_nexora_officers(writer, hardened=cfg.hardened)
 
         engine = (
             shared_engine
@@ -188,7 +189,7 @@ def create_app(
         allow_origins=list(cfg.cors_allow_origins),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "If-None-Match", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "If-Match", "If-None-Match", "X-Request-ID"],
         expose_headers=["X-Request-ID", "ETag", "X-Idempotency-Replayed", "Retry-After", "X-RateLimit-Remaining"],
     )
     rl = SlidingWindowRateLimiter(cfg.rate_limit_requests, cfg.rate_limit_window_seconds)
@@ -277,62 +278,65 @@ def create_app(
                 headers={"Retry-After": str(retry_after)},
             )
 
-        db_row = state.pool.get_reader().execute(
-            "SELECT officer_id, password_hash, is_active FROM officers WHERE username = ?;",
-            (uname,),
-        ).fetchone()
+        def _verify_login_sync() -> TokenResponse:
+            db_row = state.pool.get_reader().execute(
+                "SELECT officer_id, password_hash, is_active FROM officers WHERE username = ?;",
+                (uname,),
+            ).fetchone()
 
-        # Constant-time anti-enumeration: ALWAYS execute PBKDF2 even for unknown usernames
-        stored_hash = str(db_row["password_hash"]) if db_row is not None else DUMMY_PASSWORD_HASH
-        pw_ok = verify_password_pbkdf2(payload.password, stored_hash)
-        valid = bool(pw_ok and db_row is not None and spec is not None and int(db_row["is_active"]) == 1)
+            # Constant-time anti-enumeration: ALWAYS execute PBKDF2 even for unknown usernames
+            stored_hash = str(db_row["password_hash"]) if db_row is not None else DUMMY_PASSWORD_HASH
+            pw_ok = verify_password_pbkdf2(payload.password, stored_hash)
+            valid = bool(pw_ok and db_row is not None and spec is not None and int(db_row["is_active"]) == 1)
 
-        if not valid:
-            just_locked, lock_sec = state.login_tracker.record_failure(uname)
-            act = "AUTH_ACCOUNT_LOCKED" if just_locked else "AUTH_LOGIN_FAILED"
-            state.record_security_audit(
-                action_type=act,
-                officer_id=audit_actor,
-                db_officer_id=None,
-                complaint_id=None,
-                reason="invalid_credentials" if not just_locked else f"locked_for_{lock_sec}s",
-                request_id=rid,
-            )
-            if just_locked:
-                raise HTTPException(
-                    status_code=status.HTTP_423_LOCKED,
-                    detail="Account temporarily locked due to repeated failed attempts.",
-                    headers={"Retry-After": str(lock_sec)},
+            if not valid:
+                just_locked, lock_sec = state.login_tracker.record_failure(uname)
+                act = "AUTH_ACCOUNT_LOCKED" if just_locked else "AUTH_LOGIN_FAILED"
+                state.record_security_audit(
+                    action_type=act,
+                    officer_id=audit_actor,
+                    db_officer_id=None,
+                    complaint_id=None,
+                    reason="invalid_credentials" if not just_locked else f"locked_for_{lock_sec}s",
+                    request_id=rid,
                 )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid credentials.",
-            )
+                if just_locked:
+                    raise HTTPException(
+                        status_code=status.HTTP_423_LOCKED,
+                        detail="Account temporarily locked due to repeated failed attempts.",
+                        headers={"Retry-After": str(lock_sec)},
+                    )
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Invalid credentials.",
+                )
 
-        assert spec is not None and db_row is not None
-        state.login_tracker.record_success(uname)
-        db_oid = int(db_row["officer_id"])
-        token, _jti, _exp = create_hs256_jwt(officer=spec, db_officer_id=db_oid, settings=cfg)
-        state.record_security_audit(
-            action_type="AUTH_LOGIN_SUCCESS",
-            officer_id=spec["officer_code"],
-            db_officer_id=db_oid,
-            complaint_id=None,
-            reason="login_ok",
-            request_id=rid,
-        )
-        return TokenResponse(
-            access_token=token,
-            expires_in_seconds=cfg.jwt_ttl_minutes * 60,
-            officer=OfficerProfile(
+            assert spec is not None and db_row is not None
+            state.login_tracker.record_success(uname)
+            db_oid = int(db_row["officer_id"])
+            token, _jti, _exp = create_hs256_jwt(officer=spec, db_officer_id=db_oid, settings=cfg)
+            state.record_security_audit(
+                action_type="AUTH_LOGIN_SUCCESS",
                 officer_id=spec["officer_code"],
                 db_officer_id=db_oid,
-                username=spec["username"],
-                full_name=spec["full_name"],
-                role=spec["role"],
-                department=spec["department"],
-            ),
-        )
+                complaint_id=None,
+                reason="login_ok",
+                request_id=rid,
+            )
+            return TokenResponse(
+                access_token=token,
+                expires_in_seconds=cfg.jwt_ttl_minutes * 60,
+                officer=OfficerProfile(
+                    officer_id=spec["officer_code"],
+                    db_officer_id=db_oid,
+                    username=spec["username"],
+                    full_name=spec["full_name"],
+                    role=spec["role"],
+                    department=spec["department"],
+                ),
+            )
+
+        return await asyncio.to_thread(_verify_login_sync)
 
     @app.get("/api/v1/auth/me", response_model=OfficerProfile)
     async def auth_me(officer: AuthenticatedOfficer = Depends(get_current_officer)) -> OfficerProfile:
@@ -382,13 +386,14 @@ def create_app(
         req_sha = compute_canonical_request_sha256(payload.model_dump())
         endpoint = "/api/v1/intake/email"
 
+        idem_acquired = False
         if idem_k is not None:
-            cached = state.lookup_idempotency(
+            outcome, sc, body = await state.acquire_idempotency(
                 key=idem_k, officer_id=admin.officer_id, endpoint=endpoint, request_sha256=req_sha
             )
-            if cached is not None:
-                sc, body = cached
+            if outcome == "REPLAY" and body is not None:
                 return JSONResponse(status_code=sc, content=body, headers={"X-Idempotency-Replayed": "true"})
+            idem_acquired = outcome == "ACQUIRED"
 
         tref = payload.ticket_ref or f"TKT-{uuid.uuid4().hex[:8].upper()}"
 
@@ -414,18 +419,29 @@ def create_app(
             )
             return res, pers
 
-        res, pers = await state.admission.run(_work)
-        resp_obj = _build_intake_item_resp(res, pers, rid)
-        if idem_k is not None:
-            state.store_idempotency(
-                key=idem_k,
-                officer_id=admin.officer_id,
-                endpoint=endpoint,
-                request_sha256=req_sha,
-                status_code=200,
-                response_payload=resp_obj.model_dump(),
-            )
-        return resp_obj
+        try:
+            res, pers = await state.admission.run(_work)
+            resp_obj = _build_intake_item_resp(res, pers, rid)
+            if idem_k is not None and idem_acquired:
+                await asyncio.to_thread(
+                    state.store_idempotency,
+                    key=idem_k,
+                    officer_id=admin.officer_id,
+                    endpoint=endpoint,
+                    request_sha256=req_sha,
+                    status_code=200,
+                    response_payload=resp_obj.model_dump(),
+                )
+            return resp_obj
+        except BaseException:
+            if idem_k is not None and idem_acquired:
+                await asyncio.to_thread(
+                    state.release_idempotency_inflight,
+                    key=idem_k,
+                    officer_id=admin.officer_id,
+                    endpoint=endpoint,
+                )
+            raise
 
     @app.post("/api/v1/intake/batch", response_model=BatchIntakeResponse)
     async def intake_batch(
@@ -440,13 +456,14 @@ def create_app(
         req_sha = compute_canonical_request_sha256(payload.model_dump())
         endpoint = "/api/v1/intake/batch"
 
+        idem_acquired = False
         if idem_k is not None:
-            cached = state.lookup_idempotency(
+            outcome, sc, body = await state.acquire_idempotency(
                 key=idem_k, officer_id=admin.officer_id, endpoint=endpoint, request_sha256=req_sha
             )
-            if cached is not None:
-                sc, body = cached
+            if outcome == "REPLAY" and body is not None:
                 return JSONResponse(status_code=sc, content=body, headers={"X-Idempotency-Replayed": "true"})
+            idem_acquired = outcome == "ACQUIRED"
 
         def _work_batch() -> tuple[list[PipelineTicketResult], dict[str, Any]]:
             raw_list = [
@@ -476,44 +493,47 @@ def create_app(
             )
             return results, pers_summary
 
-        results, pers_summary = await state.admission.run(_work_batch)
-        reader = state.pool.get_reader()
-        item_resps: list[IntakeEmailResponse] = []
-        for res in results:
-            row = reader.execute(
-                "SELECT email_id, is_it FROM emails_ingested WHERE content_sha256 = ? ORDER BY email_id DESC LIMIT 1;",
-                (res.content_sha256,),
-            ).fetchone()
-            eid = int(row["email_id"]) if row is not None else 0
-            comp_row = reader.execute(
-                "SELECT complaint_id FROM complaints WHERE email_id = ?;", (eid,)
-            ).fetchone() if eid > 0 else None
-            pers_stub = {
-                "email_id": eid,
-                "complaint_id": int(comp_row["complaint_id"]) if comp_row is not None else None,
-                "deduplicated": False,
-            }
-            item_resps.append(_build_intake_item_resp(res, pers_stub, rid))
+        try:
+            results, pers_summary = await state.admission.run(_work_batch)
+            pers_items = pers_summary.get("items", [])
+            item_resps: list[IntakeEmailResponse] = []
+            for idx, res in enumerate(results):
+                pers_item = pers_items[idx] if idx < len(pers_items) else {
+                    "email_id": 0,
+                    "complaint_id": None,
+                    "deduplicated": False,
+                }
+                item_resps.append(_build_intake_item_resp(res, pers_item, rid))
 
-        resp_obj = BatchIntakeResponse(
-            total_items=len(results),
-            committed_count=int(pers_summary["committed_count"]),
-            deduplicated_count=int(pers_summary["deduplicated_count"]),
-            quarantined_count=int(pers_summary["quarantined_count"]),
-            used_fallback=bool(pers_summary["used_fallback"]),
-            items=item_resps,
-            request_id=rid,
-        )
-        if idem_k is not None:
-            state.store_idempotency(
-                key=idem_k,
-                officer_id=admin.officer_id,
-                endpoint=endpoint,
-                request_sha256=req_sha,
-                status_code=200,
-                response_payload=resp_obj.model_dump(),
+            resp_obj = BatchIntakeResponse(
+                total_items=len(results),
+                committed_count=int(pers_summary["committed_count"]),
+                deduplicated_count=int(pers_summary["deduplicated_count"]),
+                quarantined_count=int(pers_summary["quarantined_count"]),
+                used_fallback=bool(pers_summary["used_fallback"]),
+                items=item_resps,
+                request_id=rid,
             )
-        return resp_obj
+            if idem_k is not None and idem_acquired:
+                await asyncio.to_thread(
+                    state.store_idempotency,
+                    key=idem_k,
+                    officer_id=admin.officer_id,
+                    endpoint=endpoint,
+                    request_sha256=req_sha,
+                    status_code=200,
+                    response_payload=resp_obj.model_dump(),
+                )
+            return resp_obj
+        except BaseException:
+            if idem_k is not None and idem_acquired:
+                await asyncio.to_thread(
+                    state.release_idempotency_inflight,
+                    key=idem_k,
+                    officer_id=admin.officer_id,
+                    endpoint=endpoint,
+                )
+            raise
 
     @app.get("/api/v1/tickets", response_model=TicketListResponse)
     async def list_tickets(
@@ -688,7 +708,7 @@ def create_app(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid department filter.")
 
         reader = state.pool.get_reader()
-        where_sql = "WHERE predicted_dept = ?" if eff_dept is not None else ""
+        where_sql = "WHERE COALESCE(final_dept, predicted_dept) = ?" if eff_dept is not None else ""
         params = (eff_dept,) if eff_dept is not None else ()
         total = int(reader.execute(f"SELECT COUNT(*) FROM complaints {where_sql};", params).fetchone()[0])
 
@@ -710,18 +730,26 @@ def create_app(
                     """
                     SELECT COUNT(*) FROM reply_drafts d
                     JOIN complaints c ON c.complaint_id = d.complaint_id
-                    WHERE d.officer_approved = 0 AND c.predicted_dept = ?;
+                    WHERE d.officer_approved = 0 AND COALESCE(c.final_dept, c.predicted_dept) = ?;
                     """,
                     (eff_dept,),
                 ).fetchone()[0]
+            )
+            open_spike_rows = reader.execute(
+                "SELECT cluster_id FROM spike_alerts WHERE status = 'OPEN';"
+            ).fetchall()
+            active_spikes = sum(
+                1
+                for sr in open_spike_rows
+                if state.cluster_dept_map.get(int(sr["cluster_id"]), "UNMAPPED") == eff_dept
             )
         else:
             pending_drafts = int(
                 reader.execute("SELECT COUNT(*) FROM reply_drafts WHERE officer_approved = 0;").fetchone()[0]
             )
-        active_spikes = int(
-            reader.execute("SELECT COUNT(*) FROM spike_alerts WHERE status = 'OPEN';").fetchone()[0]
-        )
+            active_spikes = int(
+                reader.execute("SELECT COUNT(*) FROM spike_alerts WHERE status = 'OPEN';").fetchone()[0]
+            )
 
         summary = QueueSummaryResponse(
             department_scope=scope_lbl,

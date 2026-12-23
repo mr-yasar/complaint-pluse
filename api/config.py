@@ -65,6 +65,7 @@ class APISettings:
     enable_demo_replay: bool = True
     allow_live_retrain_promote: bool = False
     enforce_offline_env: bool = True
+    hardened: bool = False
     frontend_dist_dir: Path | None = PROJECT_ROOT / "frontend" / "dist"
     serve_frontend: bool = True
     allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "testserver")
@@ -122,4 +123,5 @@ class APISettings:
             enable_demo_replay=os.environ.get("CP_ENABLE_DEMO_REPLAY", "1").strip() not in ("0", "false", "False"),
             allow_live_retrain_promote=os.environ.get("CP_ALLOW_LIVE_RETRAIN_PROMOTE", "0").strip() in ("1", "true", "True"),
             enable_rate_limit=os.environ.get("CP_ENABLE_RATE_LIMIT", "1").strip() not in ("0", "false", "False"),
+            hardened=os.environ.get("CP_HARDENED", "0").strip() in ("1", "true", "True"),
         )
