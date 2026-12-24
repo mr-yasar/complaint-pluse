@@ -28,7 +28,22 @@
 
 ## Non-Regression Rules
 
-1. Never alter frozen Phase 1–5 model artifacts (`11/11` SHA-256 hashes in `results/models/PHASE1_TO_5_ARTIFACT_MANIFEST.json`).
+1. Never alter frozen Phase 1–5 model artifacts (`11/11` SHA-256 hashes in `results/models/PHASE1_TO_5_ARTIFACT_MANIFEST.json`) or frozen `v2.1` artifacts (`4/4` SHA-256 hashes in `results/models/v2/V2_ARTIFACT_MANIFEST.json`).
 2. Never read, write, chmod, or re-tune against `data/locked_test/` (`3/3` files + `MANIFEST.sha256` at `0o444`).
 3. Maintain 100% offline execution (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`) with zero external APIs, zero external badge URLs, and zero CDN dependencies.
-4. Keep every future Step 10.2 / 10.3 deliverable referenced strictly as inline code text until created on disk.
+4. Preserve every historical `v1.0.0` lock while updating current release verification cleanly.
+
+---
+
+## Phase 11 / `v2.0.0` Grand Release Seal (Steps 11.1–11.3)
+
+- **Steps 11.1 & 11.1b (COMPLETED — `v2.1` Deep NLP, Active Clustering & 3-Stage Hybrid SOP-RAG):**
+  - Strictly `train.csv` OOF training, untouched `val.csv` holdout, `0` access to `data/locked_test/`.
+  - Deliverables: `core/v2/` (`preprocess.py`, `gatekeeper.py`, `cluster_router.py`, `priority.py`, `sop_rag.py`, `pipeline.py`), `data/sops/nexora_sop_kb_v2.json` (`30` SOPs: `24` `ACTIVE`, `2` `EXPIRED`, `2` `DRAFT`, `2` `SUPERSEDED`), `4/4` SHA-256-locked artifacts in `results/models/v2/V2_ARTIFACT_MANIFEST.json` (`6.3267 MB`), `results/tables/e10_step111_v2_vs_v1_val_report.json`, and `results/figures/e10_v2_vs_v1_val_upgrade.png` (`4260 × 2820 px`, `381.60 KB`).
+- **Step 11.2 (COMPLETED — Dual-Engine Full-Stack & One-Shot Sealed Locked-Test Evaluation):**
+  - Dual-engine integration (`--engine v1|v2`): `ticket_v2_intelligence` table (`core/db_ops.py`), `api/v2_adapter.py`, `scripts/run_complaint_pulse.py`, `frontend/src/components/TicketDetailDrawer.tsx` (`76.02 KB` gz JS+CSS / `76.48 KB` total incl. HTML, `0` CDN URLs).
+  - Read-only sealed benchmark: `experiments/exp_e11_step112_v2_vs_v1_locked_eval.py`, `results/tables/e11_v2_vs_v1_locked_test_report.json`, `results/tables/e11_v2_vs_v1_locked_test_table.tex` (`4/4` Booktabs `.tex`), and `results/figures/e11_v2_vs_v1_locked_test_head_to_head.png` (`4320 × 2880 px`, `369.25 KB`).
+- **Step 11.3 (FINAL SEAL — `v2.0.0` Docs Sync & Dual-Engine 14-Gate Release Auditor):**
+  - Synced `CHANGELOG.md`, `README.md`, `docs/ARCHITECTURE_AND_SECURITY.md`, `docs/THESIS_CHAPTER4_FINAL_RESULTS.md` (`4.1–4.11`), `docs/VIVA_5MIN_DEMO_AND_QA.md` (`Q1–Q35`), and `docs/PHASE10_CONTRACT.md` verbatim with sealed `e11` / `e10` numbers.
+  - Upgraded `scripts/verify_release_ready.py` to audit `v1.0.0` (`11/11`) + `v2.1` (`4/4`) manifests, `31` high-res PNGs, `4/4` LaTeX tables, dual-engine hardened smoke tests (`--engine v1` + `--engine v2`), and canonical timestamp-invariant `release_bundle_sha256`.
+  - Final single-pass verification gate: **`977 / 977` automated tests PASS** (`935` Python `pytest` + `42` Frontend Vitest), **`14 / 14`** release gates PASS, **`6 / 6`** anti-leakage checks PASS, **`0`** static AST violations.

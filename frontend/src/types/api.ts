@@ -1,10 +1,296 @@
-export type Department = 'IT_ACCESS' | 'NETWORK' | 'APPLICATION';
+export type Department =
+  | 'IT_ACCESS'
+  | 'NETWORK'
+  | 'APPLICATION'
+  | 'SECURITY'
+  | 'PAYMENT'
+  | 'NON_IT';
 export type PriorityLevel = 'P1' | 'P2' | 'P3' | 'P4';
 export type OfficerRole =
   | 'ROLE_IT_ACCESS'
   | 'ROLE_NETWORK'
   | 'ROLE_APPLICATION'
+  | 'ROLE_SECURITY'
+  | 'ROLE_PAYMENT'
+  | 'ROLE_NON_IT'
   | 'ROLE_TRIAGE_ADMIN';
+
+export const ENTERPRISE_DEPARTMENTS: Department[] = [
+  'IT_ACCESS',
+  'NETWORK',
+  'APPLICATION',
+  'SECURITY',
+  'PAYMENT',
+  'NON_IT',
+];
+
+export const DEPT_LABELS: Record<string, string> = {
+  IT_ACCESS: 'IT Access & Identity',
+  NETWORK: 'Network & Connectivity',
+  APPLICATION: 'Application & Software',
+  SECURITY: 'Security & InfoSec',
+  PAYMENT: 'Payment & Billing',
+  NON_IT: 'Non-IT (HR & Facilities)',
+};
+
+export const DEPT_SHORT: Record<string, string> = {
+  IT_ACCESS: 'IT Access',
+  NETWORK: 'Network',
+  APPLICATION: 'Application',
+  SECURITY: 'Security',
+  PAYMENT: 'Payment',
+  NON_IT: 'Non-IT',
+};
+
+export const DEPT_BADGE_CLASSES: Record<string, string> = {
+  IT_ACCESS: 'bg-sky-50 text-sky-800 border-sky-200',
+  NETWORK: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  APPLICATION: 'bg-violet-50 text-violet-800 border-violet-200',
+  SECURITY: 'bg-rose-50 text-rose-800 border-rose-200',
+  PAYMENT: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  NON_IT: 'bg-amber-50 text-amber-800 border-amber-200',
+};
+
+export const PRIORITY_BADGE_CLASSES: Record<string, string> = {
+  P1: 'bg-red-50 text-red-700 border-red-200',
+  P2: 'bg-orange-50 text-orange-700 border-orange-200',
+  P3: 'bg-amber-50 text-amber-700 border-amber-200',
+  P4: 'bg-slate-100 text-slate-700 border-slate-200',
+};
+
+export const PRIORITY_LABELS: Record<string, string> = {
+  P1: 'P1 Critical',
+  P2: 'P2 High',
+  P3: 'P3 Medium',
+  P4: 'P4 Low',
+};
+
+export const ROLE_DISPLAY_NAMES: Record<string, string> = {
+  ROLE_TRIAGE_ADMIN: 'System Admin',
+  ROLE_IT_ACCESS: 'IT Access Officer',
+  ROLE_NETWORK: 'Network Officer',
+  ROLE_APPLICATION: 'Application Officer',
+  ROLE_SECURITY: 'Security Officer',
+  ROLE_PAYMENT: 'Payment Officer',
+  ROLE_NON_IT: 'Non-IT Officer',
+};
+
+export interface EnterpriseTicket {
+  complaint_id: number;
+  ticket_code: string;
+  sender_masked: string;
+  sender_original: string | null;
+  masked_subject: string;
+  department: Department;
+  department_label: string;
+  department_short: string;
+  predicted_dept: Department;
+  final_dept: Department;
+  routing_status: string;
+  routing_confidence: number;
+  routing_mode: 'Auto' | 'Review' | 'Override' | string;
+  priority_level: PriorityLevel;
+  priority_score: number;
+  cluster_key: string;
+  cluster_label: string;
+  cluster_size: number;
+  ticket_status: string;
+  security_hold: boolean;
+  max_centroid_sim: number;
+  received_at: string;
+  updated_at: string;
+  created_at: string;
+  latency_ms: number;
+  source_channel: string;
+  attachment_name?: string | null;
+  attachment_notes?: string | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  resolved_by?: string | null;
+  resolved_at?: string | null;
+  resolution_note?: string | null;
+  escalated_by?: string | null;
+  escalation_note?: string | null;
+  suggested_department?: string | null;
+  delivery_status?: string | null;
+}
+
+export interface SopPlaybook {
+  sop_id: string;
+  version: string;
+  department: Department;
+  title: string;
+  sla_minutes: number;
+  security_hold?: boolean;
+  keywords: string[];
+  steps: Array<[string, string]>;
+  preconditions: string[];
+  verification: string[];
+  rollback: string[];
+}
+
+export interface SopCatalogResponse {
+  source: string;
+  count: number;
+  sops: SopPlaybook[];
+}
+
+export interface OutboundDlqItem {
+  id: number;
+  ticket_id: string;
+  delivery_id: string;
+  event_kind: string;
+  target_url: string;
+  attempts: number;
+  last_error: string;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OutboundDlqResponse {
+  pending_count: number;
+  delivered_count: number;
+  perm_failed_count: number;
+  items: OutboundDlqItem[];
+}
+
+export interface RevealSenderResponse {
+  ticket_id: string;
+  complaint_id: number;
+  sender_raw: string;
+  sender_masked: string;
+  audited: boolean;
+  revealed_at: string;
+}
+
+export interface EnterpriseQueueKPIs {
+  total_live_emails: number;
+  active_issue_clusters: number;
+  needs_review_or_escalated: number;
+  active_spike_alerts: number;
+  resolved_or_approved_today: number;
+}
+
+export interface EnterpriseTicketListResponse {
+  items: EnterpriseTicket[];
+  total_count: number;
+  query_ms: number;
+  kpis: EnterpriseQueueKPIs;
+  by_department: Record<string, number>;
+}
+
+export interface EnterpriseSpikeItem {
+  spike_id: number;
+  department: Department;
+  department_label: string;
+  cluster_key: string;
+  cluster_label: string;
+  ticket_count: number;
+  window_minutes: number;
+  severity: string;
+  z_score: number;
+  trigger_mode: string;
+  started_at: string;
+  ticket_ids: number[];
+  status: string;
+}
+
+export interface ClusterCardItem {
+  cluster_key: string;
+  department: Department;
+  department_short: string;
+  label: string;
+  summary: string;
+  dominant_priority: PriorityLevel;
+  keywords: string[];
+  ticket_count: number;
+  updated_at: string;
+}
+
+export interface DepartmentSummaryGroup {
+  department: Department;
+  display_name: string;
+  short_name: string;
+  total_tickets: number;
+  clusters: ClusterCardItem[];
+}
+
+export interface SpikesSummaryResponse {
+  active_spikes: EnterpriseSpikeItem[];
+  active_spike_count: number;
+  threshold_info: string;
+  department_summaries: DepartmentSummaryGroup[];
+  volume_by_department: Array<{ department: string; label: string; count: number }>;
+  top_clusters: ClusterCardItem[];
+}
+
+export interface LoginEventItem {
+  id: number;
+  timestamp: string;
+  username: string;
+  actor_name: string;
+  actor_role: string;
+  department: string | null;
+  outcome: string;
+}
+
+export interface GovernanceOverviewResponse {
+  active_role_logins_24h: number;
+  recent_logins: LoginEventItem[];
+  rbac_blocked_24h: number;
+  dlq_failed_count: number;
+  dlq_pending_count: number;
+  dlq_permanent_failure_count: number;
+  overrides_and_rollbacks_24h: number;
+  db_health: string;
+  latest_drift_status: string;
+}
+
+export interface StructuredAuditEvent {
+  id: number;
+  timestamp: string;
+  actor_name: string;
+  actor_role: string;
+  event_type: string;
+  target_id: string | null;
+  target_dept: string | null;
+  outcome: 'SUCCESS' | 'BLOCKED' | 'FAILED' | string;
+  summary: string;
+  metadata: Record<string, unknown>;
+  reversible: boolean;
+  rolled_back: boolean;
+}
+
+export interface IngestionPreset {
+  preset: string;
+  title: string;
+  department: Department;
+  default_count: number;
+}
+
+export interface IngestionStatusResponse {
+  feed_status: string;
+  feed_label: string;
+  embedding_model: string;
+  engine_mode: string;
+  ingested_today: number;
+  total_active_tickets: number;
+  avg_latency_ms: number;
+  last_email_received_at: string | null;
+  last_ticket_code: string | null;
+  by_department: Record<string, number>;
+  presets: IngestionPreset[];
+}
+
+export interface SimulateBurstResponse {
+  run_id: string;
+  preset: string;
+  title: string;
+  ingested_count: number;
+  active_spikes_count: number;
+  total_wall_ms: number;
+}
 
 export interface OfficerProfile {
   officer_id: string;
@@ -65,6 +351,35 @@ export interface AuditEntry {
   timestamp: string;
 }
 
+export interface V2Intelligence {
+  engine_version: string;
+  gate_decision: string;
+  p_it: number;
+  routing_status: string;
+  active_weights: { alpha: number; beta: number; gamma: number } | null;
+  p_scores: Record<string, number> | null;
+  s_scores: Record<string, number> | null;
+  r_scores: Record<string, number> | null;
+  crs_scores: Record<string, number> | null;
+  matched_subcluster_id: string | null;
+  matched_subcluster_keywords: string[];
+  nearest_centroid_cos: number | null;
+  ood_score: number | null;
+  novelty_flag: boolean;
+  itil_impact: number | null;
+  itil_urgency: number | null;
+  hard_floor_applied: boolean;
+  sop_id: string | null;
+  sop_version: string | null;
+  sop_decision: string | null;
+  sla_target_minutes: number | null;
+  sop_preconditions: string[];
+  sop_verification_steps: string[];
+  sop_rollback_steps: string[];
+  sop_citations: string[];
+  sop_grounding_verified: boolean;
+}
+
 export interface TicketDetail {
   complaint_id: number;
   email_id: number;
@@ -83,6 +398,7 @@ export interface TicketDetail {
   draft: DraftDetail | null;
   draft_etag?: string | null;
   audit_logs: AuditEntry[];
+  v2_intelligence?: V2Intelligence | null;
 }
 
 export interface QueueSummary {
@@ -407,35 +723,73 @@ export interface DemoReplayResponse {
   request_id?: string | null;
 }
 
+export interface StageTimingsMs {
+  pii_ms: number;
+  embed_ms: number;
+  route_ms: number;
+  cluster_ms: number;
+  sop_ms: number;
+  total_ms: number;
+}
+
+export interface AuditVerifyResponse {
+  intact: boolean;
+  total_events: number;
+  broken_event_id: number | null;
+  reason: string;
+  latest_hash: string;
+}
+
 export interface IntakeEmailRequest {
   sender?: string | null;
   subject: string;
   body: string;
   ticket_ref?: string | null;
   active_spike_level?: string;
+  attachment_name?: string | null;
+  attachment_notes?: string | null;
 }
 
 export interface IntakeEmailResponse {
-  ticket_ref: string;
-  email_id: number;
+  ticket_id?: string;
+  ticket_ref?: string | null;
+  email_id?: number | null;
   complaint_id: number | null;
-  content_sha256: string;
-  deduplicated: boolean;
-  is_it: boolean;
-  gatekeeper_prob_it: number;
+  content_sha256?: string;
+  deduplicated?: boolean;
+  is_it?: boolean;
+  gatekeeper_prob_it?: number;
   department: Department | null;
+  routed_to?: string;
+  department_label?: string;
   routing_status: string;
+  routing_confidence?: number;
+  routing_mode?: string;
+  priority?: PriorityLevel;
   priority_level: PriorityLevel | null;
-  priority_score: number | null;
-  sla_target_minutes: number | null;
-  is_novel: boolean | null;
-  draft_outcome: string | null;
-  grounded_sop_id: string | null;
-  db_approval_status: string | null;
+  priority_score?: number | null;
+  sla_target_minutes?: number | null;
+  is_novel?: boolean | null;
+  cluster_id?: string | number | null;
+  cluster_label?: string;
+  sop_grounded?: boolean;
+  sop_id?: string | null;
+  sop_citations?: string[];
+  draft_outcome?: string | null;
+  grounded_sop_id?: string | null;
+  db_approval_status?: string | null;
+  pii_spans_masked?: number;
   pii_redaction_count: number;
-  degraded: boolean;
-  degraded_stages: string[];
-  request_id: string | null;
+  sender_masked?: string;
+  attachment_name?: string | null;
+  attachment_notes?: string | null;
+  status?: string;
+  received_at?: string;
+  timings_ms?: StageTimingsMs;
+  injection_flagged?: boolean;
+  degraded?: boolean;
+  degraded_stages?: string[];
+  request_id?: string | null;
 }
 
 export interface ReadyStatus {
@@ -448,6 +802,7 @@ export interface ReadyStatus {
   db_integrity_ok: boolean;
   admission: Record<string, number>;
   request_id: string | null;
+  engine_version?: string;
 }
 
 export interface ApiErrorPayload {

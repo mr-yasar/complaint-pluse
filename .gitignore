@@ -16,3 +16,4 @@ data/locked_test/*
 !data/locked_test/.gitkeep
 frontend/node_modules/
 frontend/dist/
+logs/

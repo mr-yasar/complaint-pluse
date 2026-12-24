@@ -1,414 +1,601 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  ChevronLeft,
-  ChevronRight,
-  Lock,
-  Pause,
-  Play,
-  RefreshCw,
+  AlertTriangle,
+  ArrowRightLeft,
+  Eye,
+  EyeOff,
+  Search,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { ApiError, apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { useVisibilityPolling } from '../hooks/useVisibilityPolling';
-import type {
-  ActivityEvent,
-  Department,
-  PriorityLevel,
-  QueueSummary,
-  TicketSummary,
+import { useToast } from '../components/ToastProvider';
+import {
+  DEPT_BADGE_CLASSES,
+  DEPT_LABELS,
+  DEPT_SHORT,
+  ENTERPRISE_DEPARTMENTS,
+  PRIORITY_BADGE_CLASSES,
+  PRIORITY_LABELS,
 } from '../types/api';
+import type {
+  Department,
+  EnterpriseQueueKPIs,
+  EnterpriseTicket,
+  PriorityLevel,
+} from '../types/api';
+import { formatIstTimestamp, formatRelativeTime } from '../utils/time';
 
 interface QueuePageProps {
   refreshSignal: number;
   onSelectTicket: (complaintId: number) => void;
+  filterTicketIds?: number[] | null;
+  onClearTicketIdsFilter?: () => void;
 }
 
-const DEPARTMENTS: Department[] = ['IT_ACCESS', 'NETWORK', 'APPLICATION'];
 const PRIORITIES: PriorityLevel[] = ['P1', 'P2', 'P3', 'P4'];
-const ROUTING_STATUSES = [
-  'AUTO_ROUTED',
-  'HUMAN_REVIEW_LOW_CONF',
-  'HUMAN_REVIEW_AMBIGUOUS',
-  'HUMAN_REVIEW_NOVEL',
-  'OVERRIDDEN',
-];
+const STATUSES = ['New', 'Clustered', 'Draft Ready', 'Approved', 'Resolved', 'Security Hold'];
 
-function priorityBadge(p: PriorityLevel): string {
-  if (p === 'P1') return 'bg-rose-100 text-rose-800 border-rose-300';
-  if (p === 'P2') return 'bg-amber-100 text-amber-800 border-amber-300';
-  if (p === 'P3') return 'bg-indigo-100 text-indigo-800 border-indigo-300';
-  return 'bg-slate-100 text-slate-700 border-slate-300';
+function statusBadge(st: string): string {
+  const low = st.toLowerCase();
+  if (low.includes('security')) return 'bg-rose-100 text-rose-800 border-rose-300';
+  if (low.includes('approved') || low.includes('resolved')) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (low.includes('draft')) return 'bg-sky-50 text-sky-700 border-sky-200';
+  if (low.includes('cluster')) return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+  return 'bg-slate-100 text-slate-700 border-slate-200';
 }
 
-export function QueuePage({ refreshSignal, onSelectTicket }: QueuePageProps) {
+function modeBadge(mode: string): string {
+  if (mode === 'Override') return 'bg-purple-50 text-purple-700 border-purple-200';
+  if (mode === 'Review') return 'bg-amber-50 text-amber-800 border-amber-200';
+  return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+}
+
+export function QueuePage({
+  refreshSignal,
+  onSelectTicket,
+  filterTicketIds = null,
+  onClearTicketIdsFilter,
+}: QueuePageProps) {
   const { officer, isAdmin } = useAuth();
-  const [deptFilter, setDeptFilter] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<string>('');
-  const [prioFilter, setPrioFilter] = useState<string>('');
+  const { pushToast } = useToast();
 
-  const [summary, setSummary] = useState<QueueSummary | null>(null);
-  const [tickets, setTickets] = useState<TicketSummary[]>([]);
-  const [cursorStack, setCursorStack] = useState<Array<string | null>>([null]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(false);
+  const [deptFilter, setDeptFilter] = useState<string>('ALL');
+  const [prioFilter, setPrioFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [searchText, setSearchText] = useState<string>('');
+  const [showOriginalSender, setShowOriginalSender] = useState<boolean>(false);
+
+  const [tickets, setTickets] = useState<EnterpriseTicket[]>([]);
+  const [kpis, setKpis] = useState<EnterpriseQueueKPIs>({
+    total_live_emails: 0,
+    active_issue_clusters: 0,
+    needs_review_or_escalated: 0,
+    active_spike_alerts: 0,
+    resolved_or_approved_today: 0,
+  });
+  const [byDept, setByDept] = useState<Record<string, number>>({});
   const [queryMs, setQueryMs] = useState<number>(0);
-
-  const [feed, setFeed] = useState<ActivityEvent[]>([]);
-  const [livePolling, setLivePolling] = useState(true);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const currentCursor = cursorStack[cursorStack.length - 1] ?? null;
-  const activeDeptParam = isAdmin ? deptFilter || null : null;
-  const filterAbortRef = useRef<AbortController | null>(null);
+  const [reassignTarget, setReassignTarget] = useState<EnterpriseTicket | null>(null);
+  const [reassignDept, setReassignDept] = useState<Department>('IT_ACCESS');
+  const [reassignReason, setReassignReason] = useState<string>('');
+  const [deleteTarget, setDeleteTarget] = useState<EnterpriseTicket | null>(null);
+  const [mutating, setMutating] = useState<boolean>(false);
 
-  const fetchAll = useCallback(
-    async (cursorValue: string | null, signal?: AbortSignal) => {
+  const abortRef = useRef<AbortController | null>(null);
+
+  const fetchQueue = useCallback(
+    async (signal?: AbortSignal) => {
       setLoading(true);
       setErrorMsg(null);
       try {
-        const [sumRes, listRes, feedRes] = await Promise.all([
-          apiClient.getQueueSummary(activeDeptParam, signal),
-          apiClient.listTickets(
-            {
-              department: activeDeptParam,
-              routing_status: statusFilter || null,
-              priority_level: prioFilter || null,
-              cursor: cursorValue,
-              page_size: 20,
-            },
-            signal,
-          ),
-          apiClient.getActivityFeed({ department: activeDeptParam, limit: 15 }, signal),
-        ]);
-        setSummary(sumRes.data);
-        setTickets(listRes.data.items);
-        setNextCursor(listRes.data.next_cursor);
-        setHasMore(listRes.data.has_more);
-        setQueryMs(listRes.data.query_ms);
-        setFeed(feedRes.data.items);
+        const res = await apiClient.listEnterpriseTickets(
+          {
+            department: isAdmin ? deptFilter : officer?.department ?? 'ALL',
+            priority_level: prioFilter,
+            status: statusFilter,
+            search: searchText,
+            ticket_ids: filterTicketIds,
+            include_original_sender: isAdmin && showOriginalSender,
+            limit: 150,
+          },
+          signal,
+        );
+        setTickets(res.data.items);
+        setKpis(res.data.kpis);
+        setByDept(res.data.by_department);
+        setQueryMs(res.data.query_ms);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        if (err instanceof ApiError) {
-          setErrorMsg(`${err.errorCode}: ${err.message}`);
-        } else {
-          setErrorMsg('Failed to load queue data.');
-        }
+        if (err instanceof ApiError) setErrorMsg(`${err.errorCode}: ${err.message}`);
+        else setErrorMsg('Failed to load live Master Queue.');
       } finally {
         setLoading(false);
       }
     },
-    [activeDeptParam, statusFilter, prioFilter],
+    [isAdmin, officer?.department, deptFilter, prioFilter, statusFilter, searchText, filterTicketIds, showOriginalSender],
   );
 
   useEffect(() => {
-    if (filterAbortRef.current) filterAbortRef.current.abort();
+    if (abortRef.current) abortRef.current.abort();
     const ctrl = new AbortController();
-    filterAbortRef.current = ctrl;
-    void fetchAll(currentCursor, ctrl.signal);
+    abortRef.current = ctrl;
+    void fetchQueue(ctrl.signal);
     return () => ctrl.abort();
-  }, [fetchAll, currentCursor, refreshSignal]);
+  }, [fetchQueue, refreshSignal]);
 
-  const pollFeed = useCallback(
-    async (signal: AbortSignal) => {
-      try {
-        const res = await apiClient.getActivityFeed(
-          { department: activeDeptParam, limit: 15 },
-          signal,
-        );
-        setFeed(res.data.items);
-      } catch {
-        // Polling failures are silent unless user refreshes manually.
-      }
-    },
-    [activeDeptParam],
-  );
-
-  useVisibilityPolling(pollFeed, 15_000, livePolling);
-
-  const resetAndFilter = (updater: () => void) => {
-    updater();
-    setCursorStack([null]);
+  const handleReassignSubmit = async () => {
+    if (!reassignTarget) return;
+    if (reassignDept === reassignTarget.department) {
+      pushToast('warning', 'No Change', 'Choose a different destination department.');
+      return;
+    }
+    setMutating(true);
+    try {
+      await apiClient.overrideEnterpriseTicket(reassignTarget.complaint_id, {
+        new_department: reassignDept,
+        reason: reassignReason.trim() || 'Admin manual reassignment',
+      });
+      pushToast(
+        'success',
+        'Department Reassigned',
+        `${reassignTarget.ticket_code} moved to ${DEPT_SHORT[reassignDept] ?? reassignDept}`,
+      );
+      setReassignTarget(null);
+      setReassignReason('');
+      await fetchQueue();
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+      else pushToast('error', 'Reassign Failed', 'Could not update ticket department.');
+    } finally {
+      setMutating(false);
+    }
   };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setMutating(true);
+    try {
+      await apiClient.deleteEnterpriseTicket(deleteTarget.complaint_id);
+      pushToast('success', 'Ticket Deleted', `${deleteTarget.ticket_code} removed from active queue`);
+      setDeleteTarget(null);
+      await fetchQueue();
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+      else pushToast('error', 'Delete Failed', 'Could not delete ticket.');
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const totalAllDepts = Object.values(byDept).reduce((a, b) => a + b, 0);
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            {isAdmin ? 'All-Department Triage Queue' : `${officer?.department ?? ''} Department Queue`}
-          </h1>
-          <p className="text-xs text-slate-600">
-            Keyset cursor pagination • Masked PII payloads • Query time {queryMs.toFixed(2)} ms
+      {/* Top 5 KPI Strip */}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Total Live Emails
           </p>
+          <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">
+            {kpis.total_live_emails}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Across all 6 departments</p>
         </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Active Issue Clusters
+          </p>
+          <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-700">
+            {kpis.active_issue_clusters}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Semantic MiniLM groups</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Needs Review / Escalated
+          </p>
+          <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-600">
+            {kpis.needs_review_or_escalated}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Review or Security Hold</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Active Spike Alerts
+          </p>
+          <p className="mt-1.5 text-2xl font-bold tabular-nums text-rose-600">
+            {kpis.active_spike_alerts}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">3+ burst or Z &gt;= 2.0</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            Resolved / Approved Today
+          </p>
+          <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-600">
+            {kpis.resolved_or_approved_today}
+          </p>
+          <p className="mt-0.5 text-[11px] text-slate-500">Human-verified actions</p>
+        </div>
+      </section>
 
-        <button
-          type="button"
-          onClick={() => void fetchAll(currentCursor)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          Sync Queue
-        </button>
-      </div>
-
-      {summary && (
-        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Scoped Complaints
-            </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-slate-900">
-              {summary.total_complaints}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Pending SOP Drafts
-            </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-sky-700">
-              {summary.pending_sop_drafts}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              Active Spike Alerts
-            </p>
-            <p className="mt-1 font-mono text-2xl font-bold text-rose-700">
-              {summary.active_spike_alerts}
-            </p>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">P1 Critical</p>
-            <p className="mt-1 font-mono text-2xl font-bold text-amber-700">
-              {summary.by_priority_level?.P1 ?? 0}
-            </p>
-          </div>
-        </section>
+      {/* Active Spike Jump Banner */}
+      {filterTicketIds && filterTicketIds.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900">
+          <span className="inline-flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 text-rose-600" aria-hidden="true" />
+            Showing {filterTicketIds.length} spike-affected tickets
+          </span>
+          {onClearTicketIdsFilter && (
+            <button
+              type="button"
+              onClick={onClearTicketIdsFilter}
+              className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+            >
+              Show All Tickets
+            </button>
+          )}
+        </div>
       )}
 
-      <section className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        {isAdmin ? (
-          <label className="text-xs font-medium text-slate-600">
-            Department
-            <select
-              aria-label="Filter by department"
-              value={deptFilter}
-              onChange={(e) => resetAndFilter(() => setDeptFilter(e.target.value))}
-              className="ml-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+      {/* Filter Bar */}
+      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        {isAdmin && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3">
+            <button
+              type="button"
+              onClick={() => setDeptFilter('ALL')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                deptFilter === 'ALL'
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
             >
-              <option value="">ALL</option>
-              {DEPARTMENTS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
+              All ({totalAllDepts})
+            </button>
+            {ENTERPRISE_DEPARTMENTS.map((d) => (
+              <button
+                key={d}
+                type="button"
+                onClick={() => setDeptFilter(d)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  deptFilter === d
+                    ? 'bg-sky-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {DEPT_SHORT[d]} ({byDept[d] ?? 0})
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                aria-label="Search tickets"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Search Ticket ID, Sender, Subject, Cluster…"
+                className="w-64 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-sky-500 focus:bg-white focus:outline-none sm:w-72"
+              />
+            </div>
+
+            <select
+              aria-label="Filter by priority"
+              value={prioFilter}
+              onChange={(e) => setPrioFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+            >
+              <option value="ALL">All Priorities</option>
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {PRIORITY_LABELS[p]}
                 </option>
               ))}
             </select>
-          </label>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-300 bg-sky-50 px-3 py-1 font-mono text-xs font-semibold text-sky-900">
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            Locked Scope: {officer?.department}
-          </span>
-        )}
 
-        <label className="text-xs font-medium text-slate-600">
-          Routing Status
-          <select
-            aria-label="Filter by routing status"
-            value={statusFilter}
-            onChange={(e) => resetAndFilter(() => setStatusFilter(e.target.value))}
-            className="ml-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-          >
-            <option value="">ALL</option>
-            {ROUTING_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </label>
+            <select
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+            >
+              <option value="ALL">All Statuses</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <label className="text-xs font-medium text-slate-600">
-          Priority
-          <select
-            aria-label="Filter by priority"
-            value={prioFilter}
-            onChange={(e) => resetAndFilter(() => setPrioFilter(e.target.value))}
-            className="ml-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-          >
-            <option value="">ALL</option>
-            {PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-        </label>
+          <div className="flex items-center gap-3 text-xs">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setShowOriginalSender((v) => !v)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                  showOriginalSender
+                    ? 'border-amber-300 bg-amber-50 text-amber-800'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {showOriginalSender ? (
+                  <>
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    Show Masked
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    Show Original Sender
+                  </>
+                )}
+              </button>
+            )}
+            <span className="font-mono text-[11px] tabular-nums text-slate-500">
+              {tickets.length} rows • {queryMs.toFixed(1)} ms
+            </span>
+          </div>
+        </div>
       </section>
 
       {errorMsg && (
-        <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
           {errorMsg}
         </div>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-3">
-        <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:col-span-2">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-600">
+      {/* Mandatory 10-Column Master Queue Table */}
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1120px] text-left text-xs">
+            <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3.5 py-3">Ticket ID</th>
+                <th className="px-3.5 py-3">Sender (From)</th>
+                <th className="px-3.5 py-3">Routed To</th>
+                <th className="px-3.5 py-3">Subject</th>
+                <th className="px-3.5 py-3">Cluster / Issue Group</th>
+                <th className="px-3.5 py-3">Priority</th>
+                <th className="px-3.5 py-3">Routing Conf.</th>
+                <th className="px-3.5 py-3">Status</th>
+                <th className="px-3.5 py-3">Received</th>
+                <th className="px-3.5 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading && tickets.length === 0 ? (
+                Array.from({ length: 5 }).map((_, i) => (
+                  <tr key={i} className="animate-pulse">
+                    <td colSpan={10} className="px-4 py-4">
+                      <div className="h-4 rounded bg-slate-100" />
+                    </td>
+                  </tr>
+                ))
+              ) : tickets.length === 0 ? (
                 <tr>
-                  <th className="px-4 py-2.5">ID</th>
-                  <th className="px-4 py-2.5">Masked Subject</th>
-                  <th className="px-4 py-2.5">Dept</th>
-                  <th className="px-4 py-2.5">Priority</th>
-                  <th className="px-4 py-2.5">Routing</th>
-                  <th className="px-4 py-2.5">Status</th>
+                  <td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-500">
+                    No live tickets match the selected filters.
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading && tickets.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                      Loading tickets…
+              ) : (
+                tickets.map((t) => (
+                  <tr
+                    key={t.complaint_id}
+                    className="transition-colors hover:bg-sky-50/50"
+                  >
+                    <td className="px-3.5 py-3">
+                      <button
+                        type="button"
+                        onClick={() => onSelectTicket(t.complaint_id)}
+                        className="font-mono font-bold text-sky-700 hover:underline"
+                      >
+                        {t.ticket_code}
+                      </button>
                     </td>
-                  </tr>
-                ) : tickets.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
-                      No tickets match the current scoped filters.
+                    <td className="max-w-[175px] truncate px-3.5 py-3 text-slate-700" title={showOriginalSender && t.sender_original ? t.sender_original : t.sender_masked}>
+                      {showOriginalSender && t.sender_original ? t.sender_original : t.sender_masked}
                     </td>
-                  </tr>
-                ) : (
-                  tickets.map((t) => (
-                    <tr
-                      key={t.complaint_id}
-                      tabIndex={0}
-                      role="button"
-                      onClick={() => onSelectTicket(t.complaint_id)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onSelectTicket(t.complaint_id);
-                        }
-                      }}
-                      className="cursor-pointer transition-colors hover:bg-sky-50 focus:bg-sky-50 focus:outline-none"
-                    >
-                      <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">
-                        #{t.complaint_id}
-                      </td>
-                      <td className="max-w-xs truncate px-4 py-2.5 text-slate-800">
-                        {t.masked_subject}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-slate-700">
-                        {t.final_dept ?? t.predicted_dept}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <span
-                          className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${priorityBadge(t.priority_level)}`}
-                        >
-                          {t.priority_level}
+                    <td className="px-3.5 py-3">
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${DEPT_BADGE_CLASSES[t.department] ?? 'bg-slate-100 text-slate-700 border-slate-200'}`}
+                        title={DEPT_LABELS[t.department] ?? t.department}
+                      >
+                        {t.department_short}
+                      </span>
+                    </td>
+                    <td className="max-w-[240px] truncate px-3.5 py-3 font-medium text-slate-900" title={t.masked_subject}>
+                      {t.masked_subject}
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <span className="inline-flex items-center gap-1.5 text-slate-700">
+                        <span className="max-w-[165px] truncate" title={t.cluster_label}>
+                          {t.cluster_label}
                         </span>
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">
-                        {t.routing_status}
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600">
+                        <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-slate-600">
+                          {t.cluster_size}
+                        </span>
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <span
+                        className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-bold ${PRIORITY_BADGE_CLASSES[t.priority_level] ?? 'bg-slate-100 text-slate-700'}`}
+                      >
+                        {PRIORITY_LABELS[t.priority_level] ?? t.priority_level}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-semibold tabular-nums text-slate-800">
+                          {Math.round(t.routing_confidence * 100)}%
+                        </span>
+                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${modeBadge(t.routing_mode)}`}>
+                          {t.routing_mode}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusBadge(t.ticket_status)}`}>
                         {t.ticket_status}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                      </span>
+                    </td>
+                    <td
+                      className="whitespace-nowrap px-3.5 py-3 text-[11px] tabular-nums text-slate-500"
+                      title={formatIstTimestamp(t.received_at)}
+                    >
+                      {formatRelativeTime(t.received_at)}
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          title="Inspect Ticket Drawer"
+                          aria-label={`Inspect ${t.ticket_code}`}
+                          onClick={() => onSelectTicket(t.complaint_id)}
+                          className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-sky-50 hover:text-sky-700"
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        {isAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              title="Reassign Department"
+                              aria-label={`Reassign ${t.ticket_code}`}
+                              onClick={() => {
+                                setReassignTarget(t);
+                                setReassignDept(t.department);
+                                setReassignReason('');
+                              }}
+                              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                            >
+                              <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete Ticket"
+                              aria-label={`Delete ${t.ticket_code}`}
+                              onClick={() => setDeleteTarget(t)}
+                              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-          <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
-            <span className="font-mono text-slate-600">Page {cursorStack.length} (Keyset Seek)</span>
-            <div className="flex gap-2">
+      {/* Reassign Department Modal */}
+      {reassignTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                Reassign {reassignTarget.ticket_code}
+              </h3>
+              <button type="button" onClick={() => setReassignTarget(null)}>
+                <X className="h-4 w-4 text-slate-500" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Current department: <strong>{DEPT_LABELS[reassignTarget.department]}</strong>. Changes are logged as reversible audit events.
+            </p>
+            <label className="block text-xs font-semibold text-slate-700">
+              New Department
+              <select
+                value={reassignDept}
+                onChange={(e) => setReassignDept(e.target.value as Department)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              >
+                {ENTERPRISE_DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {DEPT_LABELS[d]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-slate-700">
+              Reason
+              <input
+                type="text"
+                value={reassignReason}
+                onChange={(e) => setReassignReason(e.target.value)}
+                placeholder="Explain why this ticket is being reassigned…"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
               <button
                 type="button"
-                disabled={cursorStack.length <= 1 || loading}
-                onClick={() => setCursorStack((s) => s.slice(0, -1))}
-                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                onClick={() => setReassignTarget(null)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700"
               >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                Prev
+                Cancel
               </button>
               <button
                 type="button"
-                disabled={!hasMore || !nextCursor || loading}
-                onClick={() => {
-                  if (nextCursor) setCursorStack((s) => [...s, nextCursor]);
-                }}
-                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                disabled={mutating}
+                onClick={() => void handleReassignSubmit()}
+                className="rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
               >
-                Next
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                {mutating ? 'Saving…' : 'Confirm Reassign'}
               </button>
             </div>
           </div>
-        </section>
+        </div>
+      )}
 
-        <aside className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-              <Activity className="h-4 w-4 text-sky-600" aria-hidden="true" />
-              Live Activity Feed
-            </h2>
-            <button
-              type="button"
-              onClick={() => setLivePolling((p) => !p)}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                livePolling
-                  ? 'bg-emerald-100 text-emerald-800'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
-            >
-              {livePolling ? (
-                <>
-                  <Pause className="h-3 w-3" aria-hidden="true" /> Live
-                </>
-              ) : (
-                <>
-                  <Play className="h-3 w-3" aria-hidden="true" /> Paused
-                </>
-              )}
-            </button>
+      {/* Delete Ticket Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-rose-700">
+              Delete Ticket {deleteTarget.ticket_code}?
+            </h3>
+            <p className="text-xs text-slate-600">
+              Removes <strong>&ldquo;{deleteTarget.masked_subject}&rdquo;</strong> from the active Master Queue, recalculates cluster counts and active spikes, and writes a permanent audit event.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={mutating}
+                onClick={() => void handleDeleteConfirm()}
+                className="rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {mutating ? 'Deleting…' : 'Confirm Delete'}
+              </button>
+            </div>
           </div>
-
-          <ul className="space-y-2.5 overflow-y-auto text-xs">
-            {feed.length === 0 ? (
-              <li className="text-slate-500">No recent audit events in scope.</li>
-            ) : (
-              feed.map((ev) => (
-                <li
-                  key={ev.log_id}
-                  className="rounded-lg border border-slate-100 bg-slate-50 p-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-slate-800">{ev.action_type}</span>
-                    <button
-                      type="button"
-                      onClick={() => onSelectTicket(ev.complaint_id)}
-                      className="font-mono text-sky-700 hover:underline"
-                    >
-                      #{ev.complaint_id}
-                    </button>
-                  </div>
-                  <p className="mt-0.5 text-slate-600">{ev.reason}</p>
-                  <p className="mt-1 font-mono text-[10px] text-slate-400">
-                    {ev.department} • {ev.timestamp}
-                  </p>
-                </li>
-              ))
-            )}
-          </ul>
-        </aside>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

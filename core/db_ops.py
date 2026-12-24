@@ -403,13 +403,23 @@ def execute_write_with_retry(
     raise RuntimeError("Unreachable retry loop exit.")
 
 
+_V2_INTELLIGENCE_DDL = """
+CREATE TABLE IF NOT EXISTS ticket_v2_intelligence (
+    complaint_id INTEGER PRIMARY KEY,
+    payload_json TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
+"""
+
+
 def ensure_production_indexes_and_dlq(
     conn: sqlite3.Connection,
     *,
     run_analyze: bool = True,
 ) -> dict[str, Any]:
-    """Idempotently create composite covering indexes & dead_letter_queue without modifying schema.sql."""
+    """Idempotently create composite covering indexes, dead_letter_queue & ticket_v2_intelligence without modifying schema.sql."""
     conn.execute(_DLQ_DDL)
+    conn.execute(_V2_INTELLIGENCE_DDL)
     for ddl in _PRODUCTION_INDEXES_DDL:
         conn.execute(ddl)
     if run_analyze:
@@ -426,6 +436,47 @@ def ensure_production_indexes_and_dlq(
         ).fetchone()
     )
     return _json_safe({"index_count": len(idx_names), "indexes": idx_names, "dead_letter_queue_ready": has_dlq})
+
+
+def persist_v2_intelligence(
+    conn: sqlite3.Connection,
+    complaint_id: int,
+    payload: Mapping[str, Any],
+    *,
+    created_at: str | None = None,
+) -> None:
+    """Idempotently persist strictly PII-free v2.1 intelligence JSON for one complaint."""
+    conn.execute(_V2_INTELLIGENCE_DDL)
+    serialized = json.dumps(_json_safe(dict(payload)), sort_keys=True, ensure_ascii=False)
+    _assert_zero_raw_pii(serialized, "ticket_v2_intelligence.payload_json", allow_internal_alias=True)
+    ts = str(created_at) if created_at else _utc_now_str()
+    conn.execute(
+        """
+        INSERT INTO ticket_v2_intelligence (complaint_id, payload_json, created_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(complaint_id) DO UPDATE SET payload_json = excluded.payload_json, created_at = excluded.created_at;
+        """,
+        (int(complaint_id), serialized, ts),
+    )
+
+
+def load_v2_intelligence(
+    conn: sqlite3.Connection,
+    complaint_id: int,
+) -> dict[str, Any] | None:
+    """Load persisted v2.1 intelligence payload for complaint_id (returns None if absent)."""
+    tbl = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ticket_v2_intelligence';"
+    ).fetchone()
+    if tbl is None:
+        return None
+    row = conn.execute(
+        "SELECT payload_json FROM ticket_v2_intelligence WHERE complaint_id = ?;",
+        (int(complaint_id),),
+    ).fetchone()
+    if row is None:
+        return None
+    return json.loads(str(row["payload_json"]))
 
 
 def _resolve_audit_officer_id(conn: sqlite3.Connection, explicit_id: int | None) -> int | None:

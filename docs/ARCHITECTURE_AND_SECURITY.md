@@ -88,7 +88,7 @@ sequenceDiagram
 | `API4` Unrestricted Resource Consumption | Streaming `100 KB` cap (`413`), strict `Content-Type` (`415`), sliding-window `429`, bounded `AdmissionController` (`503` + `Retry-After`) | Chaos 3 `{200: 1, 503: 11}` + instant `200` recovery; Chaos 5 `8×429` with `/health 200` |
 | `API5` Broken Function Level Auth | `require_triage_admin` guard on intake, governance, retrain, rollback, DLQ, logs, audit, metrics, and demo replay | Programmatic sweep: `29/29` unauth `401`, `14/14` admin `403` |
 | `API6` Unrestricted Sensitive Business Flows | Mandatory `acknowledge_security_hold` (`StrictBool`), `confirm_rollback` (`StrictBool`), `If-Match: draft_etag` (`409` on wildcard/stale), no-op override block (`422`) | Race A `{200: 1, 409: 9}`; `C11-01..10` all blocked |
-| `API7` Server-Side Request Forgery / Offline | `HF_HUB_OFFLINE=1` + `TRANSFORMERS_OFFLINE=1`, zero outbound HTTP/SMTP clients, zero CDN assets, fail-closed `--hardened` `CP_*_PASSWORD` enforcement | `74.42 KB` gzipped SPA (`69.85 KB` JS + `4.57 KB` CSS), `0` CDN URLs, `0` plaintext dev passwords in `dist/` |
+| `API7` Server-Side Request Forgery / Offline | `HF_HUB_OFFLINE=1` + `TRANSFORMERS_OFFLINE=1`, zero outbound HTTP/SMTP clients, zero CDN assets, fail-closed `--hardened` `CP_*_PASSWORD` enforcement | `76.02 KB` gz JS+CSS (`76.48 KB` total incl. HTML), `0` CDN URLs, `0` plaintext dev passwords in `dist/` |
 | `API8` Security Misconfiguration | Split API/HTML CSP, `COOP`/`CORP`, `nosniff`, `DENY`, Trusted-Host allowlist (`400`), `Server` banner stripped, traversal/symlink fortress (`404`), `securityLint.ts` pre-flight | [phase7_pentest_report.json](../results/tables/phase7_pentest_report.json): `0` orphans across `28` frontend-backend routes |
 
 ---
@@ -125,3 +125,19 @@ Post-patch Step 8.3 seal ([e8_step83_fuzzer_report.json](../results/tables/e8_st
 1. **Frozen Model Manifest (`results/models/PHASE1_TO_5_ARTIFACT_MANIFEST.json`):** `11/11` SHA-256 hashes verified at engine startup, launcher pre-flight, Step 8.3 post-fuzz forensics, and Phase 9 Steps `9.1`, `9.2`, and `9.3` pre/post checks (`0.3758 MB` total).
 2. **`ModelRegistry` Hash-Chained Ledger (`core/model_registry.py`):** Every promotion and atomic rollback records SHA-256-chained bundle provenance and takes a WAL-safe `.backup()` before swap.
 3. **Read-Only Locked Test Manifest (`data/locked_test/MANIFEST.sha256`):** `3/3` SHA-256 hashes (`pii_final_100.csv`, `test_balanced.csv`, `test_skewed.csv`) plus manifest locked at `0o444`, enforced continuously by `scripts/check_leakage.py` (`6/6 PASS`, `max_observed_cos = 0.702722` vs `0.85` ceiling).
+
+---
+
+## 8. Dual-Engine `v2.1` Deep NLP, Active Clustering & 3-Stage Hybrid SOP-RAG (`v2.0.0`)
+
+Version `v2.0.0` runs BOTH frozen engines side by side via `scripts/run_complaint_pulse.py --engine v1|v2` (and `CP_ENGINE_VERSION=v1|v2`), keeping the `v1.0.0` stack (`11/11` artifacts, `0.3758 MB`) 100% immutable:
+
+| Component | Module / Artifact | Key Technical Design |
+|---|---|---|
+| Structural & ITIL Preprocessor | `core/v2/preprocess.py` | Linear-time NFKC/BiDi folding, multi-line footer stripping, ITIL axes, diagnostic slots |
+| 4-View Manifold Gatekeeper | `core/v2/gatekeeper.py` | 10-cluster holdout OOF multi-k cosine kNN density + IT/Non-IT prototype margin; `[0.215, 0.790]` 3-way selective gating (`100.00%` Total IT Catch on both locked splits) |
+| Active Clustering & OOD CRS | `core/v2/cluster_router.py` | `16` trimmed spherical sub-clusters (`4`/`5`/`7`), `alpha=0.60, beta=0.20, gamma=0.20`, Mahalanobis + centroid-gap + entropy OOD (`0.8776` AUROC, `97.62%` unseen catch) |
+| 3-Head ITIL Ordinal Priority | `core/v2/priority.py` | Monotone PAV cumulative ordinal + multiclass + ridge blend, active non-negated hard SLA floors (`3.23%` Skw under-triage) |
+| 3-Stage Hybrid SOP-RAG | `core/v2/sop_rag.py` + `data/sops/nexora_sop_kb_v2.json` | `30` versioned SOPs (`24` `ACTIVE`, `2` `EXPIRED`, `2` `DRAFT`, `2` `SUPERSEDED`), DAG lifecycle guard, `672/672` (`100.00%`) valid `[CIT: ...]` citations, `0/450` leaks, `officer_approved=0` |
+| Dual-Engine Adapter & Persistence | `api/v2_adapter.py` + `core/db_ops.py` | Persists structured v2 outputs in `ticket_v2_intelligence` table; exposes live engine version in `/ready` and `TicketDetailDrawer.tsx` |
+| Frozen `v2.1` Manifest | `results/models/v2/V2_ARTIFACT_MANIFEST.json` | `4/4` SHA-256-locked artifacts (`6.3267 MB`), verified pre-flight & by `scripts/verify_release_ready.py` (`14/14` gates, **`977/977`** tests: `935` Python + `42` Vitest) |

@@ -6,34 +6,21 @@ import { ApiError, apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import type { ReadyStatus } from '../types/api';
 
-const PRESETS = import.meta.env.DEV
-  ? [
-      {
-        username: 'acc_officer',
-        password: 'Nexora!Access2026',
-        label: 'IT Access Officer',
-        dept: 'IT_ACCESS',
-      },
-      {
-        username: 'net_officer',
-        password: 'Nexora!Network2026',
-        label: 'Network Officer',
-        dept: 'NETWORK',
-      },
-      {
-        username: 'app_officer',
-        password: 'Nexora!App2026',
-        label: 'Application Officer',
-        dept: 'APPLICATION',
-      },
-      {
-        username: 'triage_admin',
-        password: 'Nexora!Admin2026',
-        label: 'Triage Command Admin',
-        dept: 'ALL + GOVERNANCE',
-      },
-    ]
-  : [];
+const ADMIN_PRESET = {
+  username: 'triage_admin',
+  password: 'Nexora!Admin2026',
+  label: 'System Admin',
+  dept: 'ALL 6 DEPTS + GOVERNANCE',
+};
+
+const OFFICER_PRESETS = [
+  { username: 'acc_officer', password: 'Nexora!Access2026', label: 'IT Access', dept: 'IT_ACCESS', tone: 'border-sky-200 bg-sky-50/60 text-sky-900 hover:border-sky-400' },
+  { username: 'net_officer', password: 'Nexora!Network2026', label: 'Network', dept: 'NETWORK', tone: 'border-indigo-200 bg-indigo-50/60 text-indigo-900 hover:border-indigo-400' },
+  { username: 'app_officer', password: 'Nexora!App2026', label: 'Application', dept: 'APPLICATION', tone: 'border-teal-200 bg-teal-50/60 text-teal-900 hover:border-teal-400' },
+  { username: 'sec_officer', password: 'Nexora!Security2026', label: 'Security', dept: 'SECURITY', tone: 'border-rose-200 bg-rose-50/60 text-rose-900 hover:border-rose-400' },
+  { username: 'pay_officer', password: 'Nexora!Payment2026', label: 'Payment', dept: 'PAYMENT', tone: 'border-amber-200 bg-amber-50/60 text-amber-900 hover:border-amber-400' },
+  { username: 'nonit_officer', password: 'Nexora!NonIT2026', label: 'Non-IT', dept: 'NON_IT', tone: 'border-purple-200 bg-purple-50/60 text-purple-900 hover:border-purple-400' },
+];
 
 export function LoginScreen() {
   const { login } = useAuth();
@@ -72,8 +59,8 @@ export function LoginScreen() {
       await login(u, p);
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.status === 423) {
-          setLockoutSec(err.retryAfterSeconds ?? 60);
+        if (err.status === 423 || err.status === 429) {
+          setLockoutSec(err.retryAfterSeconds ?? 300);
           setErrorMsg(err.message);
         } else {
           setErrorMsg(err.message);
@@ -96,9 +83,9 @@ export function LoginScreen() {
       <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-700 bg-white shadow-2xl md:grid-cols-5">
         <section className="flex flex-col justify-between bg-slate-950 p-8 text-slate-100 md:col-span-2">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-sky-500/40 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
+            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Offline Zero-Trust SOC
+              Real-Time Enterprise SOC
             </div>
             <h1 className="mt-4 text-2xl font-bold tracking-tight text-white">ComplaintPulse</h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
@@ -111,10 +98,18 @@ export function LoginScreen() {
             <div className="flex items-center gap-2">
               <Server className="h-4 w-4 text-slate-400" aria-hidden="true" />
               {ready && !readyErr ? (
-                <span className="rounded-full bg-emerald-900/60 px-2.5 py-0.5 font-mono text-emerald-300">
-                  {ready.status} • {ready.db_journal_mode.toUpperCase()} •{' '}
-                  {ready.offline_mode_enforced ? 'OFFLINE LOCKED' : 'ONLINE'}
-                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-900/60 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                    LIVE • REAL-TIME
+                  </span>
+                  <span className="rounded-full bg-teal-900/60 px-2.5 py-0.5 text-[11px] font-semibold text-teal-200">
+                    DB: HEALTHY
+                  </span>
+                  <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200">
+                    4h Session • 30m Idle • RBAC Protected
+                  </span>
+                </div>
               ) : (
                 <span className="rounded-full bg-rose-900/60 px-2.5 py-0.5 font-mono text-rose-300">
                   BACKEND UNREACHABLE
@@ -199,39 +194,53 @@ export function LoginScreen() {
             </button>
           </form>
 
-          {PRESETS.length > 0 && (
-            <div className="mt-6 border-t border-slate-200 pt-5">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Local Dev Officer Presets
-                </span>
-                <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                  Live FastAPI Auth
-                </span>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p.username}
-                    type="button"
-                    disabled={submitting || lockoutSec > 0}
-                    onClick={() => {
-                      setUsername(p.username);
-                      setPassword(p.password);
-                      void performLogin(p.username, p.password);
-                    }}
-                    className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs hover:border-sky-400 hover:bg-sky-50 disabled:opacity-50"
-                  >
-                    <span className="flex items-center gap-1.5 font-medium text-slate-800">
-                      <UserCheck className="h-3.5 w-3.5 text-sky-700" aria-hidden="true" />
-                      {p.label}
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-500">{p.dept}</span>
-                  </button>
-                ))}
-              </div>
+          <div className="mt-6 space-y-2.5 border-t border-slate-200 pt-5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Quick Demo Access (7 Roles)
+              </span>
+              <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                Live FastAPI Auth
+              </span>
             </div>
-          )}
+            <button
+              type="button"
+              disabled={submitting || lockoutSec > 0}
+              onClick={() => {
+                setUsername(ADMIN_PRESET.username);
+                setPassword(ADMIN_PRESET.password);
+                void performLogin(ADMIN_PRESET.username, ADMIN_PRESET.password);
+              }}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-900 bg-slate-900 px-3.5 py-2.5 text-left text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              <span className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                {ADMIN_PRESET.label}
+              </span>
+              <span className="font-mono text-[10px] text-sky-200">{ADMIN_PRESET.dept}</span>
+            </button>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {OFFICER_PRESETS.map((p) => (
+                <button
+                  key={p.username}
+                  type="button"
+                  disabled={submitting || lockoutSec > 0}
+                  onClick={() => {
+                    setUsername(p.username);
+                    setPassword(p.password);
+                    void performLogin(p.username, p.password);
+                  }}
+                  className={`flex flex-col rounded-lg border px-2.5 py-2 text-left text-xs transition-colors disabled:opacity-50 ${p.tone}`}
+                >
+                  <span className="flex items-center gap-1 font-bold">
+                    <UserCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    {p.label}
+                  </span>
+                  <span className="mt-0.5 font-mono text-[9px] opacity-75">{p.dept}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
       </div>
     </main>

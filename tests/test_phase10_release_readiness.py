@@ -57,7 +57,8 @@ def test_readme_exists_has_mermaid_quickstart_figures_and_no_placeholders() -> N
     assert "```mermaid" in txt
     assert "run_complaint_pulse.py" in txt
     assert "results/figures/" in txt
-    assert "891 / 891" in txt
+    assert "977 / 977" in txt
+    assert "--engine v2" in txt
     for bad in ("TO" + "DO", "FIX" + "ME", "T" + "BD", "Coming " + "Soon"):
         assert re.search(rf"\b{re.escape(bad)}\b", txt, re.I) is None
 
@@ -72,7 +73,7 @@ def test_thesis_chapter4_doc_has_rq1_to_rq5_sections_41_to_410_and_threats_to_va
     txt = (PROJECT_ROOT / "docs" / "THESIS_CHAPTER4_FINAL_RESULTS.md").read_text(encoding="utf-8")
     for i in range(1, 6):
         assert f"RQ{i}" in txt
-    for i in range(1, 11):
+    for i in range(1, 12):
         assert re.search(rf"\b4\.{i}\b", txt) is not None
     assert "Threats to Validity" in txt
 
@@ -82,7 +83,7 @@ def test_viva_doc_has_5min_script_whiteboard_formulas_10slide_ppt_and_30_questio
     assert "0:00" in txt and "5:00" in txt
     assert "Whiteboard" in txt
     assert "10-Slide" in txt or "Slide 10" in txt
-    for i in range(1, 31):
+    for i in range(1, 36):
         assert re.search(rf"\bQ{i}\b", txt) is not None, f"Missing Q{i}"
 
 
@@ -112,7 +113,7 @@ def test_cross_doc_verbatim_metric_parity_matches_e9_e8_and_phase7_jsons() -> No
 
 
 def test_all_three_chapter4_latex_tables_exist_valid_booktabs_and_zero_placeholders() -> None:
-    assert len(LATEX_CHAPTER4_FILES) == 3
+    assert len(LATEX_CHAPTER4_FILES) == 4
     for rel in LATEX_CHAPTER4_FILES:
         path = PROJECT_ROOT / rel
         assert path.is_file(), f"Missing LaTeX table: {rel}"
@@ -143,7 +144,7 @@ def test_secret_scan_large_file_and_repo_hygiene_clean() -> None:
 def test_all_results_figures_valid_png_width_ge_1500_via_stdlib_ihdr() -> None:
     res = gate_4_all_figures_valid_high_res_png(PROJECT_ROOT)
     assert res["passed"] is True, res
-    assert res["figure_count"] >= 29
+    assert res["figure_count"] >= 31
 
 
 def test_frontend_dist_offline_zero_cdn_and_src_security_hygiene_clean() -> None:
@@ -159,6 +160,8 @@ def test_all_11_frozen_model_artifacts_and_phase6_manifest_sha256_intact() -> No
     assert res["passed"] is True, res
     assert res["phase1_to_5_verified"] == 11
     assert res["phase1_to_5_expected"] == 11
+    assert res["v2_verified"] == 4
+    assert res["v2_expected"] == 4
 
 
 def test_locked_test_manifest_3_of_3_sha256_and_readonly_0444_intact() -> None:
@@ -189,7 +192,7 @@ def test_verify_release_ready_skip_smoke_mode_passes_all_14_gates_cleanly() -> N
 def test_phase10_release_manifest_json_all_14_gates_passed_smoke_executed_and_native_types() -> None:
     assert RELEASE_MANIFEST_PATH.is_file(), "Run scripts/verify_release_ready.py first"
     raw = json.loads(RELEASE_MANIFEST_PATH.read_text(encoding="utf-8"))
-    assert raw["release_version"] == "1.0.0"
+    assert raw["release_version"] == "2.0.0"
     assert raw["all_14_gates_passed"] is True
     assert raw["smoke_skipped"] is False
     assert raw["gates_passed"] == 14

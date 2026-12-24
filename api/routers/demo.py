@@ -13,7 +13,8 @@ from fastapi.responses import JSONResponse
 from api.auth import AuthenticatedOfficer, require_triage_admin
 from api.schemas import DemoReplayRequest
 from api.state import AppState, compute_canonical_request_sha256, validate_idempotency_key
-from core.db_ops import persist_pipeline_result_atomically
+from api.v2_adapter import build_v2_intelligence_payload, v2_result_to_pipeline_ticket_result
+from core.db_ops import persist_pipeline_result_atomically, persist_v2_intelligence
 from core.drift_monitor import evaluate_drift_from_sqlite
 from core.spike_detector import (
     get_active_spike_levels_from_sqlite,
@@ -96,6 +97,32 @@ async def replay_outage_burst(
         cluster_sum_out: dict[str, Any] | None = None
         drift_out: dict[str, Any] | None = None
 
+        def _run_one(
+            subject: str,
+            body: str,
+            *,
+            sender: str | None = None,
+            ticket_ref: str,
+            active_spike_level: str = "NONE",
+        ) -> tuple[Any, dict[str, Any] | None]:
+            if state.settings.engine_version == "v2" and state.engine_v2 is not None and state.v2_engine_info is not None:
+                r2 = state.engine_v2.process_one(subject, body)
+                res_m = v2_result_to_pipeline_ticket_result(
+                    r2,
+                    ticket_ref=ticket_ref,
+                    bundle_fingerprint=str(state.v2_engine_info["bundle_fingerprint_sha256"]),
+                    active_spike_level=active_spike_level,
+                )
+                return res_m, build_v2_intelligence_payload(r2, state.engine_v2)
+            res_1 = state.engine.process_one(
+                subject,
+                body,
+                sender=sender,
+                ticket_ref=ticket_ref,
+                active_spike_level=active_spike_level,
+            )
+            return res_1, None
+
         if payload.scenario == "vpn_outage_cascade":
             # Seed proportional multi-cluster quiet baseline across -18h..-2h matching e6_drift_baseline.json
             # cluster priors so a blank DB exhibits genuine TRANSIENT_OUTAGE_SKEW during the VPN burst.
@@ -175,7 +202,7 @@ async def replay_outage_burst(
             cur_ts = now_dt.strftime("%Y-%m-%d %H:%M:%S")
             for idx in range(int(payload.burst_size)):
                 extra_pii = " contact demo.user@example-demo.org ip 10.44.55.66" if idx == 0 else ""
-                r_item = state.engine.process_one(
+                r_item, v2_intel = _run_one(
                     f"Cannot connect network issues VPN building {idx + 1}",
                     f"Experiencing network issues and cannot connect to corporate VPN gateway DNS timeout error 800{idx}.{extra_pii}",
                     sender=f"demo-sender-{run_id}-{idx}@example-demo.org",
@@ -193,6 +220,9 @@ async def replay_outage_burst(
                     tracker=state.retry_tracker,
                 )
                 if not pers["deduplicated"]:
+                    if v2_intel is not None and pers.get("complaint_id") is not None:
+                        persist_v2_intelligence(writer, int(pers["complaint_id"]), v2_intel)
+                        writer.commit()
                     ingested += 1
                     total_pii_masked += int(sum(r_item.pii_counts.values()))
                     if r_item.is_it:
@@ -210,7 +240,7 @@ async def replay_outage_burst(
                     "active_spike_levels": {str(k): str(v) for k, v in levels.items()},
                 }
                 esc_level = levels.get(int(target_db_cid), "CRITICAL_OUTAGE") if target_db_cid else "CRITICAL_OUTAGE"
-                esc_res = state.engine.process_one(
+                esc_res, esc_v2 = _run_one(
                     "VPN outage escalating across all floors",
                     "Cisco AnyConnect VPN disconnects every 2 minutes with DNS resolution timeout.",
                     ticket_ref=f"ESC-{run_id}",
@@ -227,6 +257,9 @@ async def replay_outage_burst(
                     config=state.ops_config,
                     tracker=state.retry_tracker,
                 )
+                if esc_v2 is not None and esc_pers.get("complaint_id") is not None:
+                    persist_v2_intelligence(writer, int(esc_pers["complaint_id"]), esc_v2)
+                    writer.commit()
                 ingested += 1
                 it_cnt += 1
                 escalated_ticket = {
@@ -299,7 +332,7 @@ async def replay_outage_burst(
                 ("urgent urgent urgent urgent urgent", "urgent urgent urgent minor wiki font spacing question."),
             ]
             for idx, (s, b) in enumerate(samples):
-                r_item = state.engine.process_one(s, b, ticket_ref=f"ADV-{run_id}-{idx}")
+                r_item, v2_intel = _run_one(s, b, ticket_ref=f"ADV-{run_id}-{idx}")
                 pers = persist_pipeline_result_atomically(
                     writer,
                     r_item,
@@ -311,6 +344,9 @@ async def replay_outage_burst(
                     tracker=state.retry_tracker,
                 )
                 if not pers["deduplicated"]:
+                    if v2_intel is not None and pers.get("complaint_id") is not None:
+                        persist_v2_intelligence(writer, int(pers["complaint_id"]), v2_intel)
+                        writer.commit()
                     ingested += 1
                     total_pii_masked += int(sum(r_item.pii_counts.values()))
                     if r_item.is_it:

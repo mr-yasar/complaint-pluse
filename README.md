@@ -1,8 +1,8 @@
-# Complaint Pulse
+# Complaint Pulse (`v2.0.0` Dual-Engine)
 
 **Complaint Pulse: An NLP-Based Framework for Semantic Clustering and Composite Routing**
 
-An offline, CPU-first enterprise IT Operations, Governance, MLOps, and SOC Intelligence platform engineered for **Nexora IT Solutions Pvt. Ltd.** across four isolated role views (`IT_ACCESS`, `NETWORK`, `APPLICATION`, and `TRIAGE_ADMIN`). Every stage—from linear-time PII masking and neural embeddings to spike detection, grounded SOP drafting, verbatim summarization, drift monitoring, FastAPI RBAC/OWASP hardening, and the React 18 SPA—runs **100% air-gapped on local CPU** with zero paid external APIs.
+An offline, CPU-first enterprise IT Operations, Governance, MLOps, and SOC Intelligence platform engineered for **Nexora IT Solutions Pvt. Ltd.** across four isolated role views (`IT_ACCESS`, `NETWORK`, `APPLICATION`, and `TRIAGE_ADMIN`). Version **`v2.0.0`** ships **dual-engine runtime switching (`--engine v1|v2`)**: the frozen `v1.0.0` baseline (`11/11` artifacts, `0.3758 MB`) alongside the upgraded **`v2.1` Deep NLP, Active Semantic Clustering, Ordinal Priority & 3-Stage Hybrid SOP-RAG** stack (`4/4` artifacts, `6.3267 MB`). Every stage runs **100% air-gapped on local CPU** with zero paid external APIs.
 
 ---
 
@@ -10,14 +10,15 @@ An offline, CPU-first enterprise IT Operations, Governance, MLOps, and SOC Intel
 
 | Dimension | Verified Result | Source Artifact |
 |---|---|---|
-| Automated Test Suite | **891 / 891 PASSED** (`855` Python pytest + `36` Frontend Vitest) | Single-pass full-repo gate |
-| PII Privacy Shield (`pii_final_100.csv`) | **100.00% Recall** · **99.48% Precision** · **99.74% F1** (`0 / 190` raw leaks, `0` diag-token FPs) | [e9_locked_test_final_report.json](results/tables/e9_locked_test_final_report.json) |
-| Selective Routing (`AUTO_ROUTED`) | **94.63%** (`66.2%` cov, Balanced) · **95.38%** (`76.9%` cov, Skewed) | [e9_locked_test_final_report.json](results/tables/e9_locked_test_final_report.json) |
-| SOP & Summarizer Safety | **0.00%** illegal SOP leaks · **100.00%** human-approval lock · **1.0000** verbatim LexRank faithfulness | [e9_locked_test_final_report.json](results/tables/e9_locked_test_final_report.json) |
-| Offline CPU Footprint & Cost | **0.3758 MB** (`11/11` frozen artifacts) · **53.88 emails/s** (`17.436 ms` p50) · **$0.00/mo** API cost | [e9_step93_baselines_slices_report.json](results/tables/e9_step93_baselines_slices_report.json) |
+| Automated Test Suite | **977 / 977 PASSED** (`935` Python pytest + `42` Frontend Vitest) | Single-pass full-repo gate |
+| PII Privacy Shield (`pii_final_100.csv`) | **100.00% Recall** · **99.48% Precision** · **99.74% F1** (`0 / 190` raw leaks, `0` diag-token FPs) | [e11_v2_vs_v1_locked_test_report.json](results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| `v2.1` Composite Routing (`CRS`) | **83.72%** Macro-F1 (Bal, `p_holm = 0.0016` vs `B4`) · **89.68%** Macro-F1 (Skw) · **96.08% / 99.18%** `AUTO_ROUTED` | [e11_v2_vs_v1_locked_test_report.json](results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| `v2.1` Zero-Day OOD & 3-Way Gate | **0.8776** OOD AUROC · **97.62%** (`41/42`) unseen catch · **100.00%** 3-way Total IT Catch (both splits) | [e11_v2_vs_v1_locked_test_report.json](results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| `v2.1` SOP-RAG & Summarizer Safety | **0/450** illegal leaks · **672/672 (100.00%)** valid `[CIT: ...]` · **0** `auto_send` · **1.0000** LexRank | [e11_v2_vs_v1_locked_test_report.json](results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| Offline CPU Footprint & Cost | `v1`: **0.3758 MB** (`11/11`) · `v2.1`: **6.3267 MB** (`4/4`) · `21.953 ms` p50 (`v2.1`) · **$0.00/mo** API cost | [V2_ARTIFACT_MANIFEST.json](results/models/v2/V2_ARTIFACT_MANIFEST.json) |
 | Load, Chaos, Races & Fuzzing | **0** HTTP 5xx · **0** SQLite locks · **0** tracebacks · **16/16** SLOs · **8/8** chaos · **3/3** races · **120/120** fuzzer | [e8_phase8_master_slo_verdict.json](results/tables/e8_phase8_master_slo_verdict.json) |
-| AppSec & SPA Bundle Hygiene | **29/29** unauth `401` · **14/14** admin `403` · **28/28** contract sync · **74.42 KB** gzipped SPA (`0` CDN URLs) | [phase7_pentest_report.json](results/tables/phase7_pentest_report.json) |
-| Cryptographic Integrity | **11/11** frozen model SHA-256 · **3/3** locked-test `0o444` SHA-256 · **6/6** anti-leakage checks | [e9_phase9_master_lock.json](results/tables/e9_phase9_master_lock.json) |
+| AppSec & SPA Bundle Hygiene | **29/29** unauth `401` · **14/14** admin `403` · **28/28** contract sync · **76.02 KB** gz JS+CSS (`76.48 KB` total, `0` CDN) | [phase7_pentest_report.json](results/tables/phase7_pentest_report.json) |
+| Cryptographic Integrity | **11/11** `v1` + **4/4** `v2.1` model SHA-256 · **3/3** locked-test `0o444` SHA-256 · **6/6** anti-leakage checks | [phase10_release_manifest.json](results/tables/phase10_release_manifest.json) |
 
 ---
 
@@ -92,7 +93,24 @@ All four baselines fit strictly in-memory on masked/cleaned [train.csv](data/spl
 
 *\*Marked `analytical_estimate: true` inside [e9_step93_baselines_slices_report.json](results/tables/e9_step93_baselines_slices_report.json).*
 
+### Table D — Sealed Head-to-Head Locked-Test Upgrade (`v1.0.0` vs `B4_TFIDF_LinearSVC` vs `v2.1`)
+
+One-shot strictly read-only comparison from [e11_v2_vs_v1_locked_test_report.json](results/tables/e11_v2_vs_v1_locked_test_report.json) (`seals_pre = seals_post = true`; `11/11` v1 + `4/4` v2.1 + `3/3` locked-test `0o444` intact). Booktabs export: [e11_v2_vs_v1_locked_test_table.tex](results/tables/e11_v2_vs_v1_locked_test_table.tex).
+
+| Split | Metric | `B4_TFIDF_LinearSVC` | Frozen `v1.0.0` | Frozen `v2.1` | Key Delta / Safety Proof |
+|---|---|---:|---:|---:|---|
+| `pii_final_100` | Recall / F1 / Leaks | --- | `100.00%` / `99.74%` / `0` | **`100.00%` / `99.74%` / `0`** | `0` diag FPs (`p50 = 0.0679 ms`) |
+| Balanced (`300`) | Gatekeeper Macro-F1 / ECE | --- | `86.82%` / `0.1833` | **`86.25%` / `0.0257`** | `-86.0%` ECE; 3-way **100.00%** IT catch (`14.67%` FPR) |
+| Balanced (`225` IT) | CRS Acc / Macro-F1 / ECE | `75.56%` / `75.79%` / `0.0837` | `81.78%` / `81.83%` / `0.1202` | **`83.56%` / `83.72%` / `0.0807`** | `+7.93 pp` vs `B4` (**`p_holm = 0.0016`**); `AUTO_ROUTED` **`96.08%`** |
+| Balanced (`42` OOD) | Zero-Day AUROC / Total Catch | Unseen Acc `30.95%` | Unseen Acc `69.05%` | **AUROC `0.8776` / `97.62%` (`41/42`)** | Known Acc **`89.07%`**; Gate-1 Unseen **`90.48%`** |
+| Skewed (`500`) | Gatekeeper Macro-F1 / ECE | --- | `84.38%` / `0.1565` | **`86.00%` / `0.0543`** | `-65.3%` ECE; 3-way **100.00%** IT catch (`13.09%` FPR) |
+| Skewed (`225` IT) | CRS Acc / Macro-F1 / ECE | `88.00%` / `86.72%` / `0.0838` | `89.78%` / `88.99%` / `0.1369` | **`90.22%` / `89.68%` / `0.0460`** | **`AUTO_ROUTED` `99.18%`** @ `54.22%` cov (`AURC = 0.0146`) |
+| Bal / Skw Priority | Under-Triage / `P1` Rec / Cost | --- | `13.89%`/`16.13%` · `55.56%`/`74.19%` · `1.671`/`1.700` | **`11.11%`/`3.23%`** · `27.78%`/`51.61%` · `1.767`/`1.838` | `5×` lower Skw under-triage; higher `v1` `P1` recall |
+| Both (`450` IT) | SOP-RAG Leaks / Citations | --- | `0/450` leaks | **`0/450` leaks · `672/672` (`100.00%`)** | `0` `auto_send`; **`1.0000` LexRank** faithfulness |
+
 ### Visual Evidence (Local 300-DPI Figures)
+
+![Head-to-Head Locked-Test Evaluation: Frozen v1.0.0 vs B4_TFIDF_LinearSVC vs Frozen v2.1](results/figures/e11_v2_vs_v1_locked_test_head_to_head.png)
 
 ![Locked-Test Confusion Matrices, 3-Way CRS Ablation and PII Shield](results/figures/e9_locked_test_confusion_and_ablation.png)
 
@@ -118,7 +136,7 @@ All four baselines fit strictly in-memory on masked/cleaned [train.csv](data/spl
 ## Honest Engineering Tradeoffs & Known Boundaries
 
 - **Open-Set vs In-Distribution Routing:** On `test_balanced.csv` (with `42` zero-day unseen sub-issues), frozen `ComplaintPulse_Full_CRS` (`81.83%`) outperforms all 4 external baselines (`+2.29 pp` over `B4_TFIDF_LinearSVC`). On `test_skewed.csv` (`100%` known in-distribution tickets), `B4_TFIDF_LinearSVC` (`90.70%`) edges forced-coverage `Full CRS` (`88.99%`, non-significant `p_holm = 0.8816`); in production, ComplaintPulse trades that `1.71 pp` forced-coverage gap for `95.38%` `AUTO_ROUTED` precision, zero-day deferral, SLA escalation, and grounded SOP governance.
-- **Un-tuned Operating-Point Shifts (Preserved Honestly):** The Gatekeeper favors IT recall (`98.22%` recall vs `26.55%–30.67%` Non-IT FPR), and `Priority P1 Recall` shifted from `73.53%` (val) to `55.56%` on `test_balanced.csv` while holding `74.19%` on `test_skewed.csv`. Per the One-Shot Sealed Evaluation covenant, zero post-hoc tuning was performed.
+- **Un-tuned Operating-Point Shifts & `v2.1` Priority Tradeoff (Preserved Honestly):** On `test_balanced.csv`, `v1.0.0` `Priority P1 Recall` shifted from `73.53%` (val) to `55.56%` (`74.19%` on `test_skewed.csv`). In `v2.1`, the 3-head ordinal engine cuts critical under-triage (`11.11%` Bal, **`3.23%`** Skw — a `5×` drop!) and lifts Within-1-Tier (`88.44%` / `84.44%`), while `v1.0.0` keeps higher `P1` recall and slightly lower expected SLA cost (`ΔCost = +0.0956` Bal / `+0.1378` Skw, both 95% CIs straddling `0`). Shipping both engines behind `--engine v1|v2` preserves full operator transparency.
 - **20 KB Neural Intake Tokenization:** Direct `core/cleaner.py` + `core/pii_masker.py` complete all ten `20 KB` ReDoS bombs in `50.316 ms` max (`0.31–20.27 ms` standalone). Full neural-net `POST /api/v1/intake/email` on repeated-token `20 KB` bombs reaches `1104.111 ms` max because WordPiece tokenizes ~12k tokens before MiniLM truncates to 256 tokens (documented future optimization for frozen `core/embedder.py`).
 - **Human-in-the-Loop & Single-Node Scope:** Outbound email (`SMTP`/`IMAP`) is permanently disabled—every draft requires explicit human approval (`officer_approved = 0` at creation). Persistence uses single-node SQLite WAL; multi-node active-active deployments would require migrating the storage adapter to a clustered RDBMS.
 
@@ -129,33 +147,37 @@ All four baselines fit strictly in-memory on masked/cleaned [train.csv](data/spl
 ### Boot & Pre-Flight (`scripts/run_complaint_pulse.py`)
 
 ```powershell
-# 1. Offline, manifest (11/11), and frontend/dist pre-flight checks
-.venv\Scripts\python.exe scripts/run_complaint_pulse.py --check-only
+# 1. Offline, manifest (11/11 v1 + 4/4 v2.1), and frontend/dist pre-flight checks
+.venv\Scripts\python.exe scripts/run_complaint_pulse.py --check-only --engine v2
 
-# 2. Ephemeral hardened live-TCP smoke test (temp DB, probes /health /ready / /api/v1/auth/me)
-.venv\Scripts\python.exe scripts/run_complaint_pulse.py --smoke-test --hardened
+# 2. Ephemeral hardened live-TCP smoke test (v2.1 default or --engine v1 legacy)
+.venv\Scripts\python.exe scripts/run_complaint_pulse.py --smoke-test --hardened --engine v2
+.venv\Scripts\python.exe scripts/run_complaint_pulse.py --smoke-test --hardened --engine v1
 
 # 3. Single-origin local demo server (http://127.0.0.1:8000, docs + demo burst replay enabled)
-.venv\Scripts\python.exe scripts/run_complaint_pulse.py --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe scripts/run_complaint_pulse.py --engine v2 --host 127.0.0.1 --port 8000
 
 # 4. Hardened server mode (disables /docs, demo replay, and live retrain promotion)
-.venv\Scripts\python.exe scripts/run_complaint_pulse.py --hardened --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe scripts/run_complaint_pulse.py --hardened --engine v2 --host 127.0.0.1 --port 8000
 ```
 
-Supported launcher flags verified directly from [scripts/run_complaint_pulse.py](scripts/run_complaint_pulse.py): `--host`, `--port`, `--db-path`, `--log-path`, `--hardened`, `--build-frontend`, `--check-only`, `--smoke-test`.
+Supported launcher flags verified directly from [scripts/run_complaint_pulse.py](scripts/run_complaint_pulse.py): `--host`, `--port`, `--db-path`, `--log-path`, `--hardened`, `--build-frontend`, `--check-only`, `--smoke-test`, `--engine`.
 
 ### Verification & Dual-Annotation Commands
 
 ```powershell
-# Full single-pass Python test suite (855 tests)
+# Full single-pass Python test suite (935 tests)
 .venv\Scripts\python.exe -m pytest -v
 
-# Frontend TypeScript check, Vitest suite (36 tests), and offline production build
+# Frontend TypeScript check, Vitest suite (42 tests), and offline production build
 $env:PATH = "C:\Program Files\nodejs;" + $env:PATH
 cd frontend; npm.cmd run typecheck; npm.cmd test; npm.cmd run build; cd ..
 
 # 6-check anti-leakage & locked-test SHA-256 audit
 .venv\Scripts\python.exe scripts/check_leakage.py
+
+# 14-gate dual-engine offline release auditor
+.venv\Scripts\python.exe scripts/verify_release_ready.py
 
 # Validate a completed human Annotator B CSV (exits 0 valid, 2 invalid)
 .venv\Scripts\python.exe experiments/exp_e9_step92_dual_annotation_kappa.py --validate-annotator-b path\to\annotator_b.csv
@@ -180,25 +202,23 @@ cd frontend; npm.cmd run typecheck; npm.cmd test; npm.cmd run build; cd ..
 ## Repository Map & Reproducibility Index
 
 ```text
-core/          Frozen ML/NLP/MLOps engines (cleaner, pii_masker, embedder, gatekeeper,
-               classifier, clustering, novelty, rules, router, priority, spike_detector,
-               summarizer, sop_drafter, drift_monitor, model_registry, retrainer,
-               pipeline_engine, db_ops, observability)
-api/           Hardened FastAPI core (config, auth, schemas, middleware, state, app) + routers/
-frontend/      Decoupled offline React 18 + TypeScript + Tailwind SPA (dist/ zero-CDN build)
-scripts/       Launcher (run_complaint_pulse.py), check_leakage.py, DB init & curation utilities
-experiments/   Reproducible E1–E9 evaluation, load/soak, chaos, fuzzer, IAA & baseline runners
-tests/         855 non-mocked Python pytest tests across Phases 1–10
-results/       Frozen manifests, JSON/CSV/Markdown reports, LaTeX tables & 300-DPI PNG figures
-data/          SQLite WAL schema/DB, splits, blind dual-annotation sheets & read-only locked_test/
+core/          Frozen v1.0.0 ML/NLP/MLOps engines + isolated core/v2/ Deep NLP/RAG stack
+               (preprocess, gatekeeper, cluster_router, priority, sop_rag, pipeline)
+api/           Hardened FastAPI core (config, auth, schemas, middleware, state, app, v2_adapter) + routers/
+frontend/      Decoupled offline React 18 + TypeScript + Tailwind SPA (dist/ zero-CDN build, 76.02 KB gz JS+CSS)
+scripts/       Launcher (run_complaint_pulse.py --engine v1|v2), check_leakage.py, verify_release_ready.py
+experiments/   Reproducible E1–E11 evaluation, load/soak, chaos, fuzzer, IAA, baseline & v2 runners
+tests/         935 non-mocked Python pytest tests across Phases 1–11
+results/       Frozen v1 (11/11) & v2.1 (4/4) manifests, JSON/CSV/MD reports, 4 LaTeX tables & 31 300-DPI PNGs
+data/          SQLite WAL schema/DB, 30-SOP KB v2, splits, blind dual-annotation & read-only locked_test/
 ```
 
 ### Key Documentation & Thesis Exports
 
 - **Architecture & Threat Model:** [docs/ARCHITECTURE_AND_SECURITY.md](docs/ARCHITECTURE_AND_SECURITY.md)
 - **Phase Contracts:** [PHASE7_CONTRACT.md](docs/PHASE7_CONTRACT.md) · [PHASE8_CONTRACT.md](docs/PHASE8_CONTRACT.md) · [PHASE9_CONTRACT.md](docs/PHASE9_CONTRACT.md) · [PHASE10_CONTRACT.md](docs/PHASE10_CONTRACT.md)
-- **Human Annotation Protocol:** [docs/annotation_guidelines.md](docs/annotation_guidelines.md) · [docs/PROVENANCE.md](docs/PROVENANCE.md)
-- **Booktabs LaTeX Chapter 4 Tables:** [e9_thesis_chapter4_tables.tex](results/tables/e9_thesis_chapter4_tables.tex) · [e9_step92_iaa_table.tex](results/tables/e9_step92_iaa_table.tex) · [e9_step93_baselines_table.tex](results/tables/e9_step93_baselines_table.tex)
-- **Additional Phase 9 Figures:** [e9_val_vs_locked_test_generalization.png](results/figures/e9_val_vs_locked_test_generalization.png) · [e9_locked_test_calibration_and_risk_coverage.png](results/figures/e9_locked_test_calibration_and_risk_coverage.png) · [e9_step92_iaa_kappa_and_ceiling.png](results/figures/e9_step92_iaa_kappa_and_ceiling.png)
+- **Human Annotation Protocol & v2 SOP KB:** [docs/annotation_guidelines.md](docs/annotation_guidelines.md) · [docs/PROVENANCE.md](docs/PROVENANCE.md) · [nexora_sop_kb_v2.json](data/sops/nexora_sop_kb_v2.json)
+- **Booktabs LaTeX Chapter 4 Tables (`4/4`):** [e9_thesis_chapter4_tables.tex](results/tables/e9_thesis_chapter4_tables.tex) · [e9_step92_iaa_table.tex](results/tables/e9_step92_iaa_table.tex) · [e9_step93_baselines_table.tex](results/tables/e9_step93_baselines_table.tex) · [e11_v2_vs_v1_locked_test_table.tex](results/tables/e11_v2_vs_v1_locked_test_table.tex)
+- **Additional Phase 9 & 11 Figures:** [e9_val_vs_locked_test_generalization.png](results/figures/e9_val_vs_locked_test_generalization.png) · [e9_locked_test_calibration_and_risk_coverage.png](results/figures/e9_locked_test_calibration_and_risk_coverage.png) · [e9_step92_iaa_kappa_and_ceiling.png](results/figures/e9_step92_iaa_kappa_and_ceiling.png) · [e10_v2_vs_v1_val_upgrade.png](results/figures/e10_v2_vs_v1_val_upgrade.png)
 - **Thesis Chapter 4 & Viva Defense Kit:** [THESIS_CHAPTER4_FINAL_RESULTS.md](docs/THESIS_CHAPTER4_FINAL_RESULTS.md) · [VIVA_5MIN_DEMO_AND_QA.md](docs/VIVA_5MIN_DEMO_AND_QA.md)
-- **Release Seal & Changelog (`v1.0.0`):** [CHANGELOG.md](CHANGELOG.md) · [verify_release_ready.py](scripts/verify_release_ready.py) · [phase10_release_manifest.json](results/tables/phase10_release_manifest.json) · [phase10_release_summary.md](results/tables/phase10_release_summary.md) · [test_phase10_release_readiness.py](tests/test_phase10_release_readiness.py) · [test_phase10_audit_pass2_fixes.py](tests/test_phase10_audit_pass2_fixes.py)
+- **Release Seal & Changelog (`v2.0.0`):** [CHANGELOG.md](CHANGELOG.md) · [verify_release_ready.py](scripts/verify_release_ready.py) · [phase10_release_manifest.json](results/tables/phase10_release_manifest.json) · [phase10_release_summary.md](results/tables/phase10_release_summary.md) · [test_phase10_release_readiness.py](tests/test_phase10_release_readiness.py) · [test_phase10_audit_pass2_fixes.py](tests/test_phase10_audit_pass2_fixes.py)

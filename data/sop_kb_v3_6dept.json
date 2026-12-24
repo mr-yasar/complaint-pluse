@@ -1,0 +1,414 @@
+{
+  "version": "3.0.0",
+  "description": "24 Grounded Nexora Enterprise SOP Playbooks across 6 Departments (4 per department)",
+  "sops": [
+    {
+      "sop_id": "SOP-ACC-01",
+      "version": "v3.1",
+      "department": "IT_ACCESS",
+      "title": "MFA & Authenticator Reset Procedure",
+      "sla_minutes": 60,
+      "security_hold": false,
+      "keywords": ["mfa", "authenticator", "2fa", "okta", "otp", "token", "new phone", "6-digit"],
+      "steps": [
+        ["1.1", "Verify employee identity via HR directory photo match or manager verbal confirmation."],
+        ["1.2", "Reset existing Okta/Entra MFA factor and revoke stale push sessions."],
+        ["1.3", "Issue a one-time enrollment QR link valid for 30 minutes and confirm login."]
+      ],
+      "preconditions": ["Caller identity verified", "No active suspicious-login alert on account"],
+      "verification": ["User completes fresh 2FA login", "Old device token removed from directory"],
+      "rollback": ["Temporarily lock account if caller reports lost device was stolen"]
+    },
+    {
+      "sop_id": "SOP-ACC-02",
+      "version": "v3.1",
+      "department": "IT_ACCESS",
+      "title": "Active Directory Account Unlock & Password Reset",
+      "sla_minutes": 45,
+      "security_hold": false,
+      "keywords": ["locked", "lockout", "password", "expired", "active directory", "ad account", "domain login"],
+      "steps": [
+        ["2.1", "Check AD lockout source IP to rule out brute-force or stale mobile sync."],
+        ["2.2", "Unlock Active Directory account and trigger a forced-change temporary reset link."],
+        ["2.3", "Ask user to clear cached credentials in Windows Credential Manager."]
+      ],
+      "preconditions": ["Verify lockout is not triggered by external brute force"],
+      "verification": ["User unlocks workstation cleanly", "Account stays unlocked for 15 minutes"],
+      "rollback": ["Re-lock account if repeated failed binds continue from unknown IP"]
+    },
+    {
+      "sop_id": "SOP-ACC-03",
+      "version": "v3.1",
+      "department": "IT_ACCESS",
+      "title": "SSO / SAML Assertion & OAuth Troubleshooting",
+      "sla_minutes": 60,
+      "security_hold": false,
+      "keywords": ["sso", "saml", "oauth", "assertion", "redirect", "federated", "okta login"],
+      "steps": [
+        ["3.1", "Inspect SAML assertion logs for clock skew, expired IdP certificate, or missing NameID."],
+        ["3.2", "Re-sync user attribute claims and verify application assignment group."],
+        ["3.3", "Instruct user to test in a fresh incognito browser window to clear stale cookies."]
+      ],
+      "preconditions": ["IdP status page checked for global outage"],
+      "verification": ["SAML trace shows StatusCode Success", "Target app loads user dashboard"],
+      "rollback": ["Restore previous SAML group mapping if claim update breaks sibling apps"]
+    },
+    {
+      "sop_id": "SOP-ACC-04",
+      "version": "v3.1",
+      "department": "IT_ACCESS",
+      "title": "RBAC Role, Shared Mailbox & Repo Access Grant",
+      "sla_minutes": 240,
+      "security_hold": false,
+      "keywords": ["rbac", "role", "permission", "mailbox", "repo", "github", "confluence", "license", "admin rights", "group"],
+      "steps": [
+        ["4.1", "Validate documented manager or data-owner approval before elevating privileges."],
+        ["4.2", "Assign least-privilege Entra ID / RBAC group or software license seat."],
+        ["4.3", "Record approval reference and expiry date for quarterly access review."]
+      ],
+      "preconditions": ["Written manager approval attached", "Least-privilege role selected"],
+      "verification": ["User accesses requested resource", "Audit log captures group assignment"],
+      "rollback": ["Remove newly granted role immediately if owner retracts approval"]
+    },
+    {
+      "sop_id": "SOP-NET-01",
+      "version": "v3.1",
+      "department": "NETWORK",
+      "title": "Corporate VPN Gateway Outage & IPSec Recovery",
+      "sla_minutes": 15,
+      "security_hold": false,
+      "keywords": ["vpn", "anyconnect", "ipsec", "gateway", "remote", "error 800", "split tunnel"],
+      "steps": [
+        ["1.1", "Verify primary and secondary VPN concentrator tunnel health and CPU load."],
+        ["1.2", "Validate TLS certificate chain, RADIUS reachability, and pool IP exhaustion."],
+        ["1.3", "Fail over affected remote region to backup gateway and post status update."]
+      ],
+      "preconditions": ["Check ISP peering status for affected locations"],
+      "verification": ["Test client connects end-to-end", "Internal git/DNS reachable through tunnel"],
+      "rollback": ["Revert split-tunnel route push if internal subnets become asymmetric"]
+    },
+    {
+      "sop_id": "SOP-NET-02",
+      "version": "v3.1",
+      "department": "NETWORK",
+      "title": "Office Wi-Fi & 802.1X RADIUS Stabilization",
+      "sla_minutes": 60,
+      "security_hold": false,
+      "keywords": ["wi-fi", "wifi", "wireless", "802.1x", "radius", "ssid", "dhcp", "access point"],
+      "steps": [
+        ["2.1", "Check AP controller health, channel interference, and DHCP lease utilization."],
+        ["2.2", "Inspect RADIUS NPS logs for rejected machine/user certificates."],
+        ["2.3", "Bounce affected AP radio or expand DHCP scope if pool utilization exceeds 90%."]
+      ],
+      "preconditions": ["Confirm outage location (floor/wing) and affected SSID"],
+      "verification": ["Client authenticates via 802.1X cleanly", "Throughput meets office baseline"],
+      "rollback": ["Restore previous AP channel plan if roaming handoff degrades"]
+    },
+    {
+      "sop_id": "SOP-NET-03",
+      "version": "v3.1",
+      "department": "NETWORK",
+      "title": "Firewall Rule, NAT & Port Allowlist Change",
+      "sla_minutes": 180,
+      "security_hold": false,
+      "keywords": ["firewall", "port", "8443", "whitelist", "allowlist", "nat", "acl", "proxy", "sftp", "407"],
+      "steps": [
+        ["3.1", "Capture packet drop logs verifying exact source CIDR, destination IP, and TCP port."],
+        ["3.2", "Confirm security approval for least-privilege firewall rule with expiration tag."],
+        ["3.3", "Apply rule to staging/prod firewall pair and test connectivity via nc/telnet."]
+      ],
+      "preconditions": ["Source/destination IPs and business owner documented"],
+      "verification": ["TCP handshake succeeds", "No unintended wildcard ports opened"],
+      "rollback": ["Remove new ACL policy atomically by rule ID if regressions appear"]
+    },
+    {
+      "sop_id": "SOP-NET-04",
+      "version": "v3.1",
+      "department": "NETWORK",
+      "title": "Internal DNS, WAN Packet Loss & Switch Outage",
+      "sla_minutes": 30,
+      "security_hold": false,
+      "keywords": ["dns", "nxdomain", "switch", "ethernet", "lan", "wan", "packet loss", "traceroute", "latency"],
+      "steps": [
+        ["4.1", "Test forward/reverse lookup against both primary and secondary internal DNS nodes."],
+        ["4.2", "Inspect core switch port status, PoE budget, and WAN circuit CRC errors."],
+        ["4.3", "Reroute traffic onto backup ISP circuit and clear stale DNS resolver cache."]
+      ],
+      "preconditions": ["Identify impacted VLAN or office building wing"],
+      "verification": ["Zero packet loss on 100-ping check", "Intranet FQDNs resolve under 50ms"],
+      "rollback": ["Restore primary WAN metric once ISP confirms fiber repair"]
+    },
+    {
+      "sop_id": "SOP-APP-01",
+      "version": "v3.1",
+      "department": "APPLICATION",
+      "title": "HTTP 502/503 Production Web App Outage Runbook",
+      "sla_minutes": 15,
+      "security_hold": false,
+      "keywords": ["502", "503", "500", "bad gateway", "erp", "crm", "outage", "unavailable", "crashloopbackoff"],
+      "steps": [
+        ["1.1", "Inspect load balancer target health, upstream pod restarts, and recent deploy SHA."],
+        ["1.2", "Check application error logs for OOMKills, unhandled exceptions, or thread starvation."],
+        ["1.3", "Roll back offending release or scale healthy replicas to restore service."]
+      ],
+      "preconditions": ["Confirm incident window against CI/CD deployment timeline"],
+      "verification": ["HTTP 200 health probes sustained for 10 min", "Error rate drops below 0.5%"],
+      "rollback": ["Hold canary rollout until root-cause patch passes staging smoke tests"]
+    },
+    {
+      "sop_id": "SOP-APP-02",
+      "version": "v3.1",
+      "department": "APPLICATION",
+      "title": "Database Error (ORA-01017 / Pool Exhaustion / Timeout)",
+      "sla_minutes": 60,
+      "security_hold": false,
+      "keywords": ["ora-", "oracle", "database", "pool exhausted", "sql", "deadlock", "etl", "query timeout"],
+      "steps": [
+        ["2.1", "Check active DB sessions, blocking locks, and connection pool saturation metrics."],
+        ["2.2", "Verify rotated service account credentials in secret store for ORA-01017 errors."],
+        ["2.3", "Terminate runaway blocking queries and restart affected worker pools cleanly."]
+      ],
+      "preconditions": ["Confirm database primary backup is current before killing locks"],
+      "verification": ["Pool utilization stabilizes under 70%", "Failed ETL batch completes cleanly"],
+      "rollback": ["Revert pool-size tuning if DB CPU spikes above 85%"]
+    },
+    {
+      "sop_id": "SOP-APP-03",
+      "version": "v3.1",
+      "department": "APPLICATION",
+      "title": "Desktop Client Crash & Office Add-In Recovery",
+      "sla_minutes": 180,
+      "security_hold": false,
+      "keywords": ["outlook", "excel", "crash", "freezing", "not responding", "desktop", "pdf", "android", "update"],
+      "steps": [
+        ["3.1", "Reproduce crash in Safe Mode to isolate faulty third-party add-in or extension."],
+        ["3.2", "Clear corrupt local app cache and repair installation via company software center."],
+        ["3.3", "Collect crash dump Event ID for vendor escalation if issue persists post-repair."]
+      ],
+      "preconditions": ["Back up user draft emails/templates before resetting profile cache"],
+      "verification": ["Client opens affected attachments smoothly without closing"],
+      "rollback": ["Pin user to previous stable client version if regression is vendor-wide"]
+    },
+    {
+      "sop_id": "SOP-APP-04",
+      "version": "v3.1",
+      "department": "APPLICATION",
+      "title": "Frontend Bug, Export Failure & API Defect Triage",
+      "sla_minutes": 240,
+      "security_hold": false,
+      "keywords": ["csv", "export", "button", "typeerror", "stale", "pagination", "json", "webhook", "plugin", "search"],
+      "steps": [
+        ["4.1", "Capture browser console stack trace, failing API payload hash, and app version."],
+        ["4.2", "Reproduce defect in staging with anonymized sample record."],
+        ["4.3", "File prioritized engineering defect with workaround steps for affected business team."]
+      ],
+      "preconditions": ["Ensure zero raw customer PII is pasted into bug tracker logs"],
+      "verification": ["Export/API response validates against schema", "Affected user confirms workaround"],
+      "rollback": ["Disable broken UI feature flag until hotfix passes regression QA"]
+    },
+    {
+      "sop_id": "SOP-SEC-01",
+      "version": "v3.1",
+      "department": "SECURITY",
+      "title": "Ransomware & Malware Containment Hold",
+      "sla_minutes": 15,
+      "security_hold": true,
+      "keywords": ["ransomware", ".lockd", "read_me_to_recover", "crypto", "malware", "trojan", "encrypted", "powershell"],
+      "steps": [
+        ["1.1", "Isolate affected endpoint from corporate network via EDR containment (keep powered on for forensics)."],
+        ["1.2", "Immediately disable write access on mapped shared drives to halt lateral encryption."],
+        ["1.3", "Escalate to SOC Lead & IR Commander — HUMAN ACKNOWLEDGEMENT REQUIRED before any outbound reply."]
+      ],
+      "preconditions": ["Mandatory SOC Incident Commander notified", "Do not wipe disk prior to forensic snapshot"],
+      "verification": ["Zero lateral SMB writes observed", "EDR confirms host quarantined"],
+      "rollback": ["Restore clean volumes strictly from immutable offline backups after SOC clearance"]
+    },
+    {
+      "sop_id": "SOP-SEC-02",
+      "version": "v3.1",
+      "department": "SECURITY",
+      "title": "Account Takeover & Suspicious Foreign Login Hold",
+      "sla_minutes": 15,
+      "security_hold": true,
+      "keywords": ["suspicious login", "takeover", "hacked", "foreign country", "unauthorized mfa", "did not write", "compromised"],
+      "steps": [
+        ["2.1", "Revoke all active OAuth/JWT refresh tokens and suspend corporate SSO account immediately."],
+        ["2.2", "Audit outbound Sent emails and inbox forwarding rules for stealth persistence."],
+        ["2.3", "Hold external response pending SOC sign-off; rotate credentials after device scan."]
+      ],
+      "preconditions": ["Preserve authentication and mail audit logs for investigation"],
+      "verification": ["Zero active sessions remain", "Malicious inbox rules deleted"],
+      "rollback": ["Re-enable account only with fresh hardware/MFA enrollment verified in person"]
+    },
+    {
+      "sop_id": "SOP-SEC-03",
+      "version": "v3.1",
+      "department": "SECURITY",
+      "title": "Phishing, Spoofing & Wire-Fraud Response",
+      "sla_minutes": 30,
+      "security_hold": true,
+      "keywords": ["phishing", "spoofed", "wire", "fraud", "gift card", "macro", "suspicious link", "injection", "prompt"],
+      "steps": [
+        ["3.1", "Quarantine matching sender domain/message ID across all mailboxes via mail gateway."],
+        ["3.2", "Reset credentials and revoke sessions for any user who clicked or submitted details."],
+        ["3.3", "Block malicious indicator URLs on web proxy and alert Finance if bank details involved."]
+      ],
+      "preconditions": ["Preserve original .eml headers for threat-intel IOC extraction"],
+      "verification": ["Mail purge confirms 0 remaining copies", "Proxy blocks indicator URL"],
+      "rollback": ["Release quarantined messages only after SOC confirms false positive"]
+    },
+    {
+      "sop_id": "SOP-SEC-04",
+      "version": "v3.1",
+      "department": "SECURITY",
+      "title": "Data Leak, Secret Exposure & DLP Escalation",
+      "sla_minutes": 15,
+      "security_hold": true,
+      "keywords": ["leak", "pii", "ssn", "secret", "api key", "bucket", "dlp", "usb", "exfiltration", "cve", "tampered"],
+      "steps": [
+        ["4.1", "Immediately revoke exposed API/cloud keys and disable public bucket/share permissions."],
+        ["4.2", "Snapshot DLP/SIEM logs and engage Legal & Privacy Officer for breach assessment."],
+        ["4.3", "Maintain Security Hold until root-cause scope and regulatory notification decision are signed off."]
+      ],
+      "preconditions": ["Do not copy exposed secrets into ticket notes"],
+      "verification": ["Old credentials return 401/403", "Public link returns 404/Access Denied"],
+      "rollback": ["Issue fresh scoped credentials stored strictly in encrypted secret vault"]
+    },
+    {
+      "sop_id": "SOP-PAY-01",
+      "version": "v3.1",
+      "department": "PAYMENT",
+      "title": "Salary Credit Delay & Payroll Batch Recovery",
+      "sla_minutes": 30,
+      "security_hold": false,
+      "keywords": ["salary", "payroll", "paycheck", "payslip", "direct deposit", "ach", "overtime", "net salary"],
+      "steps": [
+        ["1.1", "Verify payroll batch release status in ERP and check bank response file rejection codes (e.g., AC04)."],
+        ["1.2", "Validate employee bank routing/account metadata with Payroll Lead without logging full numbers."],
+        ["1.3", "Trigger expedited retry payout batch and issue expected settlement ETA to employee."]
+      ],
+      "preconditions": ["Confirm payroll cut-off lock and Finance Controller approval"],
+      "verification": ["Bank confirms batch ACCEPTED", "No duplicate payout entries generated"],
+      "rollback": ["Recall erroneous batch immediately prior to bank clearing window"]
+    },
+    {
+      "sop_id": "SOP-PAY-02",
+      "version": "v3.1",
+      "department": "PAYMENT",
+      "title": "Payment Gateway Failure, Double Charge & Refund",
+      "sla_minutes": 15,
+      "security_hold": false,
+      "keywords": ["payment gateway", "checkout", "card", "double charged", "refund", "stripe", "upi", "declined", "transaction"],
+      "steps": [
+        ["2.1", "Check payment processor status page, API settlement logs, and webhook retry backlog."],
+        ["2.2", "Cross-check transaction IDs for idempotency mismatches before issuing any manual refund."],
+        ["2.3", "Process verified duplicate refund and share ARN/reference tracking number."]
+      ],
+      "preconditions": ["Double-verify transaction settlement state to prevent double refund"],
+      "verification": ["Refund shows SUCCEEDED in gateway ledger", "Order state reconciled"],
+      "rollback": ["Switch checkout to backup acquirer route if primary gateway stays down >10 min"]
+    },
+    {
+      "sop_id": "SOP-PAY-03",
+      "version": "v3.1",
+      "department": "PAYMENT",
+      "title": "Vendor Invoice Mismatch & Accounts Payable Payout",
+      "sla_minutes": 120,
+      "security_hold": false,
+      "keywords": ["vendor", "invoice", "purchase order", "po", "supplier", "accounts payable", "iban", "ifsc", "billing period"],
+      "steps": [
+        ["3.1", "Perform 3-way match across Purchase Order, Goods Receipt Note, and Supplier Invoice."],
+        ["3.2", "Flag line-item tax or quantity discrepancies with Procurement before releasing payment."],
+        ["3.3", "Update verified payment schedule and notify vendor liaison of clearance date."]
+      ],
+      "preconditions": ["Any bank-account change request MUST trigger out-of-band Finance callback"],
+      "verification": ["AP ledger matches approved PO amount", "Duplicate invoice flag cleared"],
+      "rollback": ["Hold payment run if callback verification is incomplete"]
+    },
+    {
+      "sop_id": "SOP-PAY-04",
+      "version": "v3.1",
+      "department": "PAYMENT",
+      "title": "Reimbursement, Credit Note, Chargeback & TDS",
+      "sla_minutes": 240,
+      "security_hold": false,
+      "keywords": ["reimbursement", "expense", "credit note", "chargeback", "tds", "auto-renewal", "reconciliation", "gst"],
+      "steps": [
+        ["4.1", "Verify manager approval timestamp, uploaded receipts, and tax/withholding rule schedule."],
+        ["4.2", "Post missing credit note or compile signed delivery proof for chargeback dispute packet."],
+        ["4.3", "Confirm payout cycle inclusion and close ticket with Finance tracking ID."]
+      ],
+      "preconditions": ["Original tax receipts verified legible"],
+      "verification": ["Receivable/payable balance updated cleanly", "Evidence packet uploaded before bank deadline"],
+      "rollback": ["Reverse journal adjustment if disputed receipt is rejected on audit"]
+    },
+    {
+      "sop_id": "SOP-NONIT-01",
+      "version": "v3.1",
+      "department": "NON_IT",
+      "title": "HR Leave, PTO & Attendance Policy Guidance",
+      "sla_minutes": 480,
+      "security_hold": false,
+      "keywords": ["leave", "pto", "vacation", "sick", "casual", "holiday", "hybrid", "attendance"],
+      "steps": [
+        ["1.1", "Direct employee to submit formal dates in the HR portal with backup coverage noted."],
+        ["1.2", "Verify remaining leave balance or applicable hybrid-attendance policy section."],
+        ["1.3", "Forward policy clarification and confirm manager approval workflow."]
+      ],
+      "preconditions": ["No IT outage or access failure involved"],
+      "verification": ["Employee confirms leave record visible in HR calendar"],
+      "rollback": ["Cancel pending leave request if employee withdraws dates"]
+    },
+    {
+      "sop_id": "SOP-NONIT-02",
+      "version": "v3.1",
+      "department": "NON_IT",
+      "title": "Facilities: Seating, Chair, AC & Electrical Maintenance",
+      "sla_minutes": 480,
+      "security_hold": false,
+      "keywords": ["chair", "desk", "ac", "air conditioning", "light", "flicker", "leak", "washroom", "housekeeping", "maintenance"],
+      "steps": [
+        ["2.1", "Log floor, wing, and exact seat/room identifier on the Facilities work order queue."],
+        ["2.2", "Dispatch building maintenance technician for ergonomic swap, HVAC balancing, or repair."],
+        ["2.3", "Share scheduled repair window and confirm safe workspace condition."]
+      ],
+      "preconditions": ["Escalate plumbing/electrical hazards to building safety immediately"],
+      "verification": ["Work order marked complete by technician", "Employee confirms comfort restored"],
+      "rollback": ["Provide temporary alternate desk if replacement chair is backordered"]
+    },
+    {
+      "sop_id": "SOP-NONIT-03",
+      "version": "v3.1",
+      "department": "NON_IT",
+      "title": "Workplace Services: Cafeteria, Parking & Shuttle Transport",
+      "sla_minutes": 480,
+      "security_hold": false,
+      "keywords": ["cafeteria", "lunch", "parking", "shuttle", "bus", "cab", "transport", "water", "snacks", "stationery", "markers"],
+      "steps": [
+        ["3.1", "Route cafeteria/stationery/parking feedback to the Campus Administration desk."],
+        ["3.2", "Coordinate vendor restock, alternate parking guidance, or shuttle route verification."],
+        ["3.3", "Close request with updated campus service schedule or resolution note."]
+      ],
+      "preconditions": ["Include exact campus building and timing details"],
+      "verification": ["Vendor confirms restock/route correction completed"],
+      "rollback": ["Post campus-wide advisory if parking or shuttle remains diverted"]
+    },
+    {
+      "sop_id": "SOP-NONIT-04",
+      "version": "v3.1",
+      "department": "NON_IT",
+      "title": "HR Letters, Physical ID Badge & General Admin",
+      "sla_minutes": 480,
+      "security_hold": false,
+      "keywords": ["badge", "id card", "letter", "experience", "verification", "offer letter", "onboarding", "insurance", "nomination"],
+      "steps": [
+        ["4.1", "Confirm identity for physical badge reprint (deactivate lost card barcode) or official letter."],
+        ["4.2", "Prepare authorized HR letterhead PDF or print replacement access badge at reception."],
+        ["4.3", "Notify employee with secure pickup slot or HR portal download link."]
+      ],
+      "preconditions": ["Lost physical access card must be deactivated immediately at front desk"],
+      "verification": ["Employee collects badge or confirms letter details accurate"],
+      "rollback": ["Revoke reprinted card immediately if original card is reported compromised"]
+    }
+  ]
+}

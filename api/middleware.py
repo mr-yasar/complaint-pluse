@@ -23,16 +23,20 @@ _SAFE_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _COMMON_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
-    (b"referrer-policy", b"no-referrer"),
+    (b"referrer-policy", b"strict-origin-when-cross-origin"),
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
-    (b"permissions-policy", b"geolocation=(), microphone=(), camera=()"),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
 )
 
 API_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     *_COMMON_SECURITY_HEADERS,
     (b"cache-control", b"no-store"),
-    (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
+    (
+        b"content-security-policy",
+        b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        b"img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+    ),
 )
 
 SPA_HTML_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
@@ -140,6 +144,7 @@ class SlidingWindowRateLimiter:
 def _error_json(status_code: int, error_code: str, message: str, request_id: str, extra_headers: dict[str, str] | None = None) -> JSONResponse:
     body = scrub_pii_recursive(
         {
+            "code": str(error_code),
             "error_code": str(error_code),
             "message": str(message),
             "request_id": str(request_id),
@@ -173,7 +178,7 @@ class AppSecASGIMiddleware:
     ) -> None:
         payload = json.dumps(
             scrub_pii_recursive(
-                {"error_code": error_code, "message": message, "request_id": request_id}
+                {"code": error_code, "error_code": error_code, "message": message, "request_id": request_id}
             ),
             separators=(",", ":"),
         ).encode("utf-8")
@@ -298,7 +303,7 @@ class AppSecASGIMiddleware:
         has_body = (cl_raw is not None and cl_raw.strip() not in ("", "0")) or (
             raw_headers.get(b"transfer-encoding", "").strip() != ""
         )
-        if method in ("POST", "PUT", "PATCH") and path.startswith("/api/v1/") and has_body:
+        if method in ("POST", "PUT", "PATCH") and (path.startswith("/api/v1/") or path.startswith("/api/")) and has_body:
             ct = raw_headers.get(b"content-type", "").split(";", 1)[0].strip().lower()
             if ct != "application/json":
                 await self._send_json_error(

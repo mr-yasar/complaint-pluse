@@ -38,6 +38,7 @@ from api.app import create_app
 from api.config import APISettings
 
 DEFAULT_MANIFEST_PATH = PROJECT_ROOT / "results" / "models" / "PHASE1_TO_5_ARTIFACT_MANIFEST.json"
+DEFAULT_V2_MANIFEST_PATH = PROJECT_ROOT / "results" / "models" / "v2" / "V2_ARTIFACT_MANIFEST.json"
 DEFAULT_FRONTEND_DIR = PROJECT_ROOT / "frontend"
 DEFAULT_FRONTEND_DIST = DEFAULT_FRONTEND_DIR / "dist"
 
@@ -139,18 +140,26 @@ def run_preflight(
     build_frontend: bool = False,
     dist_dir: Path = DEFAULT_FRONTEND_DIST,
     manifest_path: Path = DEFAULT_MANIFEST_PATH,
+    engine_version: str = "v1",
 ) -> dict[str, Any]:
     offline_env = enforce_offline_environment()
     if build_frontend:
         build_frontend_bundle(dist_dir.parent)
     manifest_info = verify_artifact_manifest(manifest_path)
+    v2_manifest_info: dict[str, Any] | None = None
+    if engine_version == "v2":
+        v2_manifest_info = verify_artifact_manifest(DEFAULT_V2_MANIFEST_PATH)
     frontend_info = verify_frontend_dist(dist_dir)
-    return {
+    out: dict[str, Any] = {
         "status": "PREFLIGHT_OK",
+        "engine_version": engine_version,
         "offline_env": offline_env,
         "manifest": manifest_info,
         "frontend": frontend_info,
     }
+    if v2_manifest_info is not None:
+        out["v2_manifest"] = v2_manifest_info
+    return out
 
 
 def _find_free_port(host: str = "127.0.0.1") -> int:
@@ -175,6 +184,7 @@ def build_settings(
     registry_dir: Path | None = None,
     dist_dir: Path = DEFAULT_FRONTEND_DIST,
     hardened: bool = False,
+    engine_version: str = "v1",
 ) -> APISettings:
     jwt_secret, _ephemeral = _resolve_jwt_secret(hardened=hardened)
     return APISettings(
@@ -189,6 +199,7 @@ def build_settings(
         allow_live_retrain_promote=False,
         enforce_offline_env=True,
         hardened=hardened,
+        engine_version=engine_version,
     )
 
 
@@ -216,7 +227,12 @@ def _restore_env(previous: dict[str, str | None]) -> None:
             os.environ[name] = val
 
 
-def run_ephemeral_smoke_test(*, hardened: bool = False, dist_dir: Path = DEFAULT_FRONTEND_DIST) -> dict[str, Any]:
+def run_ephemeral_smoke_test(
+    *,
+    hardened: bool = False,
+    dist_dir: Path = DEFAULT_FRONTEND_DIST,
+    engine_version: str = "v1",
+) -> dict[str, Any]:
     """Boot real Uvicorn against an isolated temp DB, probe core endpoints, and shut down cleanly."""
     prev_pw_env = _ensure_ephemeral_hardened_smoke_passwords() if hardened else {}
     with tempfile.TemporaryDirectory(prefix="cp_smoke_") as tmp:
@@ -229,6 +245,7 @@ def run_ephemeral_smoke_test(*, hardened: bool = False, dist_dir: Path = DEFAULT
                 registry_dir=tmp_path / "registry",
                 dist_dir=dist_dir,
                 hardened=hardened,
+                engine_version=engine_version,
             )
             app = create_app(cfg)
             uv_cfg = uvicorn.Config(
@@ -276,6 +293,7 @@ def run_ephemeral_smoke_test(*, hardened: bool = False, dist_dir: Path = DEFAULT
                 return {
                     "status": "SMOKE_TEST_PASSED",
                     "hardened": hardened,
+                    "engine_version": engine_version,
                     "port": port,
                     "probes": {
                         "/health": r_health.status_code,
@@ -287,6 +305,7 @@ def run_ephemeral_smoke_test(*, hardened: bool = False, dist_dir: Path = DEFAULT
                     "db_journal_mode": r_ready.json().get("db_journal_mode"),
                     "db_integrity_ok": r_ready.json().get("db_integrity_ok"),
                     "offline_mode_enforced": r_ready.json().get("offline_mode_enforced"),
+                    "ready_engine_version": r_ready.json().get("engine_version"),
                 }
             finally:
                 server.should_exit = True
@@ -332,6 +351,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Boot ephemeral live Uvicorn server against temp DB, probe core routes, and exit 0.",
     )
+    parser.add_argument(
+        "--engine",
+        choices=("v1", "v2"),
+        default="v1",
+        help="Select ML/NLP engine version (default: v1; v2 enables ComplaintPulseEngineV2).",
+    )
     return parser.parse_args(argv)
 
 
@@ -344,13 +369,14 @@ def main(argv: list[str] | None = None) -> int:
         print("ERROR: --port must be in 1..65535.", file=sys.stderr)
         return 2
 
-    preflight = run_preflight(build_frontend=args.build_frontend)
+    os.environ["CP_ENGINE_VERSION"] = args.engine
+    preflight = run_preflight(build_frontend=args.build_frontend, engine_version=args.engine)
     if args.check_only:
         print(json.dumps(preflight, indent=2))
         return 0
 
     if args.smoke_test:
-        smoke = run_ephemeral_smoke_test(hardened=args.hardened)
+        smoke = run_ephemeral_smoke_test(hardened=args.hardened, engine_version=args.engine)
         print(json.dumps({"preflight": preflight, "smoke_test": smoke}, indent=2))
         return 0
 
@@ -358,11 +384,12 @@ def main(argv: list[str] | None = None) -> int:
         db_path=args.db_path,
         log_path=args.log_path,
         hardened=args.hardened,
+        engine_version=args.engine,
     )
     app = create_app(cfg)
     mode_lbl = "HARDENED" if args.hardened else "DEMO"
     print(
-        f"Complaint Pulse [{mode_lbl}] starting on http://{args.host}:{args.port} "
+        f"Complaint Pulse [{mode_lbl}/{args.engine}] starting on http://{args.host}:{args.port} "
         f"(offline=1, docs={cfg.enable_docs}, demo_replay={cfg.enable_demo_replay}, "
         f"manifest={preflight['manifest']['verified_count']}/11)"
     )

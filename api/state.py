@@ -358,11 +358,15 @@ class AppState:
         cluster_id_map: dict[int, int] | None = None,
         cluster_dept_map: dict[int, str] | None = None,
         registry: ModelRegistry | None = None,
+        engine_v2: Any | None = None,
+        v2_engine_info: dict[str, Any] | None = None,
     ) -> None:
         self.settings = settings
         self.pool = pool
         self.ops_config = ops_config
         self.engine = engine
+        self.engine_v2 = engine_v2
+        self.v2_engine_info: dict[str, Any] | None = v2_engine_info
         self.logger = logger
         self.sop_id_map = sop_id_map
         self.active_model_version_id = active_model_version_id
@@ -625,3 +629,36 @@ class AppState:
                 )
 
         execute_write_with_retry(writer, _ins, config=self.ops_config, tracker=self.retry_tracker)
+
+    def record_enterprise_rbac_block(
+        self,
+        *,
+        actor_name: str,
+        actor_role: str,
+        target_id: str | None,
+        target_dept: str | None,
+        reason: str,
+    ) -> None:
+        try:
+            from api.enterprise import ROLE_DISPLAY_NAMES, record_audit_event
+
+            role_lbl = ROLE_DISPLAY_NAMES.get(actor_role, actor_role)
+            writer = self.pool.get_writer()
+            execute_write_with_retry(
+                writer,
+                lambda c: record_audit_event(
+                    c,
+                    actor_name=actor_name,
+                    actor_role=role_lbl,
+                    event_type="RBAC_BLOCKED",
+                    target_id=target_id,
+                    target_dept=target_dept,
+                    outcome="BLOCKED",
+                    summary=reason,
+                ),
+                config=self.ops_config,
+                tracker=self.retry_tracker,
+            )
+        except Exception:
+            # Never mask the HTTP 403 error if enterprise table is absent in isolated unit tests
+            pass

@@ -1,6 +1,7 @@
 import type {
   ActivityFeedResponse,
   AuditLogResponse,
+  AuditVerifyResponse,
   ClusterSummary,
   DeadLetterListResponse,
   DeadLetterReplayResponse,
@@ -10,18 +11,28 @@ import type {
   DraftDecisionResponse,
   DriftHistoryResponse,
   DriftReport,
+  EnterpriseTicket,
+  EnterpriseTicketListResponse,
+  GovernanceOverviewResponse,
   GovernancePosture,
+  IngestionStatusResponse,
   IntakeEmailRequest,
   IntakeEmailResponse,
   OfficerProfile,
+  OutboundDlqResponse,
   QueueSummary,
   ReadyStatus,
   RecentLogsResponse,
   RegistrySnapshot,
   RetrainResponse,
+  RevealSenderResponse,
   RollbackResponse,
+  SimulateBurstResponse,
+  SopCatalogResponse,
   SpikeListResponse,
   SpikeScanResponse,
+  SpikesSummaryResponse,
+  StructuredAuditEvent,
   TicketDetail,
   TicketListResponse,
   TicketOverrideRequest,
@@ -562,6 +573,161 @@ export class ComplaintPulseClient {
       body: payload,
       idempotencyKey,
       autoIdempotency: true,
+    });
+  }
+
+  // --- Phase 1 Production Upgrade Enterprise APIs ---
+
+  listEnterpriseTickets(
+    params: {
+      department?: string | null;
+      priority_level?: string | null;
+      status?: string | null;
+      search?: string | null;
+      ticket_ids?: number[] | null;
+      include_original_sender?: boolean;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<CachedResponse<EnterpriseTicketListResponse>> {
+    const sp = new URLSearchParams();
+    if (params.department && params.department !== 'ALL') sp.set('department', params.department);
+    if (params.priority_level && params.priority_level !== 'ALL') sp.set('priority_level', params.priority_level);
+    if (params.status && params.status !== 'ALL') sp.set('status', params.status);
+    if (params.search && params.search.trim()) sp.set('search', params.search.trim());
+    if (params.ticket_ids && params.ticket_ids.length > 0) sp.set('ticket_ids', params.ticket_ids.join(','));
+    if (params.include_original_sender) sp.set('include_original_sender', 'true');
+    sp.set('limit', String(params.limit ?? 150));
+    return this.requestJson<EnterpriseTicketListResponse>('GET', `/api/tickets?${sp.toString()}`, { signal });
+  }
+
+  getEnterpriseTicketMeta(
+    ticketId: number,
+    includeOriginalSender = false,
+    signal?: AbortSignal,
+  ): Promise<CachedResponse<EnterpriseTicket & { masked_body?: string; audit_events?: StructuredAuditEvent[] }>> {
+    const qs = includeOriginalSender ? '?include_original_sender=true' : '';
+    return this.requestJson('GET', `/api/tickets/${ticketId}${qs}`, { signal });
+  }
+
+  deleteEnterpriseTicket(
+    ticketId: number,
+  ): Promise<CachedResponse<{ deleted: boolean; complaint_id: number; ticket_code: string; total_active_tickets: number }>> {
+    return this.requestJson('DELETE', `/api/tickets/${ticketId}`);
+  }
+
+  overrideEnterpriseTicket(
+    ticketId: number,
+    payload: { new_department?: string | null; new_priority_level?: string | null; reason: string },
+  ): Promise<CachedResponse<{ audit_event_id: number; ticket_code: string; old_department: string; new_department: string; old_priority_level: string; new_priority_level: string }>> {
+    return this.requestJson('POST', `/api/tickets/${ticketId}/override`, { body: payload });
+  }
+
+  rollbackAuditEvent(
+    auditEventId: number,
+  ): Promise<CachedResponse<{ rollback_event_id: number; reverted_event_id: number; ticket_code: string; restored_department: string }>> {
+    return this.requestJson('POST', `/api/governance/rollback/${auditEventId}`);
+  }
+
+  getSpikesSummary(signal?: AbortSignal): Promise<CachedResponse<SpikesSummaryResponse>> {
+    return this.requestJson<SpikesSummaryResponse>('GET', '/api/spikes/summary', { signal });
+  }
+
+  getGovernanceOverview(signal?: AbortSignal): Promise<CachedResponse<GovernanceOverviewResponse>> {
+    return this.requestJson<GovernanceOverviewResponse>('GET', '/api/governance/overview', { signal });
+  }
+
+  getAuditEvents(
+    params?: { event_type?: string | null; outcome?: string | null; search?: string | null; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<CachedResponse<{ items: StructuredAuditEvent[]; count: number }>> {
+    const sp = new URLSearchParams();
+    if (params?.event_type && params.event_type !== 'ALL') sp.set('event_type', params.event_type);
+    if (params?.outcome && params.outcome !== 'ALL') sp.set('outcome', params.outcome);
+    if (params?.search && params.search.trim()) sp.set('search', params.search.trim());
+    sp.set('limit', String(params?.limit ?? 120));
+    return this.requestJson('GET', `/api/governance/audit-events?${sp.toString()}`, { signal });
+  }
+
+  verifyAuditChain(signal?: AbortSignal): Promise<CachedResponse<AuditVerifyResponse>> {
+    return this.requestJson<AuditVerifyResponse>('GET', '/api/governance/audit-verify', { signal });
+  }
+
+  revealTicketSender(ticketId: number, reason = 'Admin triage verification'): Promise<CachedResponse<RevealSenderResponse>> {
+    return this.requestJson<RevealSenderResponse>('POST', `/api/tickets/${ticketId}/reveal-sender`, {
+      body: { reason },
+    });
+  }
+
+  approveAndSendReply(
+    ticketId: number,
+    replyBody: string,
+    securityAck = false,
+  ): Promise<CachedResponse<{ ticket_id: string; status: string; delivery_status: string; delivery_error: string | null }>> {
+    return this.requestJson('POST', `/api/tickets/${ticketId}/approve-reply`, {
+      body: { reply_body: replyBody, security_ack: securityAck },
+    });
+  }
+
+  resolveEnterpriseTicket(
+    ticketId: number,
+    resolutionNote: string,
+    securityAck = false,
+  ): Promise<CachedResponse<{ ticket_id: string; status: string; delivery_status: string; resolved_by: string }>> {
+    return this.requestJson('POST', `/api/tickets/${ticketId}/resolve`, {
+      body: { resolution_note: resolutionNote, security_ack: securityAck },
+    });
+  }
+
+  escalateEnterpriseTicket(
+    ticketId: number,
+    suggestedDepartment: string,
+    reason: string,
+  ): Promise<CachedResponse<{ ticket_id: string; status: string; suggested_department: string; escalated_by: string }>> {
+    return this.requestJson('POST', `/api/tickets/${ticketId}/escalate`, {
+      body: { suggested_department: suggestedDepartment, reason },
+    });
+  }
+
+  listSops(department?: string | null, signal?: AbortSignal): Promise<CachedResponse<SopCatalogResponse>> {
+    const qs = department && department !== 'ALL' ? `?department=${encodeURIComponent(department)}` : '';
+    return this.requestJson<SopCatalogResponse>('GET', `/api/sops${qs}`, { signal });
+  }
+
+  getOutboundDlq(signal?: AbortSignal): Promise<CachedResponse<OutboundDlqResponse>> {
+    return this.requestJson<OutboundDlqResponse>('GET', '/api/governance/dlq', { signal });
+  }
+
+  retryOutboundDlq(
+    dlqId: number,
+  ): Promise<CachedResponse<{ dlq_id: number; ticket_id: string; status: string; attempts: number; last_error: string }>> {
+    return this.requestJson('POST', `/api/governance/dlq/${dlqId}/retry`);
+  }
+
+  async downloadAuditExport(format: 'csv' | 'json' = 'csv'): Promise<void> {
+    const token = this.getToken();
+    const res = await fetch(`${this.baseUrl}/api/governance/audit-export?format=${format}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw await this.parseError(res);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `complaint_pulse_audit.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  getIngestionStatus(signal?: AbortSignal): Promise<CachedResponse<IngestionStatusResponse>> {
+    return this.requestJson<IngestionStatusResponse>('GET', '/api/ingestion/status', { signal });
+  }
+
+  simulateBurst(preset: string, count = 3): Promise<CachedResponse<SimulateBurstResponse>> {
+    return this.requestJson<SimulateBurstResponse>('POST', '/api/ingestion/simulate-burst', {
+      body: { preset, count },
     });
   }
 }

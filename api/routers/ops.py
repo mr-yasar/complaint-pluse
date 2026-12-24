@@ -29,7 +29,7 @@ from api.schemas import (
 )
 from api.state import AppState, compute_etag
 from config.settings import IT_DEPARTMENTS
-from core.db_ops import execute_write_with_retry
+from core.db_ops import execute_write_with_retry, load_v2_intelligence
 from core.pii_masker import mask_text
 from core.sop_drafter import transition_draft_approval
 from core.spike_detector import (
@@ -199,6 +199,7 @@ def _compute_live_ticket_etag(reader: sqlite3.Connection, complaint_id: int) -> 
             }
             for a in a_rows
         ],
+        "v2_intelligence": load_v2_intelligence(reader, int(complaint_id)),
     }
     return compute_etag(payload)
 
@@ -301,6 +302,34 @@ async def decide_draft(
     updated_text = writer.execute("SELECT draft_text, officer_approved FROM reply_drafts WHERE draft_id = ?;", (int(draft_id),)).fetchone()
     new_text = str(updated_text["draft_text"])
     new_approved = bool(updated_text["officer_approved"])
+    try:
+        from api.enterprise import ROLE_DISPLAY_NAMES, record_audit_event
+
+        ent_st = "Approved" if payload.action in ("APPROVE", "EDIT_AND_APPROVE") else "Clustered"
+        now_ev = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        execute_write_with_retry(
+            writer,
+            lambda c: (
+                c.execute(
+                    "UPDATE ticket_enterprise_meta SET ticket_status = ?, updated_at = ? WHERE complaint_id = ?;",
+                    (ent_st, now_ev, int(row["complaint_id"])),
+                ),
+                record_audit_event(
+                    c,
+                    actor_name=officer.full_name,
+                    actor_role=ROLE_DISPLAY_NAMES.get(officer.role, "Officer"),
+                    event_type="REPLY_APPROVED" if payload.action in ("APPROVE", "EDIT_AND_APPROVE") else "DEPT_ROUTED",
+                    target_id=f"#CP-{int(row['complaint_id']):03d}",
+                    target_dept=eff_dept,
+                    outcome="SUCCESS",
+                    summary=f"{officer.full_name} executed {payload.action} on #CP-{int(row['complaint_id']):03d} reply draft",
+                ),
+            ),
+            config=state.ops_config,
+            tracker=state.retry_tracker,
+        )
+    except Exception:
+        pass
     new_etag = _draft_etag(int(draft_id), new_text, mapped_action)
 
     resp = DraftDecisionResponse(
@@ -394,6 +423,40 @@ async def override_ticket(
         )
 
     execute_write_with_retry(writer, _apply, config=state.ops_config, tracker=state.retry_tracker)
+    try:
+        from api.enterprise import DEPT_SHORT_NAMES, ROLE_DISPLAY_NAMES, record_audit_event
+
+        execute_write_with_retry(
+            writer,
+            lambda c: (
+                c.execute(
+                    "UPDATE ticket_enterprise_meta SET final_dept = ?, priority_level = ?, routing_status = 'OVERRIDDEN', routing_mode = 'Override', updated_at = ? WHERE complaint_id = ?;",
+                    (new_dept, new_prio, now_s, int(complaint_id)),
+                ),
+                record_audit_event(
+                    c,
+                    actor_name=officer.full_name,
+                    actor_role=ROLE_DISPLAY_NAMES.get(officer.role, "Officer"),
+                    event_type="DEPT_OVERRIDDEN",
+                    target_id=f"#CP-{int(complaint_id):03d}",
+                    target_dept=new_dept,
+                    outcome="SUCCESS",
+                    summary=f"{officer.full_name} reassigned #CP-{int(complaint_id):03d} from {DEPT_SHORT_NAMES.get(old_dept, old_dept)} to {DEPT_SHORT_NAMES.get(new_dept, new_dept)} — {clean_reason}",
+                    metadata={
+                        "complaint_id": int(complaint_id),
+                        "previous_department": old_dept,
+                        "new_department": new_dept,
+                        "previous_priority": old_prio,
+                        "new_priority": new_prio,
+                    },
+                    reversible=True,
+                ),
+            ),
+            config=state.ops_config,
+            tracker=state.retry_tracker,
+        )
+    except Exception:
+        pass
     new_etag = _compute_live_ticket_etag(state.pool.get_reader(), int(complaint_id))
     resp = TicketOverrideResponse(
         complaint_id=int(complaint_id),
@@ -457,6 +520,32 @@ async def resolve_ticket(
         )
 
     execute_write_with_retry(writer, _apply, config=state.ops_config, tracker=state.retry_tracker)
+    try:
+        from api.enterprise import ROLE_DISPLAY_NAMES, record_audit_event
+
+        execute_write_with_retry(
+            writer,
+            lambda c: (
+                c.execute(
+                    "UPDATE ticket_enterprise_meta SET ticket_status = 'Resolved', updated_at = ? WHERE complaint_id = ?;",
+                    (now_s, int(complaint_id)),
+                ),
+                record_audit_event(
+                    c,
+                    actor_name=officer.full_name,
+                    actor_role=ROLE_DISPLAY_NAMES.get(officer.role, "Officer"),
+                    event_type="REPLY_APPROVED",
+                    target_id=f"#CP-{int(complaint_id):03d}",
+                    target_dept=eff_dept,
+                    outcome="SUCCESS",
+                    summary=f"{officer.full_name} marked #CP-{int(complaint_id):03d} Resolved — {clean_note}",
+                ),
+            ),
+            config=state.ops_config,
+            tracker=state.retry_tracker,
+        )
+    except Exception:
+        pass
     new_etag = _compute_live_ticket_etag(state.pool.get_reader(), int(complaint_id))
     resp = TicketResolveResponse(
         complaint_id=int(complaint_id),

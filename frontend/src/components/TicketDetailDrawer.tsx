@@ -7,14 +7,23 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   X,
   XCircle,
 } from 'lucide-react';
 import { ApiError, apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from './ToastProvider';
 import { CrsScoreBarChart, PriorityScoreGauge } from './SvgCharts';
 import { computeLineDiff, lintOfficerText } from '../utils/securityLint';
+import {
+  DEPT_BADGE_CLASSES,
+  DEPT_LABELS,
+  ENTERPRISE_DEPARTMENTS,
+  PRIORITY_BADGE_CLASSES,
+} from '../types/api';
 import type { Department, PriorityLevel, TicketDetail } from '../types/api';
+import { formatIstTimestamp } from '../utils/time';
 
 interface TicketDetailDrawerProps {
   complaintId: number | null;
@@ -22,7 +31,7 @@ interface TicketDetailDrawerProps {
   onTicketUpdated: () => void;
 }
 
-const DEPARTMENTS: Department[] = ['IT_ACCESS', 'NETWORK', 'APPLICATION'];
+const DEPARTMENTS: Department[] = ENTERPRISE_DEPARTMENTS;
 const PRIORITIES: PriorityLevel[] = ['P1', 'P2', 'P3', 'P4'];
 
 function extractCrsMap(detail: TicketDetail): {
@@ -62,8 +71,24 @@ export function TicketDetailDrawer({
   onClose,
   onTicketUpdated,
 }: TicketDetailDrawerProps) {
+  const { isAdmin } = useAuth();
   const { pushToast } = useToast();
   const [detail, setDetail] = useState<TicketDetail | null>(null);
+  const [senderInfo, setSenderInfo] = useState<{
+    masked: string;
+    original: string | null;
+    attachmentName: string | null;
+    attachmentNotes: string | null;
+    deliveryStatus: string | null;
+    escalatedBy: string | null;
+    escalationNote: string | null;
+    suggestedDepartment: string | null;
+  } | null>(null);
+  const [revealBusy, setRevealBusy] = useState(false);
+  const [escalateDept, setEscalateDept] = useState<Department>('APPLICATION');
+  const [escalateReason, setEscalateReason] = useState('');
+  const [deliveryPill, setDeliveryPill] = useState<string | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [etag, setEtag] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -97,6 +122,27 @@ export function TicketDetailDrawer({
       const t = res.data;
       setDetail(t);
       setEtag(res.etag);
+      try {
+        const meta = await apiClient.getEnterpriseTicketMeta(id, false, signal);
+        setSenderInfo({
+          masked: meta.data.sender_masked,
+          original: null,
+          attachmentName: meta.data.attachment_name ?? null,
+          attachmentNotes: meta.data.attachment_notes ?? null,
+          deliveryStatus: meta.data.delivery_status ?? null,
+          escalatedBy: meta.data.escalated_by ?? null,
+          escalationNote: meta.data.escalation_note ?? null,
+          suggestedDepartment: meta.data.suggested_department ?? null,
+        });
+        setDeliveryPill(meta.data.delivery_status ?? null);
+        const curDept = meta.data.department ?? t.final_dept ?? t.predicted_dept;
+        const altDept = DEPARTMENTS.find((d) => d !== curDept) ?? 'APPLICATION';
+        setEscalateDept(altDept);
+      } catch {
+        setSenderInfo(null);
+      }
+      setEscalateReason('');
+      setDeleteConfirmOpen(false);
       setEditedBody(t.draft?.draft_text ?? '');
       setEditedSubject('');
       setDecisionReason('');
@@ -163,7 +209,10 @@ export function TicketDetailDrawer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [complaintId, requestClose]);
 
-  const isSecurityHold = detail?.draft?.draft_mode === 'SECURITY_HOLD_ESCALATION';
+  const isSecurityHold =
+    detail?.draft?.draft_mode === 'SECURITY_HOLD_ESCALATION' ||
+    detail?.v2_intelligence?.sop_decision === 'SECURITY_HOLD_ESCALATION' ||
+    Boolean(detail?.draft?.draft_text?.includes('SECURITY_HOLD_ESCALATION'));
 
   const bodyLint = useMemo(
     () => lintOfficerText(editedBody, { allowNewlines: true, allowInternalAlias: true }),
@@ -264,6 +313,89 @@ export function TicketDetailDrawer({
     }
   };
 
+  const handleRevealSender = async () => {
+    if (!detail || !isAdmin) return;
+    setRevealBusy(true);
+    setActionError(null);
+    try {
+      const res = await apiClient.revealTicketSender(detail.complaint_id, 'Admin triage verification');
+      setSenderInfo((prev) =>
+        prev
+          ? { ...prev, original: res.data.sender_raw, masked: res.data.sender_masked }
+          : {
+              masked: res.data.sender_masked,
+              original: res.data.sender_raw,
+              attachmentName: null,
+              attachmentNotes: null,
+              deliveryStatus: null,
+              escalatedBy: null,
+              escalationNote: null,
+              suggestedDepartment: null,
+            },
+      );
+      pushToast('success', 'Sender Unmasked (Audited)', 'Logged PII_UNMASKED event in audit trail.');
+    } catch (err) {
+      handleActionError(err, 'Failed to reveal original sender.');
+    } finally {
+      setRevealBusy(false);
+    }
+  };
+
+  const handleApproveAndSend = async () => {
+    if (!detail) return;
+    const textToSend = (editMode ? editedBody : detail.draft?.draft_text ?? '').trim();
+    if (textToSend.length < 10) {
+      setActionError('Reply body must be at least 10 characters.');
+      return;
+    }
+    if (isSecurityHold && !ackSecurityHold) {
+      setActionError('You must acknowledge the SECURITY_HOLD_ESCALATION warning before sending.');
+      return;
+    }
+    setSubmitting(true);
+    setActionError(null);
+    try {
+      const res = await apiClient.approveAndSendReply(detail.complaint_id, textToSend, ackSecurityHold);
+      setDeliveryPill(res.data.delivery_status);
+      pushToast(
+        res.data.delivery_status === 'DELIVERED_TO_NEXORAMAIL' ? 'success' : 'warning',
+        res.data.delivery_status === 'DELIVERED_TO_NEXORAMAIL' ? 'Delivered to NexoraMail' : 'Queued in DLQ',
+        `${res.data.ticket_id} • ${res.data.delivery_status}`,
+      );
+      onTicketUpdated();
+      await loadTicket(detail.complaint_id);
+    } catch (err) {
+      handleActionError(err, 'Failed to approve & send reply.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitEscalate = async () => {
+    if (!detail) return;
+    if (escalateReason.trim().length < 5) {
+      setActionError('Escalation reason must be at least 5 characters.');
+      return;
+    }
+    setSubmitting(true);
+    setActionError(null);
+    try {
+      const res = await apiClient.escalateEnterpriseTicket(
+        detail.complaint_id,
+        escalateDept,
+        escalateReason.trim(),
+      );
+      pushToast('success', 'Ticket Escalated', `Suggested ${res.data.suggested_department}`);
+      setEscalateReason('');
+      onTicketUpdated();
+      await loadTicket(detail.complaint_id);
+    } catch (err) {
+      handleActionError(err, 'Failed to escalate ticket.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const submitOverride = async () => {
     if (!detail) return;
     if (overrideReason.trim().length < 3) {
@@ -278,20 +410,15 @@ export function TicketDetailDrawer({
     setActionError(null);
     setConflictBanner(null);
     try {
-      const res = await apiClient.overrideTicket(
-        detail.complaint_id,
-        {
-          new_department: overrideDept,
-          new_priority_level: overridePrio,
-          reason: overrideReason.trim(),
-        },
-        etag,
-      );
-      setEtag(res.etag ?? res.data.etag);
+      await apiClient.overrideEnterpriseTicket(detail.complaint_id, {
+        new_department: overrideDept,
+        new_priority_level: overridePrio,
+        reason: overrideReason.trim(),
+      });
       pushToast(
         'success',
-        'Ticket Overridden',
-        `${res.data.new_department} • ${res.data.new_priority_level}`,
+        'Department Reassigned',
+        `${DEPT_LABELS[overrideDept] ?? overrideDept} • ${overridePrio}`,
       );
       onTicketUpdated();
       await loadTicket(detail.complaint_id);
@@ -302,10 +429,30 @@ export function TicketDetailDrawer({
     }
   };
 
+  const handleDeleteTicket = async () => {
+    if (!detail) return;
+    setSubmitting(true);
+    try {
+      await apiClient.deleteEnterpriseTicket(detail.complaint_id);
+      pushToast('success', 'Ticket Deleted', `#CP-${String(detail.complaint_id).padStart(3, '0')} removed`);
+      setDeleteConfirmOpen(false);
+      onTicketUpdated();
+      onClose();
+    } catch (err) {
+      handleActionError(err, 'Failed to delete ticket.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const submitResolve = async () => {
     if (!detail) return;
-    if (resolutionNote.trim().length < 3) {
-      setActionError('Resolution note must be at least 3 characters.');
+    if (resolutionNote.trim().length < 5) {
+      setActionError('Resolution note must be at least 5 characters.');
+      return;
+    }
+    if (isSecurityHold && !ackSecurityHold) {
+      setActionError('You must acknowledge the SECURITY_HOLD_ESCALATION warning before resolving.');
       return;
     }
     if (!resolutionLint.safe) {
@@ -316,13 +463,17 @@ export function TicketDetailDrawer({
     setActionError(null);
     setConflictBanner(null);
     try {
-      const res = await apiClient.resolveTicket(
+      const res = await apiClient.resolveEnterpriseTicket(
         detail.complaint_id,
-        { resolution_note: resolutionNote.trim() },
-        etag,
+        resolutionNote.trim(),
+        ackSecurityHold,
       );
-      setEtag(res.etag ?? res.data.etag);
-      pushToast('success', 'Ticket Resolved', `Ticket #${res.data.complaint_id} marked ${res.data.new_ticket_status}`);
+      setDeliveryPill(res.data.delivery_status);
+      pushToast(
+        'success',
+        'Ticket Resolved',
+        `${res.data.ticket_id} marked RESOLVED (${res.data.delivery_status})`,
+      );
       onTicketUpdated();
       await loadTicket(detail.complaint_id);
     } catch (err) {
@@ -353,13 +504,13 @@ export function TicketDetailDrawer({
               </h2>
               {detail && (
                 <>
-                  <span className="rounded-full bg-sky-500/20 px-2 py-0.5 font-mono text-[11px] text-sky-200">
-                    {detail.final_dept ?? detail.predicted_dept}
+                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${DEPT_BADGE_CLASSES[detail.final_dept ?? detail.predicted_dept] ?? 'bg-sky-500/20 text-sky-200 border-sky-400/40'}`}>
+                    {DEPT_LABELS[detail.final_dept ?? detail.predicted_dept] ?? (detail.final_dept ?? detail.predicted_dept)}
                   </span>
-                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] text-amber-200">
+                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${PRIORITY_BADGE_CLASSES[detail.priority_level] ?? 'bg-amber-500/20 text-amber-200'}`}>
                     {detail.priority_level}
                   </span>
-                  <span className="rounded-full bg-slate-700 px-2 py-0.5 font-mono text-[11px] text-slate-200">
+                  <span className="rounded-full bg-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
                     {detail.ticket_status}
                   </span>
                 </>
@@ -447,6 +598,97 @@ export function TicketDetailDrawer({
           {detail && !loading && (
             <>
               <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                {senderInfo?.escalatedBy && senderInfo.suggestedDepartment && (
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                    <span>
+                      <strong>Escalated by {senderInfo.escalatedBy}:</strong> Suggested{' '}
+                      <strong>{DEPT_LABELS[senderInfo.suggestedDepartment] ?? senderInfo.suggestedDepartment}</strong> —{' '}
+                      {senderInfo.escalationNote}
+                    </span>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          setOverrideDept(senderInfo.suggestedDepartment as Department);
+                          setOverrideReason(`Accepted officer escalation to ${senderInfo.suggestedDepartment}`);
+                          void apiClient
+                            .overrideEnterpriseTicket(detail.complaint_id, {
+                              new_department: senderInfo.suggestedDepartment,
+                              reason: `Accepted officer escalation from ${senderInfo.escalatedBy}`,
+                            })
+                            .then(() => {
+                              pushToast('success', 'Reassignment Accepted', `Moved to ${senderInfo.suggestedDepartment}`);
+                              onTicketUpdated();
+                              void loadTicket(detail.complaint_id);
+                            })
+                            .catch((err) => handleActionError(err, 'Could not accept reassignment.'));
+                        }}
+                        className="rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                      >
+                        Accept Reassignment
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="mb-2.5 grid gap-2 border-b border-slate-200 pb-2.5 text-xs sm:grid-cols-3">
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">From (Sender)</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium text-slate-800">
+                        {senderInfo ? (isAdmin && senderInfo.original ? senderInfo.original : senderInfo.masked) : '—'}
+                      </span>
+                      {isAdmin && senderInfo && !senderInfo.original && (
+                        <button
+                          type="button"
+                          disabled={revealBusy}
+                          onClick={() => void handleRevealSender()}
+                          className="rounded border border-sky-300 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+                        >
+                          {revealBusy ? 'Revealing…' : 'Reveal Original Sender'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">To (Routed Portal)</span>
+                    <span className="font-medium text-slate-800">
+                      {DEPT_LABELS[detail.final_dept ?? detail.predicted_dept] ?? (detail.final_dept ?? detail.predicted_dept)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase text-slate-400">Received</span>
+                    <span className="font-medium tabular-nums text-slate-800">
+                      {formatIstTimestamp(detail.created_at)}
+                    </span>
+                  </div>
+                </div>
+
+                {(senderInfo?.attachmentName || senderInfo?.attachmentNotes) && (
+                  <div className="mb-2.5 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-xs text-indigo-950">
+                    <span className="font-bold">Attachment Reference:</span>{' '}
+                    <span className="font-mono">{senderInfo.attachmentName ?? 'Unnamed attachment'}</span>
+                    {senderInfo.attachmentNotes && (
+                      <p className="mt-0.5 text-[11px] text-indigo-800">{senderInfo.attachmentNotes}</p>
+                    )}
+                  </div>
+                )}
+
+                {deliveryPill && deliveryPill !== 'NOT_SENT' && (
+                  <div className="mb-2">
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                        deliveryPill === 'DELIVERED_TO_NEXORAMAIL'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {deliveryPill === 'DELIVERED_TO_NEXORAMAIL' ? 'Delivered to NexoraMail' : 'Queued in DLQ'}
+                    </span>
+                  </div>
+                )}
+
                 <div className="mb-1.5 flex items-center justify-between text-xs text-slate-500">
                   <span className="font-semibold uppercase tracking-wide">Masked Ticket Body</span>
                   <span className="font-mono">
@@ -470,6 +712,196 @@ export function TicketDetailDrawer({
                     priorityLevel={detail.priority_level}
                     slaMinutes={crsData.slaMinutes}
                   />
+                </section>
+              )}
+
+              {detail.v2_intelligence && (
+                <section
+                  data-testid="v2-intelligence-panel"
+                  className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/50 p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      v2.1 NLP Explainability &amp; Grounded SOP-RAG
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                      <span className="rounded-full bg-slate-900 px-2 py-0.5 text-sky-200">
+                        {detail.v2_intelligence.gate_decision} (p={detail.v2_intelligence.p_it.toFixed(2)})
+                      </span>
+                      {detail.v2_intelligence.ood_score !== null && (
+                        <span className="rounded-full border border-slate-300 bg-white px-2 py-0.5 text-slate-700">
+                          OOD={detail.v2_intelligence.ood_score.toFixed(2)}
+                        </span>
+                      )}
+                      {detail.v2_intelligence.novelty_flag && (
+                        <span className="rounded-full bg-amber-600 px-2 py-0.5 font-semibold text-white">
+                          EMERGING_CANDIDATE
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="rounded-lg border border-slate-200 bg-white p-3">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <span>Active Semantic Clustering</span>
+                        {detail.v2_intelligence.active_weights && (
+                          <span className="font-mono normal-case text-slate-700">
+                            α={detail.v2_intelligence.active_weights.alpha.toFixed(2)} / β=
+                            {detail.v2_intelligence.active_weights.beta.toFixed(2)} / γ=
+                            {detail.v2_intelligence.active_weights.gamma.toFixed(2)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 font-mono text-xs text-slate-800">
+                        {detail.v2_intelligence.matched_subcluster_id ?? 'UNASSIGNED'}
+                        {detail.v2_intelligence.nearest_centroid_cos !== null
+                          ? ` • cos=${detail.v2_intelligence.nearest_centroid_cos.toFixed(3)}`
+                          : ''}
+                      </p>
+                      {detail.v2_intelligence.matched_subcluster_keywords.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {detail.v2_intelligence.matched_subcluster_keywords.map((kw, i) => (
+                            <span
+                              key={`${kw}-${i}`}
+                              className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-900"
+                            >
+                              {kw}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {detail.v2_intelligence.p_scores &&
+                        detail.v2_intelligence.s_scores &&
+                        detail.v2_intelligence.r_scores && (
+                          <svg
+                            viewBox="0 0 240 66"
+                            role="img"
+                            aria-label="P, S, and R component scores per department"
+                            className="mt-2.5 h-16 w-full"
+                          >
+                            {DEPARTMENTS.map((d, idx) => {
+                              const y = idx * 21 + 4;
+                              const pv = Math.max(0, Math.min(1, detail.v2_intelligence?.p_scores?.[d] ?? 0));
+                              const sv = Math.max(0, Math.min(1, detail.v2_intelligence?.s_scores?.[d] ?? 0));
+                              const rv = Math.max(0, Math.min(1, detail.v2_intelligence?.r_scores?.[d] ?? 0));
+                              return (
+                                <g key={d}>
+                                  <text x="0" y={y + 9} fontSize="8" fill="#334155" fontFamily="monospace">
+                                    {d.slice(0, 4)}
+                                  </text>
+                                  <rect x="34" y={y} width={pv * 180} height="4" rx="1" fill="#0284c7" />
+                                  <rect x="34" y={y + 5} width={sv * 180} height="4" rx="1" fill="#0f766e" />
+                                  <rect x="34" y={y + 10} width={rv * 180} height="4" rx="1" fill="#d97706" />
+                                </g>
+                              );
+                            })}
+                          </svg>
+                        )}
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 bg-white p-3">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        <span>ITIL Dual-Axis Priority</span>
+                        {detail.v2_intelligence.hard_floor_applied && (
+                          <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold normal-case text-white">
+                            Hard Floor Applied
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded border border-slate-100 bg-slate-50 p-2">
+                          <div className="text-[10px] uppercase text-slate-500">Impact</div>
+                          <div className="font-mono text-sm font-semibold text-slate-900">
+                            {detail.v2_intelligence.itil_impact?.toFixed(2) ?? '—'} / 3.00
+                          </div>
+                        </div>
+                        <div className="rounded border border-slate-100 bg-slate-50 p-2">
+                          <div className="text-[10px] uppercase text-slate-500">Urgency</div>
+                          <div className="font-mono text-sm font-semibold text-slate-900">
+                            {detail.v2_intelligence.itil_urgency?.toFixed(2) ?? '—'} / 3.00
+                          </div>
+                        </div>
+                      </div>
+                      {detail.v2_intelligence.sla_target_minutes !== null && (
+                        <p className="mt-2 font-mono text-[11px] text-slate-600">
+                          SLA Target: {detail.v2_intelligence.sla_target_minutes} min
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-emerald-200 bg-white p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-mono text-xs font-semibold text-slate-900">
+                        {detail.v2_intelligence.sop_id
+                          ? `${detail.v2_intelligence.sop_id}@${detail.v2_intelligence.sop_version ?? '1.0'}`
+                          : 'No Active SOP Matched'}
+                        {detail.v2_intelligence.sop_decision
+                          ? ` • ${detail.v2_intelligence.sop_decision}`
+                          : ''}
+                      </div>
+                      {detail.v2_intelligence.sop_grounding_verified && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-900">
+                          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                          100% Citation Grounded
+                        </span>
+                      )}
+                    </div>
+                    {detail.v2_intelligence.sop_citations.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {detail.v2_intelligence.sop_citations.map((cit, i) => (
+                          <span
+                            key={`${cit}-${i}`}
+                            className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] text-emerald-900"
+                          >
+                            [CIT: {cit}]
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {(detail.v2_intelligence.sop_preconditions.length > 0 ||
+                      detail.v2_intelligence.sop_verification_steps.length > 0 ||
+                      detail.v2_intelligence.sop_rollback_steps.length > 0) && (
+                      <details className="mt-2 text-xs text-slate-700" open>
+                        <summary className="cursor-pointer font-semibold text-slate-800">
+                          Preconditions, Verification &amp; Rollback
+                        </summary>
+                        <div className="mt-1.5 grid gap-2 md:grid-cols-3">
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase text-slate-500">
+                              Preconditions
+                            </div>
+                            <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px]">
+                              {detail.v2_intelligence.sop_preconditions.map((item, i) => (
+                                <li key={`pre-${i}`}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase text-slate-500">
+                              Verification
+                            </div>
+                            <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px]">
+                              {detail.v2_intelligence.sop_verification_steps.map((item, i) => (
+                                <li key={`ver-${i}`}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-semibold uppercase text-slate-500">
+                              Rollback
+                            </div>
+                            <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px]">
+                              {detail.v2_intelligence.sop_rollback_steps.map((item, i) => (
+                                <li key={`rb-${i}`}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+                      </details>
+                    )}
+                  </div>
                 </section>
               )}
 
@@ -627,17 +1059,16 @@ export function TicketDetailDrawer({
                   </div>
 
                   <div className="flex flex-wrap gap-2">
-                    {!editMode ? (
-                      <button
-                        type="button"
-                        disabled={submitting || (isSecurityHold && !ackSecurityHold)}
-                        onClick={() => void submitDraftDecision('APPROVE')}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        Approve Draft
-                      </button>
-                    ) : (
+                    <button
+                      type="button"
+                      disabled={submitting || (isSecurityHold && !ackSecurityHold)}
+                      onClick={() => void handleApproveAndSend()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      {submitting ? 'Sending…' : 'Approve & Send Reply'}
+                    </button>
+                    {editMode && (
                       <button
                         type="button"
                         disabled={
@@ -651,7 +1082,7 @@ export function TicketDetailDrawer({
                         className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                        Edit &amp; Approve
+                        Save Draft Only
                       </button>
                     )}
                     <button
@@ -668,60 +1099,104 @@ export function TicketDetailDrawer({
               )}
 
               <section className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2.5 rounded-xl border border-slate-200 p-4">
-                  <h3 className="text-sm font-semibold text-slate-900">Closed-Loop Override</h3>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="text-xs text-slate-600">
-                      Department
-                      <select
-                        value={overrideDept}
-                        onChange={(e) => setOverrideDept(e.target.value as Department)}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                      >
-                        {DEPARTMENTS.map((d) => (
-                          <option key={d} value={d}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="text-xs text-slate-600">
-                      Priority
-                      <select
-                        value={overridePrio}
-                        onChange={(e) => setOverridePrio(e.target.value as PriorityLevel)}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                      >
-                        {PRIORITIES.map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                {isAdmin ? (
+                  <div className="space-y-2.5 rounded-xl border border-slate-200 p-4">
+                    <h3 className="text-sm font-semibold text-slate-900">Closed-Loop Override</h3>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-xs text-slate-600">
+                        Department
+                        <select
+                          value={overrideDept}
+                          onChange={(e) => setOverrideDept(e.target.value as Department)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                        >
+                          {DEPARTMENTS.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-xs text-slate-600">
+                        Priority
+                        <select
+                          value={overridePrio}
+                          onChange={(e) => setOverridePrio(e.target.value as PriorityLevel)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                        >
+                          {PRIORITIES.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      aria-label="Override reason"
+                      value={overrideReason}
+                      onChange={(e) => setOverrideReason(e.target.value)}
+                      placeholder="Reason for override (min 3 chars)"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                    />
+                    {!overrideReasonLint.safe && (
+                      <p role="alert" className="text-xs text-rose-700">
+                        {overrideReasonLint.findings.map((f) => f.label).join(' • ')}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={submitting || !overrideReasonLint.safe}
+                      onClick={() => void submitOverride()}
+                      className="w-full rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
+                    >
+                      Reassign Department
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => setDeleteConfirmOpen(true)}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      Delete Ticket
+                    </button>
                   </div>
-                  <input
-                    type="text"
-                    aria-label="Override reason"
-                    value={overrideReason}
-                    onChange={(e) => setOverrideReason(e.target.value)}
-                    placeholder="Reason for override (min 3 chars)"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                  />
-                  {!overrideReasonLint.safe && (
-                    <p role="alert" className="text-xs text-rose-700">
-                      {overrideReasonLint.findings.map((f) => f.label).join(' • ')}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    disabled={submitting || !overrideReasonLint.safe}
-                    onClick={() => void submitOverride()}
-                    className="w-full rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
-                  >
-                    Submit Override
-                  </button>
-                </div>
+                ) : (
+                  <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
+                    <h3 className="text-sm font-semibold text-slate-900">Escalate / Request Re-route</h3>
+                    <label className="block text-xs text-slate-600">
+                      Suggested Department
+                      <select
+                        value={escalateDept}
+                        onChange={(e) => setEscalateDept(e.target.value as Department)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                      >
+                        {DEPARTMENTS.filter((d) => d !== (detail.final_dept ?? detail.predicted_dept)).map((d) => (
+                          <option key={d} value={d}>
+                            {DEPT_LABELS[d] ?? d}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={escalateReason}
+                      onChange={(e) => setEscalateReason(e.target.value)}
+                      placeholder="Explain why another department should own this ticket (min 5 chars)…"
+                      className="w-full rounded-lg border border-slate-300 p-2 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={submitting || escalateReason.trim().length < 5}
+                      onClick={() => void submitEscalate()}
+                      className="w-full rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                    >
+                      Escalate / Request Re-route
+                    </button>
+                  </div>
+                )}
 
                 <div className="space-y-2.5 rounded-xl border border-slate-200 p-4">
                   <h3 className="text-sm font-semibold text-slate-900">Resolve Ticket</h3>
@@ -783,6 +1258,34 @@ export function TicketDetailDrawer({
           )}
         </div>
       </div>
+
+      {deleteConfirmOpen && detail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-rose-700">Delete Ticket #{detail.complaint_id}?</h3>
+            <p className="text-xs text-slate-600">
+              This removes the ticket from the Master Queue and updates cluster/spike totals while recording a permanent audit event.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmOpen(false)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleDeleteTicket()}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                Confirm Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

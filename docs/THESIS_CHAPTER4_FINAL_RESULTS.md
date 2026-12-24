@@ -148,7 +148,7 @@ An honest disk audit of `data/processed/dual_annotation/` confirmed `0` complete
 
 ## 4.7 Production Systems Reliability, Chaos Engineering & AppSec Validation (Phases 7–8)
 
-- **Phase 7 OWASP & Offline SPA Seal ([phase7_pentest_report.json](../results/tables/phase7_pentest_report.json)):** `29/29` unauthenticated endpoints enforced `401`, `14/14` admin endpoints enforced `403`, `28/28` frontend-backend API paths synced (`0` orphans), path traversal/double-encoding/null-byte/symlink escapes returned `404`, forged `Host` returned `400`, `Server` banner stripped, and built offline React 18 SPA totaled **`74.42 KB` gzipped** (`69.85 KB` JS + `4.57 KB` CSS, `0` CDN URLs, `0` plaintext dev passwords).
+- **Phase 7 OWASP & Offline SPA Seal ([phase7_pentest_report.json](../results/tables/phase7_pentest_report.json)):** `29/29` unauthenticated endpoints enforced `401`, `14/14` admin endpoints enforced `403`, `28/28` frontend-backend API paths synced (`0` orphans), path traversal/double-encoding/null-byte/symlink escapes returned `404`, forged `Host` returned `400`, `Server` banner stripped, and built offline React 18 SPA totaled **`76.02 KB` gz JS+CSS (`76.48 KB` total incl. HTML)** (`0` CDN URLs, `0` plaintext dev passwords).
 - **Phase 8 Load, Soak, Chaos, Races & Fuzzer ([e8_phase8_master_slo_verdict.json](../results/tables/e8_phase8_master_slo_verdict.json)):**
   - **Step 8.1 (`16/16` SLOs):** Peak 50-VU `36.33 req/s` (`0` 5xx, `0` SQLite locks, `30×403` RBAC verified); 500-email 10-wave soak `36.99 emails/s`, heap slope **`+0.1234 MB / 100 emails`**, WAL reclaimed **`4120.03 KB → 4.05 KB`**, `0` active connections, `0` thread delta.
   - **Step 8.2 (`8/8` Chaos + `3/3` 10-Way Atomic Races):** Corrupted hot-reload rejected (`27/27` reader `200`s); hot `.backup()` under write storm (`8×200`, `fk_errors = 0`); `503` saturation recovery; DLQ poison-pill cap (`replayed=2`, `permanent_failure=1`); `429`/`423` isolation; graceful drain; uncheckpointed WAL cold restart (`10/10` tickets survived, revoked JWT `401`); **50-VU VPN outage stampede (`1` MiniLM encode / `49` avoided / `1` DB row)**; Race A draft approval `{200: 1, 409: 9}`, Race B idempotency `{200: 10}` (`1` DB row), Race C governance mutex `{200: 6, 409: 4}`.
@@ -203,17 +203,54 @@ Source: [e9_val_vs_locked_test_comparison.csv](../results/tables/e9_val_vs_locke
 | **External** | Synthetic/public corpora vs live enterprise noise and unseen zero-day incidents | Dual sealed splits (`test_balanced` with `42` unseen sub-issues + imbalanced `test_skewed`), 4-axis slice audit, and 120-payload fuzzer |
 | **Conclusion** | Multiple-comparison inflation or post-hoc threshold peeking on locked test | One-Shot Zero-Tuning Covenant, `2,000`-resample stratified/paired Bootstrap 95% CIs, and joint Holm–Bonferroni exact McNemar adjustment |
 
+---
+
+## 4.11 Version `2.1` Deep NLP, Active Clustering & 3-Stage Hybrid SOP-RAG Upgrade (Head-to-Head Sealed Evaluation)
+
+Building strictly on `data/splits/train.csv` OOF cross-validation (with untouched `val.csv` holdout in Step 11.1b and zero access to `data/locked_test/` until the single read-only Step 11.2 benchmark), **Complaint Pulse `v2.1`** (`core/v2/`, `4/4` frozen artifacts, `6.3267 MB` in [V2_ARTIFACT_MANIFEST.json](../results/models/v2/V2_ARTIFACT_MANIFEST.json)) upgrades four NLP subsystems while keeping `v1.0.0` (`11/11` artifacts) immutable. Sources: [e10_step111_v2_vs_v1_val_report.json](../results/tables/e10_step111_v2_vs_v1_val_report.json), [e11_v2_vs_v1_locked_test_report.json](../results/tables/e11_v2_vs_v1_locked_test_report.json), and Booktabs Table 4.6 ([e11_v2_vs_v1_locked_test_table.tex](../results/tables/e11_v2_vs_v1_locked_test_table.tex)).
+
+### Validation Holdout (`val.csv`, Step 11.1b — Zero Locked-Test Access)
+
+- **Gatekeeper `v2.1`:** `Macro-F1 = 82.32%` (`vs 81.54%` v1), **`ECE = 0.0409`** (`vs 0.1033` v1), `PR-AUC = 0.9708`, 3-way `[0.215, 0.790]` Auto-Pass FPR **`14.67%`**, Total IT Catch **`95.56%`** (`20.00%` review).
+- **Active Clustering & CRS `v2.1` (`alpha=0.60, beta=0.20, gamma=0.20`):** `16` trimmed sub-clusters (`IT_ACCESS: 4`, `NETWORK: 5`, `APPLICATION: 7`), `Acc = 85.33%`, `Macro-F1 = 85.46%`, `OOD AUROC = 0.7598`, Total Unseen Catch `88.10%`, `AUTO_ROUTED = 99.02%` @ `45.33%` cov.
+- **Ordinal Priority & 3-Stage SOP-RAG `v2.1`:** `Priority Macro-F1 = 46.68%` (`vs 42.45%` v1), `QWK = 0.4105`, `P1 Recall = 64.71%`; `30`-SOP KB (`24` `ACTIVE`, `6` lifecycle decoys) hit **`100.00%`** `R@1` / `MRR@3` / Abstention / Citation Precision, `0/36` leaks, `p50 = 0.119 ms`.
+
+### One-Shot Sealed Locked-Test Head-to-Head (`v1.0.0` vs `B4_TFIDF_LinearSVC` vs `v2.1`, Step 11.2)
+
+| Split | Subsystem / System | Accuracy / Recall | Macro-F1 `[95% CI]` / F1 | Calibration / Cost | Safety / OOD / Contrast |
+|---|---|---:|---:|---:|---|
+| `pii_final_100` | `v2.1` Privacy Shield | **`100.00%`** Rec | **`99.74%`** F1 | `p50 = 0.0679 ms` | `0/190` leaks · `0` diag FPs |
+| Balanced (`300`) | `v2.1` Gatekeeper | `90.67%` (`98.22%` IT Rec) | `86.25% [81.01, 90.79]` | **`ECE 0.0257`** (`-86.0%` vs v1) | 3-way **`100.00%`** IT catch (`14.67%` FPR) |
+| Balanced (`225` IT) | `B4_TFIDF_LinearSVC` | `75.56%` | `75.79% [69.88, 81.04]` | `Brier 0.2973` / `ECE 0.0837` | Unseen Acc `30.95%` |
+| Balanced (`225` IT) | `v1.0.0` Full CRS | `81.78%` | `81.83% [76.84, 86.81]` | `Brier 0.2534` / `ECE 0.1202` | Unseen Acc `69.05%` |
+| Balanced (`225` IT) | **`v2.1` Full CRS ($\beta=0.20$)** | **`83.56%`** | **`83.72% [78.62, 88.44]`** | **`Brier 0.2336` / `ECE 0.0807`** | `v2.1 vs B4`: `+7.93 pp`, **`p_holm = 0.0016`**; **OOD AUROC `0.8776`**, **`97.62%`** (`41/42`) catch, `AUTO_ROUTED` **`96.08%`** |
+| Skewed (`500`) | `v2.1` Gatekeeper | **`86.00%`** (`96.00%` IT Rec) | **`86.00% [82.76, 88.95]`** | **`ECE 0.0543`** (`-65.3%` vs v1) | 3-way **`100.00%`** IT catch (`13.09%` FPR) |
+| Skewed (`225` IT) | `B4_TFIDF_LinearSVC` | `88.00%` | `86.72% [81.59, 91.11]` | `Brier 0.1903` / `ECE 0.0838` | `v2.1 vs B4`: `p_holm = 0.8005` |
+| Skewed (`225` IT) | `v1.0.0` Full CRS | `89.78%` | `88.99% [84.37, 93.18]` | `Brier 0.1804` / `ECE 0.1369` | `v2.1 vs v1`: `p_holm = 1.0000` |
+| Skewed (`225` IT) | **`v2.1` Full CRS ($\beta=0.20$)** | **`90.22%`** | **`89.68% [85.20, 93.50]`** | **`Brier 0.1338` / `ECE 0.0460`** | **`AUTO_ROUTED` `99.18%`** @ `54.22%` cov (`AURC = 0.0146`) |
+| Bal / Skw (`450` IT) | `v2.1` SOP-RAG + LexRank | `0/450` leaks | **`672/672` (`100.00%`)** `[CIT:]` | `0` `auto_send` | **`1.0000`** LexRank faithfulness |
+
+- **Honest Priority Tradeoff (`v2.1` vs `v1.0.0`):** On `test_balanced.csv`, `v2.1` lifts Within-1-Tier (`88.44%` vs `87.56%`) and Macro-F1 (`39.28%` vs `39.11%`) and lowers critical under-triage (`11.11%` vs `13.89%`), while `v1.0.0` keeps higher `P1` recall (`55.56%` vs `27.78%`) and lower expected SLA cost (`1.6711` vs `1.7667`, `ΔCost = +0.0956 [-0.1711, +0.3622]`). On `test_skewed.csv`, `v2.1` achieves a **`5×` drop in critical under-triage (`3.23%` vs `16.13%`)** and higher Within-1-Tier (`84.44%` vs `82.67%`), while `v1.0.0` keeps higher `P1` recall (`74.19%` vs `51.61%`) and lower SLA cost (`1.7000` vs `1.8378`, `ΔCost = +0.1378 [-0.1489, +0.4156]`).
+- **Runtime & Determinism:** 20-row replay yields `p50 = 21.953 ms`, `p95 = 33.480 ms`, **`bit_deterministic_match = true`**, `replay_sha256 = 3b61c643ddf23ca9b1850561a2130b50849e3669677d0124dc5a02fcd5da3eca`.
+
+![Figure 4.8 — Validation Upgrade: v2.1 vs v1.0.0 (Step 11.1b)](../results/figures/e10_v2_vs_v1_val_upgrade.png)
+*Figure 4.8: Validation-holdout comparison across Gatekeeper ECE/3-way gating, 5-way CRS ablation, ordinal Priority, and 3-stage hybrid SOP-RAG (`val.csv`, zero locked-test access).*
+
+![Figure 4.9 — Sealed Head-to-Head Locked-Test Evaluation: Frozen v1.0.0 vs B4_TFIDF_LinearSVC vs Frozen v2.1](../results/figures/e11_v2_vs_v1_locked_test_head_to_head.png)
+*Figure 4.9: One-shot sealed locked-test Macro-F1 & calibration, Known-vs-Zero-Day OOD AUROC (`0.8776`) and `97.62%` unseen catch, Priority SLA tradeoff, and `672/672` grounded SOP-RAG safety card.*
+
 ### Automated Verification Gate & Reproducibility
 
-- Full single-pass regression gate: **`891/891` PASS** (`855/855` Python `pytest` + `36/36` Vitest UI tests), `scripts/check_leakage.py` **`6/6 PASS`**, offline SPA bundle **`74.42 KB` gzipped** (`0` external CDNs, `0` plaintext dev passwords).
+- Full single-pass regression gate: **`977/977` PASS** (`935/935` Python `pytest` + `42/42` Vitest UI tests), `scripts/check_leakage.py` **`6/6 PASS`**, offline SPA bundle **`76.02 KB` gz JS+CSS (`76.48 KB` total incl. HTML)** (`0` external CDNs, `0` plaintext dev passwords).
 
-### List of Auto-Exported Booktabs LaTeX Tables (`3`)
+### List of Auto-Exported Booktabs LaTeX Tables (`4`)
 
 1. **Table 4.1–4.3** — [e9_thesis_chapter4_tables.tex](../results/tables/e9_thesis_chapter4_tables.tex): Sealed Scorecard, 3-Way CRS Ablation with Holm–Bonferroni McNemar, and Val-vs-Locked-Test Generalization.
 2. **Table 4.4** — [e9_step92_iaa_table.tex](../results/tables/e9_step92_iaa_table.tex): Inter-Rater Agreement Psychometrics ($\kappa$/QWK, PABAK, AC1/AC2, $\alpha$, Bowker $p$).
 3. **Table 4.5** — [e9_step93_baselines_table.tex](../results/tables/e9_step93_baselines_table.tex): External Literature Baselines (`B1–B4`) vs Frozen `ComplaintPulse_Full_CRS`.
+4. **Table 4.6** — [e11_v2_vs_v1_locked_test_table.tex](../results/tables/e11_v2_vs_v1_locked_test_table.tex): Head-to-Head Locked-Test Comparison (`v1.0.0` vs `B4_TFIDF_LinearSVC` vs `v2.1`).
 
-### List of Verified 300-DPI Thesis Figures (`7` Phase 8–9 PNGs)
+### List of Verified 300-DPI Thesis Figures (`9` Phase 8–11 PNGs; `31` Total in `results/figures/`)
 
 | Figure | File | Dimensions (`WxH` px) | Size (KB) |
 |---|---|---|---:|
@@ -224,3 +261,5 @@ Source: [e9_val_vs_locked_test_comparison.csv](../results/tables/e9_val_vs_locke
 | Fig 4.5 | [e8_load_50vu_latency_and_soak_val.png](../results/figures/e8_load_50vu_latency_and_soak_val.png) | `4200 × 2760` | `551.33` |
 | Fig 4.6 | [e8_chaos_8drill_and_fuzzer120_val.png](../results/figures/e8_chaos_8drill_and_fuzzer120_val.png) | `4200 × 2760` | `515.53` |
 | Fig 4.7 | [e9_val_vs_locked_test_generalization.png](../results/figures/e9_val_vs_locked_test_generalization.png) | `4140 × 1740` | `244.52` |
+| Fig 4.8 | [e10_v2_vs_v1_val_upgrade.png](../results/figures/e10_v2_vs_v1_val_upgrade.png) | `4260 × 2820` | `381.60` |
+| Fig 4.9 | [e11_v2_vs_v1_locked_test_head_to_head.png](../results/figures/e11_v2_vs_v1_locked_test_head_to_head.png) | `4320 × 2880` | `369.25` |

@@ -10,6 +10,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -22,19 +23,24 @@ from core.db_ops import execute_write_with_retry
 ROLE_IT_ACCESS: str = "ROLE_IT_ACCESS"
 ROLE_NETWORK: str = "ROLE_NETWORK"
 ROLE_APPLICATION: str = "ROLE_APPLICATION"
+ROLE_SECURITY: str = "ROLE_SECURITY"
+ROLE_PAYMENT: str = "ROLE_PAYMENT"
+ROLE_NON_IT: str = "ROLE_NON_IT"
 ROLE_TRIAGE_ADMIN: str = "ROLE_TRIAGE_ADMIN"
 
 PBKDF2_ITERATIONS: int = 200_000
 _PBKDF2_PREFIX: str = "pbkdf2_sha256"
 
-# Seeded Nexora officer definitions (demo credentials hashed at DB seed time with unique random salts)
+# Seeded Nexora officer definitions (7 accounts: 1 Admin + 6 Department Officers)
+# db_department maps new departments into legacy schema.sql CHECK values without touching schema.sql;
+# JWT 'department' claim enforces strict 6-department RBAC everywhere in the API.
 SEEDED_OFFICERS: tuple[dict[str, Any], ...] = (
     {
         "officer_code": "OFF-ACC-01",
         "username": "acc_officer",
         "password_env": "CP_ACC_OFFICER_PASSWORD",
         "default_password": "Nexora!Access2026",
-        "full_name": "IT Access Specialist",
+        "full_name": "IT Access Officer",
         "db_role": "OFFICER",
         "role": ROLE_IT_ACCESS,
         "db_department": "IT_ACCESS",
@@ -45,7 +51,7 @@ SEEDED_OFFICERS: tuple[dict[str, Any], ...] = (
         "username": "net_officer",
         "password_env": "CP_NET_OFFICER_PASSWORD",
         "default_password": "Nexora!Network2026",
-        "full_name": "Network Engineer",
+        "full_name": "Network Officer",
         "db_role": "OFFICER",
         "role": ROLE_NETWORK,
         "db_department": "NETWORK",
@@ -56,18 +62,51 @@ SEEDED_OFFICERS: tuple[dict[str, Any], ...] = (
         "username": "app_officer",
         "password_env": "CP_APP_OFFICER_PASSWORD",
         "default_password": "Nexora!App2026",
-        "full_name": "Application Support Lead",
+        "full_name": "Application Officer",
         "db_role": "OFFICER",
         "role": ROLE_APPLICATION,
         "db_department": "APPLICATION",
         "department": "APPLICATION",
     },
     {
+        "officer_code": "OFF-SEC-01",
+        "username": "sec_officer",
+        "password_env": "CP_SEC_OFFICER_PASSWORD",
+        "default_password": "Nexora!Security2026",
+        "full_name": "Security Officer",
+        "db_role": "OFFICER",
+        "role": ROLE_SECURITY,
+        "db_department": "IT_ACCESS",
+        "department": "SECURITY",
+    },
+    {
+        "officer_code": "OFF-PAY-01",
+        "username": "pay_officer",
+        "password_env": "CP_PAY_OFFICER_PASSWORD",
+        "default_password": "Nexora!Payment2026",
+        "full_name": "Payment Officer",
+        "db_role": "OFFICER",
+        "role": ROLE_PAYMENT,
+        "db_department": "APPLICATION",
+        "department": "PAYMENT",
+    },
+    {
+        "officer_code": "OFF-NIT-01",
+        "username": "nonit_officer",
+        "password_env": "CP_NONIT_OFFICER_PASSWORD",
+        "default_password": "Nexora!NonIT2026",
+        "full_name": "Non-IT Officer",
+        "db_role": "OFFICER",
+        "role": ROLE_NON_IT,
+        "db_department": "APPLICATION",
+        "department": "NON_IT",
+    },
+    {
         "officer_code": "OFF-ADM-01",
         "username": "triage_admin",
         "password_env": "CP_TRIAGE_ADMIN_PASSWORD",
         "default_password": "Nexora!Admin2026",
-        "full_name": "Triage Command Admin",
+        "full_name": "System Admin",
         "db_role": "ADMIN",
         "role": ROLE_TRIAGE_ADMIN,
         "db_department": "ALL",
@@ -135,7 +174,7 @@ def create_hs256_jwt(
 ) -> tuple[str, str, int]:
     now = int(time.time()) if now_ts is None else int(now_ts)
     exp = now + int(settings.jwt_ttl_minutes) * 60
-    token_jti = secrets.token_hex(16) if jti is None else str(jti)
+    token_jti = str(uuid.uuid4()) if jti is None else str(jti)
     header = {"alg": "HS256", "typ": "JWT"}
     payload = {
         "iss": settings.jwt_issuer,
@@ -319,6 +358,28 @@ def get_current_officer(request: Request) -> AuthenticatedOfficer:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # Check 30-min idle timeout & refresh last_activity_at inside SQLite active_sessions
+    try:
+        from api.security import check_and_touch_session
+
+        idle_sec = int(getattr(state.settings, "idle_timeout_minutes", 30)) * 60
+        sess_ok, sess_reason = execute_write_with_retry(
+            state.pool.get_writer(),
+            lambda c: check_and_touch_session(c, jti=jti, idle_timeout_seconds=idle_sec),
+            config=state.ops_config,
+            tracker=state.retry_tracker,
+        )
+        if not sess_ok:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": sess_reason, "message": "Session expired due to inactivity. Please sign in again."},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        pass
+
     return AuthenticatedOfficer(
         officer_id=str(claims["officer_id"]),
         db_officer_id=int(claims["db_officer_id"]),
@@ -347,6 +408,14 @@ def require_triage_admin(
                 reason=f"admin_route_denied:{request.url.path}",
                 request_id=rid,
             )
+            if hasattr(state, "record_enterprise_rbac_block"):
+                state.record_enterprise_rbac_block(
+                    actor_name=officer.full_name,
+                    actor_role=officer.role,
+                    target_id=request.url.path,
+                    target_dept="ADMIN",
+                    reason=f"{officer.full_name} blocked from restricted route {request.url.path}",
+                )
             state.logger.warning(
                 "rbac_forbidden_admin",
                 officer_id=officer.officer_id,
@@ -383,6 +452,14 @@ def enforce_department_access(
             reason=reason,
             request_id=request_id,
         )
+        if hasattr(state, "record_enterprise_rbac_block"):
+            state.record_enterprise_rbac_block(
+                actor_name=officer.full_name,
+                actor_role=officer.role,
+                target_id=f"#CP-{complaint_id:03d}" if complaint_id is not None else (resource_ref or target_department),
+                target_dept=target_department,
+                reason=f"{officer.full_name} blocked from cross-department access ({officer.department} -> {target_department})",
+            )
         state.logger.warning(
             "rbac_forbidden_cross_dept",
             officer_id=officer.officer_id,

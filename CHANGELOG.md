@@ -2,6 +2,49 @@
 
 All notable changes to **Complaint Pulse** (*An NLP-Based Framework for Semantic Clustering and Composite Routing*) are documented in this file following the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
 
+## [2.0.0] - 2026-12-23
+
+Dual-engine `v2.0.0` Grand Release adding the **v2.1 Deep NLP, Active Semantic Clustering, Ordinal Priority & 3-Stage Hybrid SOP-RAG** stack (`core/v2/` + `api/v2_adapter.py` + `--engine v1|v2` launcher & UI) alongside the 100% frozen `v1.0.0` baseline (`11/11` artifacts untouched).
+
+### Added
+
+- **Isolated `core/v2/` Deep NLP & Hybrid RAG Engine (Steps 11.1 & 11.1b):**
+  - **Unicode & Structural Preprocessor (`core/v2/preprocess.py`):** Linear-time NFKC/invisible-char armor, multi-line corporate footer stripping, ITIL impact/urgency/security axes, linguistic signals, and structured diagnostic slot extraction.
+  - **4-View Manifold Gatekeeper & 3-Way Selective Gating (`core/v2/gatekeeper.py`):** 10-cluster holdout OOF multi-k cosine kNN density + IT-vs-Non-IT sub-cluster prototype margin + MiniLM + Word/Char TF-IDF/SVD fusion with calibrated `[0.215, 0.790]` 3-way selective gating (`IT_CONFIDENT` / `GATE_HUMAN_REVIEW` / `NON_IT_CONFIDENT`).
+  - **Active Semantic Clustering & Hybrid OOD CRS (`core/v2/cluster_router.py`):** `16` trimmed spherical sub-clusters (`IT_ACCESS: 4`, `NETWORK: 5`, `APPLICATION: 7`), `beta = 0.20` centroid density posteriors (`alpha = 0.60, beta = 0.20, gamma = 0.20`), and multi-signal zero-day OOD detection (`mahalanobis_dist + centroid_cos_gap + crs_entropy`).
+  - **3-Head ITIL Ordinal Priority Engine (`core/v2/priority.py`):** Monotone PAV cumulative ordinal + multiclass + ridge blend with bounded ordered cutpoints and active non-negated hard security/outage floors.
+  - **3-Stage Hybrid SOP-RAG & 30-SOP Knowledge Base (`core/v2/sop_rag.py`, `data/sops/nexora_sop_kb_v2.json`):** `30` versioned Nexora SOPs (`24` `ACTIVE`, `2` `EXPIRED`, `2` `DRAFT`, `2` `SUPERSEDED`; `10` per IT department) with DAG lifecycle filtering, grounded `[CIT: ...]` citation verification, and mandatory `officer_approved = 0` human lock.
+  - **Frozen `v2.1` Artifact Manifest (`results/models/v2/V2_ARTIFACT_MANIFEST.json`):** `4/4` SHA-256-locked artifacts (`6.3267 MB` total).
+- **Dual-Engine Full-Stack Integration (Step 11.2):**
+  - Persistent `ticket_v2_intelligence` table (`core/db_ops.py`), `api/v2_adapter.py`, `--engine v1|v2` flag on `scripts/run_complaint_pulse.py`, live engine badge & v2 intelligence panel in `frontend/src/components/TicketDetailDrawer.tsx` (`frontend/dist/`: `76.02 KB` gz JS+CSS / `76.48 KB` total incl. HTML, `0` CDN URLs).
+  - Head-to-head one-shot sealed locked-test benchmark (`experiments/exp_e11_step112_v2_vs_v1_locked_eval.py`), `4/4` Booktabs LaTeX table (`results/tables/e11_v2_vs_v1_locked_test_table.tex`), and `2` new 300-DPI figures (`e10_v2_vs_v1_val_upgrade.png` `4260 × 2820 px`, `e11_v2_vs_v1_locked_test_head_to_head.png` `4320 × 2880 px`).
+  - `80` new Python tests (`50` in `tests/test_v2_nlp_and_sop_rag.py` + `30` in `tests/test_v2_fullstack_and_locked_eval.py`) and `6` new Vitest UI tests (`frontend/src/__tests__/v2Intelligence.test.tsx`).
+
+### Changed
+
+- Upgraded `scripts/verify_release_ready.py` to audit BOTH `v1.0.0` (`11/11`) AND `v2.1` (`4/4`) manifests, `31` high-res PNGs, `4/4` Booktabs LaTeX tables, dual-engine hardened smoke tests (`--engine v1` and `--engine v2`), `v2.0.0` cross-doc parity, and timestamp-invariant canonical `release_bundle_sha256` covering `v2` manifests & locked-test exports.
+- Synced `README.md`, `docs/ARCHITECTURE_AND_SECURITY.md`, `docs/THESIS_CHAPTER4_FINAL_RESULTS.md` (`4.1–4.11`), `docs/VIVA_5MIN_DEMO_AND_QA.md` (`Q1–Q35`), and `docs/PHASE10_CONTRACT.md` to `v2.0.0`.
+
+### Security
+
+- Preserved all `4/4` Step 8.3 AppSec fixes (`C08-03`, `C11-02`, `C12-05`, `C10-08`), all Pass 2 audit-remediation controls, `0` raw PII leaks (`pii_final_100.csv`: `100.00%` Recall / `99.48%` Precision / `99.74%` F1 / `0` diag FPs), `0/450` illegal SOP leaks, `672/672` (`100.00%`) valid citations, `0` `auto_send` violations, and `0` AST anti-cheat violations.
+
+### Verified Sealed Metrics (`v2.1` Head-to-Head vs `v1.0.0` & `B4_TFIDF_LinearSVC`)
+
+- **Department Routing (`test_balanced.csv`, `n=225` IT, `42` zero-day unseen):** **`83.56%` Acc / `83.72%` Macro-F1 `[78.62, 88.44]`** (`+7.93 pp` vs `B4_TFIDF_LinearSVC` `75.79%`, **`p_holm = 0.0016`**; `+1.88 pp` vs `v1.0.0` `81.83%`, `p_holm = 0.5235`), `ECE = 0.0807`, `Brier = 0.2336`, `AUTO_ROUTED = 96.08%` @ `45.33%` cov, **`OOD AUROC = 0.8776`**, Gate-1 Unseen `90.48%` (`38/42`), **Total Unseen Catch `97.62%` (`41/42`)**.
+- **Department Routing (`test_skewed.csv`, `n=225` IT, `100%` known):** **`90.22%` Acc / `89.68%` Macro-F1 `[85.20, 93.50]`**, `ECE = 0.0460`, `Brier = 0.1338`, `Log-Loss = 0.2528`, **`AUTO_ROUTED = 99.18%` @ `54.22%` cov**, `AURC = 0.0146`.
+- **Gatekeeper (`v2.1`):** Binary `Macro-F1 = 86.25%` (`ECE = 0.0257`, `-86.0%` vs `v1.0.0`!) on Balanced and `86.00%` (`ECE = 0.0543`, `-65.3%` vs `v1.0.0`!) on Skewed; 3-way `[0.215, 0.790]` achieves **`100.00%` Total IT Catch** on both splits (`14.67%` / `13.09%` Auto-Pass FPR).
+- **SOP-RAG (`450` IT rows):** **`0/450` illegal leaks**, **`672/672` (`100.00%`) valid `[CIT: ...]` citations**, **`0` `auto_send` violations**, **`1.0000` LexRank faithfulness**.
+- **Runtime (20-row replay):** `p50 = 21.953 ms`, `p95 = 33.480 ms`, `bit_deterministic_match = true`, `replay_sha256 = 3b61c643ddf23ca9b1850561a2130b50849e3669677d0124dc5a02fcd5da3eca`.
+- **Verification Gate:** **`977 / 977` automated tests PASS** (`935` Python `pytest` + `42` Frontend Vitest), **`14 / 14`** dual-engine release gates PASS, **`6 / 6`** anti-leakage checks PASS.
+
+### Known Tradeoffs & Boundaries (`v2.1`)
+
+- **Priority Calibration Tradeoff (Reported Honestly):** `v2.1` cuts critical under-triage (`11.11%` vs `13.89%` Bal; **`3.23%` vs `16.13%` Skw**, `5×` drop!) and lifts Within-1-Tier (`88.44%` / `84.44%`), while `v1.0.0` retains higher `P1` recall (`55.56%` vs `27.78%` Bal; `74.19%` vs `51.61%` Skw) and lower expected SLA cost (`1.6711` vs `1.7667` Bal; `1.7000` vs `1.8378` Skw; both 95% CIs straddle `0`). Keeping `--engine v1|v2` dual-engine lets operators choose explicitly.
+- **Artifact Footprint:** `v2.1` adds `6.3267 MB` (`4` artifacts) alongside `v1.0.0`'s `0.3758 MB` (`11` artifacts).
+
+---
+
 ## [1.0.0] - 2026-12-23
 
 Final sealed offline, CPU-first `v1.0.0` release for **Nexora IT Solutions Pvt. Ltd.** spanning Phases 1–10 with zero external APIs, zero paid cloud dependencies, and full cryptographic reproducibility.

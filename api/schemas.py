@@ -22,6 +22,55 @@ class EmailIntakeRequest(BaseModel):
     body: str | None = Field(default="", max_length=50_000)
     ticket_ref: str | None = Field(default=None, max_length=64)
     active_spike_level: str = Field(default="NONE", max_length=32)
+    attachment_name: str | None = Field(default=None, max_length=256)
+    attachment_notes: str | None = Field(default=None, max_length=2000)
+
+
+class StageTimingsMs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pii_ms: float
+    embed_ms: float
+    route_ms: float
+    cluster_ms: float
+    sop_ms: float
+    total_ms: float
+
+
+class LiveIntakeResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ticket_id: str
+    complaint_id: int
+    department: str
+    routed_to: str
+    department_label: str
+    priority: str
+    priority_level: str
+    routing_confidence: float
+    routing_mode: str
+    routing_status: str
+    cluster_id: int | str | None
+    cluster_label: str
+    sop_grounded: bool
+    sop_id: str | None
+    sop_citations: list[str]
+    pii_spans_masked: int
+    pii_redaction_count: int
+    sender_masked: str
+    attachment_name: str | None = None
+    attachment_notes: str | None = None
+    status: str
+    received_at: str
+    timings_ms: StageTimingsMs
+    injection_flagged: bool = False
+    ticket_ref: str | None = None
+    email_id: int | None = None
+    is_it: bool = True
+    deduplicated: bool = False
+    grounded_sop_id: str | None = None
+    draft_outcome: str | None = None
+    request_id: str | None = None
 
 
 class BatchIntakeRequest(BaseModel):
@@ -138,6 +187,37 @@ class AuditEntryResponse(BaseModel):
     timestamp: str
 
 
+class V2IntelligenceOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    engine_version: str
+    gate_decision: str
+    p_it: float
+    routing_status: str
+    active_weights: dict[str, float] | None = None
+    p_scores: dict[str, float] | None = None
+    s_scores: dict[str, float] | None = None
+    r_scores: dict[str, float] | None = None
+    crs_scores: dict[str, float] | None = None
+    matched_subcluster_id: str | None = None
+    matched_subcluster_keywords: list[str] = Field(default_factory=list)
+    nearest_centroid_cos: float | None = None
+    ood_score: float | None = None
+    novelty_flag: bool = False
+    itil_impact: float | None = None
+    itil_urgency: float | None = None
+    hard_floor_applied: bool = False
+    sop_id: str | None = None
+    sop_version: str | None = None
+    sop_decision: str | None = None
+    sla_target_minutes: int | None = None
+    sop_preconditions: list[str] = Field(default_factory=list)
+    sop_verification_steps: list[str] = Field(default_factory=list)
+    sop_rollback_steps: list[str] = Field(default_factory=list)
+    sop_citations: list[str] = Field(default_factory=list)
+    sop_grounding_verified: bool = False
+
+
 class TicketDetailResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -158,6 +238,7 @@ class TicketDetailResponse(BaseModel):
     draft: DraftDetailResponse | None
     draft_etag: str | None = None
     audit_logs: list[AuditEntryResponse]
+    v2_intelligence: V2IntelligenceOut | None = None
 
 
 class QueueSummaryResponse(BaseModel):
@@ -175,10 +256,15 @@ class HealthResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: str
+    service: str = "complaint-pulse"
+    engine: str = "v3-6dept"
+    db: str = "healthy"
+    session_ttl_minutes: int = 240
     api_version: str
     uptime_seconds: float
     is_draining: bool
     request_id: str | None
+    engine_version: str = "v1"
 
 
 class ReadinessResponse(BaseModel):
@@ -193,6 +279,7 @@ class ReadinessResponse(BaseModel):
     db_integrity_ok: bool
     admission: dict[str, int]
     request_id: str | None
+    engine_version: str = "v1"
 
 
 class ErrorResponse(BaseModel):
@@ -238,7 +325,7 @@ class DraftDecisionResponse(BaseModel):
 class TicketOverrideRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    new_department: Literal["IT_ACCESS", "NETWORK", "APPLICATION"] | None = None
+    new_department: Literal["IT_ACCESS", "NETWORK", "APPLICATION", "SECURITY", "PAYMENT", "NON_IT"] | None = None
     new_priority_level: Literal["P1", "P2", "P3", "P4"] | None = None
     reason: str = Field(..., min_length=5, max_length=500)
 

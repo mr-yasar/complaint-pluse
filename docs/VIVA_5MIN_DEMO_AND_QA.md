@@ -7,14 +7,14 @@ Battle-ready defense guide grounded verbatim in the sealed Phase 7, Phase 8, and
 ## 1. Pre-Demo 30-Second Airplane-Mode Checklist & 3-Tier Fallback
 
 ```powershell
-# Step 1 (T-5 min): Verify offline lock, 11/11 SHA-256 artifacts, and frontend/dist (0 CDN)
-.venv\Scripts\python.exe scripts/run_complaint_pulse.py --check-only
+# Step 1 (T-5 min): Verify offline lock, 11/11 v1 + 4/4 v2.1 SHA-256 artifacts, and frontend/dist (0 CDN)
+.venv\Scripts\python.exe scripts/run_complaint_pulse.py --check-only --engine v2
 
-# Step 2 (T-3 min): Ephemeral hardened smoke test (isolated temp DB)
-.venv\Scripts\python.exe scripts/run_complaint_pulse.py --smoke-test --hardened
+# Step 2 (T-3 min): Ephemeral hardened smoke test (isolated temp DB, v2.1 engine)
+.venv\Scripts\python.exe scripts/run_complaint_pulse.py --smoke-test --hardened --engine v2
 
 # Step 3 (T-1 min): Launch single-origin live demo server (Wi-Fi OFF for air-gap proof!)
-.venv\Scripts\python.exe scripts/run_complaint_pulse.py --host 127.0.0.1 --port 8000
+.venv\Scripts\python.exe scripts/run_complaint_pulse.py --engine v2 --host 127.0.0.1 --port 8000
 ```
 
 - **Browser Prep:** Open `http://127.0.0.1:8000` at `100%` zoom, clear cache once (`Ctrl+Shift+R`), keep DevTools Console open on a second window if asked to verify `0` `localStorage` tokens and `0` external network requests.
@@ -29,18 +29,18 @@ Battle-ready defense guide grounded verbatim in the sealed Phase 7, Phase 8, and
 
 | # | Headline Metric | Exact Memorized Value | Sealed Source |
 |---:|---|---|---|
-| 1 | Automated Tests | **`891 / 891`** (`855` Python + `36` Vitest) | Single-pass full-repo gate |
-| 2 | PII Privacy Shield | **`100.00%` Recall · `99.74%` F1 · `0 / 190` Leaks · `0.110 ms` p50** | [e9_locked_test_final_report.json](../results/tables/e9_locked_test_final_report.json) |
-| 3 | Full CRS Forced Routing | **`81.78%` Bal · `89.78%` Skw** (`+2.29 pp` vs `LinearSVC` on Bal!) | [e9_step93_baselines_slices_report.json](../results/tables/e9_step93_baselines_slices_report.json) |
-| 4 | Selective `AUTO_ROUTED` | **`94.63%` @ `66.2%` cov (Bal) · `95.38%` @ `76.9%` cov (Skw)** | [e9_locked_test_final_report.json](../results/tables/e9_locked_test_final_report.json) |
-| 5 | Zero-Day Unseen Catch | **`76.19%` caught** (`40.48%` Gate-1, `100%` `AUTO_ROUTED` precision) | [e9_step93_baselines_slices_report.json](../results/tables/e9_step93_baselines_slices_report.json) |
-| 6 | Priority SLA Cost Reduction | **`-34.61%` Bal · `-29.95%` Skw** vs majority `P3` | [e9_locked_test_final_report.json](../results/tables/e9_locked_test_final_report.json) |
-| 7 | SOP & Summarizer Safety | **`0.00%` illegal leaks · `100.00%` human lock · `1.0000` LexRank** | [e9_locked_test_final_report.json](../results/tables/e9_locked_test_final_report.json) |
-| 8 | Offline Footprint & TCO | **`0.3758 MB` (`11/11`) · `53.88 emails/s` · `17.436 ms` p50 · `$0.00/mo`** | [e9_step93_baselines_slices_report.json](../results/tables/e9_step93_baselines_slices_report.json) |
+| 1 | Automated Tests | **`977 / 977`** (`935` Python + `42` Vitest) | Single-pass full-repo gate |
+| 2 | PII Privacy Shield | **`100.00%` Recall · `99.74%` F1 · `0 / 190` Leaks · `0.0679 ms` p50 (`v2.1`)** | [e11_v2_vs_v1_locked_test_report.json](../results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| 3 | `v2.1` Full CRS Routing | **`83.72%` Bal (`p_holm = 0.0016` vs `B4`) · `89.68%` Skw** | [e11_v2_vs_v1_locked_test_report.json](../results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| 4 | Selective `AUTO_ROUTED` (`v2.1`) | **`96.08%` @ `45.33%` cov (Bal) · `99.18%` @ `54.22%` cov (Skw)** | [e11_v2_vs_v1_locked_test_report.json](../results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| 5 | Zero-Day OOD & 3-Way Gate (`v2.1`) | **AUROC `0.8776` · `97.62%` (`41/42`) unseen catch · `100.00%` 3-way IT catch** | [e11_v2_vs_v1_locked_test_report.json](../results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| 6 | Priority SLA Cost Reduction | **`-34.61%` Bal · `-29.95%` Skw (`v1`)** · **`3.23%` Skw under-triage (`v2.1`)** | [e11_v2_vs_v1_locked_test_report.json](../results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| 7 | SOP-RAG & Summarizer (`v2.1`) | **`0/450` leaks · `672/672` (`100.00%`) `[CIT:]` · `0` `auto_send` · `1.0000` LexRank** | [e11_v2_vs_v1_locked_test_report.json](../results/tables/e11_v2_vs_v1_locked_test_report.json) |
+| 8 | Offline Footprint & TCO | **`0.3758 MB` (`v1`) · `6.3267 MB` (`v2.1`) · `21.953 ms` p50 · `$0.00/mo`** | [V2_ARTIFACT_MANIFEST.json](../results/models/v2/V2_ARTIFACT_MANIFEST.json) |
 | 9 | 50-VU Stampede Coalescing | **`50×200` · `1` MiniLM encode · `49` avoided · `1` DB row** | [e8_step82_chaos_races_report.json](../results/tables/e8_step82_chaos_races_report.json) |
 | 10 | 10-Way Atomic Approval Race | **`{200: 1, 409: 9}` · `1` audit row · `0` locks** | [e8_step82_chaos_races_report.json](../results/tables/e8_step82_chaos_races_report.json) |
 | 11 | 120-Payload API Fuzzer | **`120/120` · `0` 5xx · `0` PII · `322/322` collateral @ `79.047 ms` p95** | [e8_step83_fuzzer_report.json](../results/tables/e8_step83_fuzzer_report.json) |
-| 12 | Anti-Leakage & SPA | **`6/6 PASS` (`max_cos = 0.702722 < 0.85`) · `74.42 KB` gzip (`0` CDN)** | [phase7_pentest_report.json](../results/tables/phase7_pentest_report.json) |
+| 12 | Anti-Leakage & SPA | **`6/6 PASS` (`max_cos = 0.702722 < 0.85`) · `76.02 KB` gz JS+CSS (`76.48 KB` total, `0` CDN)** | [phase7_pentest_report.json](../results/tables/phase7_pentest_report.json) |
 
 ### 60-Second Whiteboard Formula Cheat-Sheet
 
@@ -79,7 +79,10 @@ Battle-ready defense guide grounded verbatim in the sealed Phase 7, Phase 8, and
 | API hardening & 4 fixes | `api/middleware.py`, `api/schemas.py`, `api/app.py` | `AppSecASGIMiddleware`, `_overflow_exc_handler`, `StrictBool`, `auth_login` | Patched `C08-03`, `C11-02`, `C12-05`, `C10-08` caught by fuzzer |
 | `draft_etag` & OWASP ops | `api/routers/ops.py`, `api/routers/governance.py`, `api/routers/demo.py` | `decide_draft`, `_draft_etag`, `validate_officer_text_safe`, `trigger_retrain`, `replay_outage_burst` | Enforces `If-Match`, PII/XSS/CRLF/BiDi `422`, mutex `409` |
 | Zero-XSS SPA client | `frontend/src/api/client.ts`, `frontend/src/components/TicketDetailDrawer.tsx` | `ComplaintPulseClient`, `invalidateOfficerCache`, `TicketDetailDrawer` | In-memory JWT only, auto ETag busting, `draft_etag` drawer |
-| Launcher & leak audit | `scripts/run_complaint_pulse.py`, `scripts/check_leakage.py` | `run_preflight`, `run_ephemeral_smoke_test`, `run_leakage_audit` | 1-command air-gapped boot + `6/6` anti-leakage gate |
+| Launcher & leak audit | `scripts/run_complaint_pulse.py`, `scripts/check_leakage.py` | `run_preflight`, `run_ephemeral_smoke_test`, `run_leakage_audit` | 1-command air-gapped `--engine v1|v2` boot + `6/6` anti-leakage gate |
+| `v2.1` Preprocessor & Gatekeeper | `core/v2/preprocess.py`, `core/v2/gatekeeper.py` | `preprocess_email_v2`, `GatekeeperV2`, `classify_3way_prob` | 4-view manifold + `[0.215, 0.790]` 3-way selective gating (`100.00%` IT catch) |
+| `v2.1` Clustering, OOD & Priority | `core/v2/cluster_router.py`, `core/v2/priority.py` | `ActiveClusterRouterV2`, `OrdinalPriorityEngineV2`, `pav_monotone_cumulative` | `16` sub-clusters (`0.8776` OOD AUROC) + 3-head PAV ordinal priority |
+| `v2.1` Hybrid SOP-RAG & Adapter | `core/v2/sop_rag.py`, `core/v2/pipeline.py`, `api/v2_adapter.py` | `HybridSOPRAGv2`, `ComplaintPulseEngineV2`, `build_v2_intelligence_payload` | `30`-SOP KB, `672/672` `[CIT:]` citations, `ticket_v2_intelligence` persistence |
 
 ---
 
@@ -87,7 +90,7 @@ Battle-ready defense guide grounded verbatim in the sealed Phase 7, Phase 8, and
 
 | Window | Beat | Exact Clicks | 2–3 Spoken Sentences | Visual Proof on Screen |
 |---|---|---|---|---|
-| **0:00–0:45** | Air-Gap Boot & Auth | Open `http://127.0.0.1:8000` → Sign in as `triage_admin` (note DevTools `localStorage` is empty) | "Complaint Pulse runs 100% offline on local CPU with zero paid APIs and zero CDN calls. Notice our JWT lives strictly in memory—never `localStorage` or cookies." | Dashboard loads offline; `74.53 KB` gzipped bundle; `/ready` `200` WAL |
+| **0:00–0:45** | Air-Gap Boot & Auth | Open `http://127.0.0.1:8000` → Sign in as `triage_admin` (note DevTools `localStorage` is empty) | "Complaint Pulse runs 100% offline on local CPU with zero paid APIs and zero CDN calls. Notice our JWT lives strictly in memory—never `localStorage` or cookies." | Dashboard loads offline; `76.02 KB` gz JS+CSS bundle; `/ready` `200` WAL (`v2`) |
 | **0:45–2:00** | 5-Engine Outage Cascade | Go to **Replay Studio** → Select `vpn_outage_cascade` → Click **Run Replay** → Open **Spikes** & cluster summary | "One click replays a realistic multi-sender VPN outage burst alongside a quiet baseline. All five engines cascade live: spike alert, `P1` escalation, outage advisory draft, verbatim LexRank summary, and Spike-vs-Drift correctly labels it `TRANSIENT_OUTAGE_SKEW` instead of falsely retraining." | `CRITICAL_OUTAGE`, `P1`, `1.0000` verbatim summary, `TRANSIENT_OUTAGE_SKEW` |
 | **2:00–3:15** | Security Hold & Edit Firewall | Trigger `adversarial_security_and_pii_wave` → Open Ransomware ticket drawer → Try **Approve** without checkbox (`422`) → Try injecting `<script>` or email (`422`) → Check ack box & Approve (`200`) | "Here is our mandatory human-in-the-loop gate: raw PII is already masked, auto-SMTP is disabled, approving a ransomware security hold without explicit acknowledgment fails `422`, and any edited reply containing PII, XSS, CRLF, or BiDi characters is blocked before save." | Masked PII placeholders, pure-SVG CRS bars, `422` gate blocked → `200` approved |
 | **3:15–4:15** | Strict Department Isolation | Logout `triage_admin` (DB-revoked JTI) → Sign in as `acc_officer` → Inspect navigation & queue | "Logging out revokes the JWT inside SQLite—surviving full server restarts. As `IT_ACCESS` officer, admin tabs vanish, `NETWORK` tickets are invisible, and any cross-department API probe returns `403` and increments the immutable audit posture counter." | Locked `IT_ACCESS` scope badge, zero admin tabs, zero cross-dept rows |
@@ -106,13 +109,13 @@ Battle-ready defense guide grounded verbatim in the sealed Phase 7, Phase 8, and
 | 5 | External Baselines & Slices | Beats all 4 baselines on open-set Balanced (`+2.29 pp` vs `LinearSVC`) · 4-axis slice audit | `e9_step93_baselines_slices_and_tco.png` |
 | 6 | Priority, SOP & LexRank Safety | `-34.61% / -29.95%` SLA cost reduction · `0.00%` illegal SOP leaks · `1.0000` verbatim | `e9_locked_test_confusion_and_ablation.png` (Panel B) |
 | 7 | Psychometrics & Honest IAA | `PENDING_HUMAN_ANNOTATOR_B` zero fabrication · AC1/AC2/PABAK/Bowker · blind CLI ready | `e9_step92_iaa_kappa_and_ceiling.png` |
-| 8 | OWASP AppSec & React 18 SPA | `29/29` auth `401` · `14/14` admin `403` · `28/28` contract sync · `74.42 KB` gzip (`0` CDN) | `phase7_pentest_report.json` summary table |
+| 8 | OWASP AppSec & React 18 SPA | `29/29` auth `401` · `14/14` admin `403` · `28/28` contract sync · `76.02 KB` gz JS+CSS (`0` CDN) | `phase7_pentest_report.json` summary table |
 | 9 | Load, Chaos, Races & Fuzzer | `50-VU -> 1` encode · `1x200 / 9x409` draft race · `120/120` fuzzer (`4` real bugs fixed!) | `e8_chaos_8drill_and_fuzzer120_val.png` |
-| 10 | Tradeoffs, Roadmap & Live Demo | Honest `P1` recall shift (`-17.97 pp`) · `891/891` tests · Transition to live demo | `e9_val_vs_locked_test_generalization.png` |
+| 10 | `v2.1` Upgrade, Tradeoffs & Demo | `83.72%`/`89.68%` (`p_holm=0.0016`) · `97.62%` OOD · `977/977` tests · Live demo | `e11_v2_vs_v1_locked_test_head_to_head.png` |
 
 ---
 
-## 6. 30 Hard Examiner Questions & Evidence-Backed Answers
+## 6. 35 Hard Examiner Questions & Evidence-Backed Answers
 
 ### A. NLP & Composite Routing (`Q1–Q5`)
 
@@ -219,5 +222,23 @@ Battle-ready defense guide grounded verbatim in the sealed Phase 7, Phase 8, and
   - **Answer:** Cost-calibrated Gatekeeper thresholding + richer HR/finance hard-negative examples to cut `NON_IT_FALSE_POSITIVE` (`97` of `179` masked errors), followed by ordinal cost-weighted Priority retraining to lift balanced `P1 Recall`.
   - **Evidence:** `results/tables/e9_error_taxonomy_masked.csv`, `docs/THESIS_CHAPTER4_FINAL_RESULTS.md`.
 - **Q30: Can I reproduce your exact headline numbers offline in 2 minutes?**
-  - **Answer:** Yes—run `scripts/run_complaint_pulse.py --check-only`, `scripts/check_leakage.py` (`6/6 PASS`), `pytest -v tests/test_phase9_locked_eval_integrity.py` (`26/26`), or the full `891`-test suite (`855` Python + `36` Vitest). Every artifact hash is pinned in `PHASE1_TO_5_ARTIFACT_MANIFEST.json` and `data/locked_test/MANIFEST.sha256`.
-  - **Evidence:** `README.md`, `results/tables/e9_phase9_master_lock.json`.
+  - **Answer:** Yes—run `scripts/run_complaint_pulse.py --check-only --engine v2`, `scripts/check_leakage.py` (`6/6 PASS`), `scripts/verify_release_ready.py` (`14/14 PASS`), or the full **`977`-test suite** (`935` Python + `42` Vitest). Every artifact hash is pinned in `PHASE1_TO_5_ARTIFACT_MANIFEST.json` (`11/11`), `V2_ARTIFACT_MANIFEST.json` (`4/4`), and `data/locked_test/MANIFEST.sha256` (`3/3`).
+  - **Evidence:** `README.md`, `results/tables/phase10_release_manifest.json`.
+
+### G. Version `2.1` Deep NLP, OOD & Hybrid SOP-RAG (`Q31–Q35`)
+
+- **Q31: Did `v2.1` actually beat `B4_TFIDF_LinearSVC` with statistical significance on the locked test?**
+  - **Answer:** Yes—on `test_balanced.csv` (with `42` zero-day unseen tickets), `v2.1 Full CRS` reached **`83.72%` Macro-F1** versus `B4_TFIDF_LinearSVC` `75.79%` (**`+7.93 pp [+3.67, +12.56]`**, exact Holm–Bonferroni McNemar **`p_holm = 0.0016`**). On `test_skewed.csv`, `v2.1` led at **`89.68%`** vs `86.72%` (`p_holm = 0.8005`).
+  - **Evidence:** `results/tables/e11_v2_vs_v1_locked_test_report.json`, `results/tables/e11_v2_vs_v1_locked_test_table.tex`.
+- **Q32: How does `v2.1` 3-way Gatekeeper selective gating improve over binary `v1.0.0`?**
+  - **Answer:** By calibrating a 4-view manifold (`ECE` plunged **`-86.0%`** to **`0.0257`** on Balanced and **`-65.3%`** to **`0.0543`** on Skewed) and routing uncertain tickets (`[0.215, 0.790]`) to `GATE_HUMAN_REVIEW`, `v2.1` achieves **`100.00%` Total IT Catch** on both locked splits while cutting Auto-Pass Non-IT FPR nearly in half (`14.67%` Bal / `13.09%` Skw).
+  - **Evidence:** `core/v2/gatekeeper.py`, `results/tables/e11_v2_vs_v1_locked_test_report.json`.
+- **Q33: How did `v2.1` raise zero-day unseen detection from `76.19%` to `97.62%`?**
+  - **Answer:** Instead of relying solely on global max-cosine (`v1.0.0`), `ActiveClusterRouterV2` combines `16` trimmed spherical sub-clusters (`beta = 0.20`) with a multi-signal OOD score (`mahalanobis_dist + centroid_cos_gap + crs_entropy`). On `test_balanced.csv`, this lifted **`OOD AUROC` to `0.8776`**, Gate-1 Unseen recall to **`90.48%` (`38/42`)**, and **Total Unseen Catch to `97.62%` (`41/42`)**.
+  - **Evidence:** `core/v2/cluster_router.py`, `results/figures/e11_v2_vs_v1_locked_test_head_to_head.png`.
+- **Q34 (Curveball): Why did `v2.1` Priority have lower `P1` recall than `v1.0.0` on locked test?**
+  - **Answer:** Honest tradeoff: `v2.1`'s monotone PAV 3-head ordinal blend (`core/v2/priority.py`) slashed **critical under-triage `5×` on `test_skewed.csv` (`3.23%` vs `16.13%`)** and improved Within-1-Tier on both splits (`88.44%` / `84.44%`), but pushed borderline `P1` cases into `P2` rather than `P3/P4` (`P1` recall `27.78%` Bal / `51.61%` Skw; SLA cost delta 95% CIs both straddle `0`). Keeping `--engine v1|v2` lets teams pick explicitly.
+  - **Evidence:** `results/tables/e11_v2_vs_v1_locked_test_report.json`.
+- **Q35: How do you prove `v2.1` SOP-RAG never hallucinates citations or leaks expired SOPs?**
+  - **Answer:** Every generated reply passes `verify_draft_grounding` against DAG-filtered `ACTIVE` records from the `30`-SOP KB (`data/sops/nexora_sop_kb_v2.json`). Across all `450` sealed IT tickets: **`0/450` illegal leaks**, **`672/672` (`100.00%`) valid `[CIT: ...]` citations**, **`0` `auto_send` violations**, and **`1.0000` LexRank faithfulness**.
+  - **Evidence:** `core/v2/sop_rag.py`, `results/tables/e11_v2_vs_v1_locked_test_report.json`.

@@ -1,194 +1,265 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldAlert,
   ShieldCheck,
-  Terminal,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { ApiError, apiClient } from '../api/client';
 import { useToast } from '../components/ToastProvider';
+import { DEPT_BADGE_CLASSES, DEPT_SHORT } from '../types/api';
 import type {
-  AuditLogItem,
+  AuditVerifyResponse,
   DeadLetterItem,
   DriftHistoryEntry,
   DriftReport,
-  GovernancePosture,
-  RecentLogRecord,
+  GovernanceOverviewResponse,
+  OutboundDlqItem,
   RegistrySnapshot,
-  RetrainResponse,
+  StructuredAuditEvent,
 } from '../types/api';
+import { formatIstTimestamp } from '../utils/time';
 
-type SubTab = 'drift' | 'registry' | 'dlq' | 'logs';
+type SubTab = 'audit' | 'drift' | 'registry' | 'dlq';
 
 interface GovernancePageProps {
   refreshSignal: number;
+  onDataMutated?: () => void;
 }
 
-export function GovernancePage({ refreshSignal }: GovernancePageProps) {
+const EVENT_TYPES = [
+  'ALL',
+  'LOGIN_SUCCESS',
+  'RBAC_BLOCKED',
+  'EMAIL_RECEIVED',
+  'TICKET_CLUSTERED',
+  'DEPT_ROUTED',
+  'DEPT_OVERRIDDEN',
+  'REPLY_APPROVED',
+  'TICKET_DELETED',
+  'ROLLBACK_EXECUTED',
+];
+
+function eventBadge(ev: string): string {
+  if (ev === 'RBAC_BLOCKED' || ev === 'TICKET_DELETED') return 'bg-rose-50 text-rose-700 border-rose-200';
+  if (ev === 'DEPT_OVERRIDDEN' || ev === 'ROLLBACK_EXECUTED') return 'bg-purple-50 text-purple-700 border-purple-200';
+  if (ev === 'LOGIN_SUCCESS' || ev === 'REPLY_APPROVED') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (ev === 'TICKET_CLUSTERED') return 'bg-amber-50 text-amber-800 border-amber-200';
+  return 'bg-sky-50 text-sky-700 border-sky-200';
+}
+
+function outcomeBadge(out: string): string {
+  if (out === 'BLOCKED' || out === 'FAILED') return 'bg-rose-100 text-rose-800';
+  return 'bg-emerald-100 text-emerald-800';
+}
+
+export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageProps) {
   const { pushToast } = useToast();
-  const [subTab, setSubTab] = useState<SubTab>('drift');
-  const [posture, setPosture] = useState<GovernancePosture | null>(null);
+  const [subTab, setSubTab] = useState<SubTab>('audit');
+  const [overview, setOverview] = useState<GovernanceOverviewResponse | null>(null);
+  const [showLogins, setShowLogins] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Structured Audit Trail state
+  const [auditEvents, setAuditEvents] = useState<StructuredAuditEvent[]>([]);
+  const [eventFilter, setEventFilter] = useState('ALL');
+  const [outcomeFilter, setOutcomeFilter] = useState('ALL');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [rollbackTarget, setRollbackTarget] = useState<StructuredAuditEvent | null>(null);
+  const [rollbackBusy, setRollbackBusy] = useState(false);
+  const [chainStatus, setChainStatus] = useState<AuditVerifyResponse | null>(null);
+  const [chainBusy, setChainBusy] = useState(false);
+
+  // 7-Signal Drift state (auto-loads on mount!)
   const [driftHistory, setDriftHistory] = useState<DriftHistoryEntry[]>([]);
   const [latestDrift, setLatestDrift] = useState<DriftReport | null>(null);
   const [driftBusy, setDriftBusy] = useState(false);
+  const [autoDriftRan, setAutoDriftRan] = useState(false);
 
+  // Model Registry state
   const [registry, setRegistry] = useState<RegistrySnapshot | null>(null);
-  const [retrainResult, setRetrainResult] = useState<RetrainResponse | null>(null);
-  const [retrainBusy, setRetrainBusy] = useState(false);
-  const [rollbackBundleName, setRollbackBundleName] = useState<string | null>(null);
-  const [rollbackReason, setRollbackReason] = useState('');
-  const [rollbackConfirm, setRollbackConfirm] = useState(false);
+  const [bundleRbName, setBundleRbName] = useState<string | null>(null);
+  const [bundleRbReason, setBundleRbReason] = useState('');
+  const [bundleRbConfirm, setBundleRbConfirm] = useState(false);
 
+  // DLQ state (legacy + outbound NexoraMail DLQ)
   const [dlqItems, setDlqItems] = useState<DeadLetterItem[]>([]);
-  const [dlqFilter, setDlqFilter] = useState('PENDING');
+  const [outboundDlq, setOutboundDlq] = useState<OutboundDlqItem[]>([]);
+  const [retryBusyId, setRetryBusyId] = useState<number | null>(null);
   const [discardItem, setDiscardItem] = useState<DeadLetterItem | null>(null);
   const [discardReason, setDiscardReason] = useState('');
 
-  const [logs, setLogs] = useState<RecentLogRecord[]>([]);
-  const [auditItems, setAuditItems] = useState<AuditLogItem[]>([]);
-  const [auditCursorStack, setAuditCursorStack] = useState<Array<string | null>>([null]);
-  const [auditNextCursor, setAuditNextCursor] = useState<string | null>(null);
-  const [auditHasMore, setAuditHasMore] = useState(false);
-
-  const loadPosture = useCallback(async (signal?: AbortSignal) => {
+  const loadOverview = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await apiClient.getGovernancePosture(signal);
-      setPosture(res.data);
+      const res = await apiClient.getGovernanceOverview(signal);
+      setOverview(res.data);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       if (err instanceof ApiError) setErrorMsg(`${err.errorCode}: ${err.message}`);
     }
   }, []);
 
-  const loadDrift = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const res = await apiClient.getDriftHistory(20, signal);
-      setDriftHistory(res.data.history);
-    } catch {
-      // Handled by toast/posture.
-    }
-  }, []);
+  const loadAuditEvents = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const res = await apiClient.getAuditEvents(
+          { event_type: eventFilter, outcome: outcomeFilter, search: auditSearch, limit: 150 },
+          signal,
+        );
+        setAuditEvents(res.data.items);
+      } catch {
+        // Non-blocking
+      }
+    },
+    [eventFilter, outcomeFilter, auditSearch],
+  );
+
+  const runLiveDriftEval = useCallback(
+    async (silent = false) => {
+      setDriftBusy(true);
+      try {
+        const res = await apiClient.evaluateDrift(48, true);
+        setLatestDrift(res.data);
+        const hist = await apiClient.getDriftHistory(20);
+        setDriftHistory(hist.data.history);
+        if (!silent) {
+          pushToast('success', '7-Signal Drift Evaluated', `Verdict: ${res.data.overall_status}`);
+        }
+        await loadOverview();
+      } catch (err) {
+        if (!silent && err instanceof ApiError) {
+          pushToast('error', err.errorCode, err.message);
+        }
+      } finally {
+        setDriftBusy(false);
+      }
+    },
+    [pushToast, loadOverview],
+  );
 
   const loadRegistry = useCallback(async (signal?: AbortSignal) => {
     try {
       const res = await apiClient.getRegistry(signal);
       setRegistry(res.data);
     } catch {
-      // Handled silently on tab load.
+      // Non-blocking
     }
   }, []);
 
-  const loadDlq = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const res = await apiClient.listDlq(dlqFilter, 50, signal);
-        setDlqItems(res.data.items);
-      } catch {
-        // Handled silently on tab load.
-      }
-    },
-    [dlqFilter],
-  );
-
-  const loadLogsAndAudit = useCallback(async (cursor: string | null, signal?: AbortSignal) => {
+  const loadDlq = useCallback(async (signal?: AbortSignal) => {
     try {
-      const [logRes, auditRes] = await Promise.all([
-        apiClient.getRecentLogs(null, 40, signal),
-        apiClient.getAuditLog({ cursor, limit: 25 }, signal),
+      const [legacyRes, outRes] = await Promise.all([
+        apiClient.listDlq('PENDING', 50, signal),
+        apiClient.getOutboundDlq(signal),
       ]);
-      setLogs(logRes.data.items);
-      setAuditItems(auditRes.data.items);
-      setAuditNextCursor(auditRes.data.next_cursor);
-      setAuditHasMore(auditRes.data.has_more);
+      setDlqItems(legacyRes.data.items);
+      setOutboundDlq(outRes.data.items);
     } catch {
-      // Handled silently on tab load.
+      // Non-blocking
     }
   }, []);
 
+  const handleRetryOutboundDlq = async (dlqId: number) => {
+    setRetryBusyId(dlqId);
+    try {
+      const res = await apiClient.retryOutboundDlq(dlqId);
+      pushToast(
+        res.data.status === 'DELIVERED' ? 'success' : 'warning',
+        res.data.status === 'DELIVERED' ? 'Delivery Succeeded' : 'Retry Failed',
+        `${res.data.ticket_id} • status=${res.data.status} (attempt ${res.data.attempts})`,
+      );
+      await Promise.all([loadDlq(), loadOverview(), loadAuditEvents()]);
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+    } finally {
+      setRetryBusyId(null);
+    }
+  };
+
+  const verifyChain = useCallback(async (notify = false, signal?: AbortSignal) => {
+    setChainBusy(true);
+    try {
+      const res = await apiClient.verifyAuditChain(signal);
+      setChainStatus(res.data);
+      if (notify) {
+        pushToast(
+          res.data.intact ? 'success' : 'error',
+          res.data.intact ? 'Audit Chain Verified' : 'Audit Chain Tampered!',
+          `${res.data.total_events} event(s) checked • ${res.data.reason}`,
+        );
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setChainBusy(false);
+    }
+  }, [pushToast]);
+
+  // Auto-load Overview, Audit Trail, Hash-Chain Verification, and 7-Signal Drift immediately on mount!
   useEffect(() => {
     const ctrl = new AbortController();
-    void loadPosture(ctrl.signal);
-    if (subTab === 'drift') void loadDrift(ctrl.signal);
-    if (subTab === 'registry') void loadRegistry(ctrl.signal);
-    if (subTab === 'dlq') void loadDlq(ctrl.signal);
-    if (subTab === 'logs')
-      void loadLogsAndAudit(auditCursorStack[auditCursorStack.length - 1] ?? null, ctrl.signal);
+    void loadOverview(ctrl.signal);
+    void loadAuditEvents(ctrl.signal);
+    void verifyChain(false, ctrl.signal);
+    void loadRegistry(ctrl.signal);
+    void loadDlq(ctrl.signal);
     return () => ctrl.abort();
-  }, [subTab, refreshSignal, loadPosture, loadDrift, loadRegistry, loadDlq, loadLogsAndAudit, auditCursorStack]);
+  }, [refreshSignal, loadOverview, loadAuditEvents, verifyChain, loadRegistry, loadDlq]);
 
-  const handleEvaluateDrift = async () => {
-    setDriftBusy(true);
-    try {
-      const res = await apiClient.evaluateDrift(48, true);
-      setLatestDrift(res.data);
-      pushToast('success', 'Drift Evaluated', `Verdict: ${res.data.overall_status}`);
-      await Promise.all([loadDrift(), loadPosture()]);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        pushToast(err.status === 409 ? 'warning' : 'error', err.errorCode, err.message);
-      }
-    } finally {
-      setDriftBusy(false);
-    }
-  };
+  useEffect(() => {
+    if (autoDriftRan) return;
+    setAutoDriftRan(true);
+    void runLiveDriftEval(true);
+  }, [autoDriftRan, runLiveDriftEval]);
 
-  const handleShadowRetrain = async (component: 'department_classifier' | 'priority_scorer') => {
-    setRetrainBusy(true);
+  const handleConfirmRollback = async () => {
+    if (!rollbackTarget) return;
+    setRollbackBusy(true);
     try {
-      const res = await apiClient.triggerRetrain(component, true, false);
-      setRetrainResult(res.data);
-      pushToast('info', 'Shadow Retrain Complete', `Status: ${res.data.status}`);
-      await loadPosture();
-    } catch (err) {
-      if (err instanceof ApiError) {
-        pushToast(err.status === 409 ? 'warning' : 'error', err.errorCode, err.message);
-      }
-    } finally {
-      setRetrainBusy(false);
-    }
-  };
-
-  const handleRollbackConfirm = async () => {
-    if (!rollbackBundleName || rollbackReason.trim().length < 5 || !rollbackConfirm) return;
-    try {
-      const res = await apiClient.rollbackBundle(
-        rollbackBundleName,
-        rollbackReason.trim(),
-        rollbackConfirm,
-      );
+      const res = await apiClient.rollbackAuditEvent(rollbackTarget.id);
       pushToast(
         'success',
-        'Atomic Rollback Complete',
-        `Restored ${res.data.restored_bundle_id} (ready=${String(res.data.engine_ready_post_rollback)})`,
+        'Override Rolled Back',
+        `${res.data.ticket_code} restored to ${DEPT_SHORT[res.data.restored_department] ?? res.data.restored_department}`,
       );
-      setRollbackBundleName(null);
-      setRollbackReason('');
-      setRollbackConfirm(false);
-      await Promise.all([loadRegistry(), loadPosture()]);
+      setRollbackTarget(null);
+      await Promise.all([loadAuditEvents(), loadOverview()]);
+      onDataMutated?.();
     } catch (err) {
-      if (err instanceof ApiError) {
-        pushToast(err.status === 409 ? 'warning' : 'error', err.errorCode, err.message);
-      }
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+      else pushToast('error', 'Rollback Failed', 'Unable to revert audit event.');
+    } finally {
+      setRollbackBusy(false);
+    }
+  };
+
+  const handleBundleRollback = async () => {
+    if (!bundleRbName || bundleRbReason.trim().length < 5 || !bundleRbConfirm) return;
+    try {
+      const res = await apiClient.rollbackBundle(bundleRbName, bundleRbReason.trim(), bundleRbConfirm);
+      pushToast('success', 'Bundle Rollback Complete', `Restored ${res.data.restored_bundle_id}`);
+      setBundleRbName(null);
+      setBundleRbReason('');
+      setBundleRbConfirm(false);
+      await Promise.all([loadRegistry(), loadOverview(), loadAuditEvents()]);
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
     }
   };
 
   const handleReplayDlq = async () => {
     try {
       const res = await apiClient.replayDlq(25);
-      pushToast(
-        'success',
-        'DLQ Replay Complete',
-        `Replayed ${res.data.replayed_count}/${res.data.inspected} • PermFail ${res.data.permanent_failure_count}`,
-      );
-      await Promise.all([loadDlq(), loadPosture()]);
+      pushToast('success', 'DLQ Replay Complete', `Replayed ${res.data.replayed_count}/${res.data.inspected}`);
+      await Promise.all([loadDlq(), loadOverview()]);
     } catch (err) {
       if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
     }
@@ -201,7 +272,7 @@ export function GovernancePage({ refreshSignal }: GovernancePageProps) {
       pushToast('success', 'DLQ Entry Discarded', `#${discardItem.dlq_id}`);
       setDiscardItem(null);
       setDiscardReason('');
-      await Promise.all([loadDlq(), loadPosture()]);
+      await Promise.all([loadDlq(), loadOverview()]);
     } catch (err) {
       if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
     }
@@ -209,77 +280,148 @@ export function GovernancePage({ refreshSignal }: GovernancePageProps) {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">Admin Governance &amp; MLOps Console</h1>
-        <p className="text-xs text-slate-600">
-          7-Signal drift governance • Hash-chained bundle registry • Atomic rollback • DLQ &amp; audit
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold text-slate-900">Governance, RBAC &amp; Audit Trail</h1>
+          <p className="text-xs text-slate-500">
+            Real role login tracking • Cross-role 403 blocks • 7-Signal Drift • One-click override rollback
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={driftBusy}
+          onClick={() => void runLiveDriftEval(false)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${driftBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+          {driftBusy ? 'Evaluating Drift…' : 'Re-evaluate Live Drift'}
+        </button>
       </div>
 
       {errorMsg && (
-        <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900">
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
           {errorMsg}
         </div>
       )}
 
-      {posture && (
+      {/* 4 Split Auth & Governance KPI Cards */}
+      {overview && (
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-            <div className="text-[11px] uppercase tracking-wide text-slate-500">Runtime Posture</div>
-            <div className="mt-1 flex items-center gap-1.5 font-mono text-sm font-bold text-emerald-700">
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              {posture.offline_mode_enforced ? 'OFFLINE' : 'ONLINE'} •{' '}
-              {posture.db_integrity_ok ? 'WAL OK' : 'DB WARN'}
-            </div>
-            <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-              Registry: {posture.registry_integrity_ok ? 'CHAIN OK' : 'BROKEN'} (
-              {posture.registry_entry_count})
-            </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setShowLogins((v) => !v)}
+              className="flex w-full items-center justify-between text-left"
+            >
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Active Role Logins (24H)
+                </p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-sky-700">
+                  {overview.active_role_logins_24h}
+                </p>
+              </div>
+              {showLogins ? (
+                <ChevronUp className="h-4 w-4 text-slate-400" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-slate-400" />
+              )}
+            </button>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Click to inspect successful officer logins
+            </p>
+            {showLogins && (
+              <ul className="mt-2.5 max-h-36 space-y-1 overflow-y-auto border-t border-slate-100 pt-2 text-[11px]">
+                {overview.recent_logins.length === 0 ? (
+                  <li className="text-slate-400">No login events recorded yet.</li>
+                ) : (
+                  overview.recent_logins.map((lg) => (
+                    <li key={lg.id} className="flex items-center justify-between gap-2 text-slate-700">
+                      <span className="inline-flex items-center gap-1 truncate font-medium">
+                        <UserCheck className="h-3 w-3 text-emerald-600" />
+                        {lg.actor_name}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-slate-400">
+                        {formatIstTimestamp(lg.timestamp).slice(0, 17)}
+                      </span>
+                    </li>
+                  ))
+                )}
+              </ul>
+            )}
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-            <div className="text-[11px] uppercase tracking-wide text-slate-500">Latest Drift</div>
-            <div className="mt-1 font-mono text-sm font-bold text-slate-900">
-              {posture.latest_drift_status}
-            </div>
-            <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-              scope={posture.latest_retrain_scope}
-            </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Blocked Access Attempts (RBAC 403)
+            </p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-rose-600">
+              {overview.rbac_blocked_24h}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              {overview.rbac_blocked_24h === 0
+                ? '0 = No unauthorized access attempts'
+                : 'Cross-role access blocked and audited'}
+            </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-            <div className="text-[11px] uppercase tracking-wide text-slate-500">RBAC 403 (24h)</div>
-            <div className="mt-1 font-mono text-xl font-bold text-rose-700">
-              {posture.rbac_forbidden_events_24h}
-            </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Failed Emails (DLQ)
+            </p>
+            {overview.dlq_failed_count === 0 ? (
+              <div className="mt-1.5 flex items-center gap-1.5 text-sm font-bold text-emerald-700">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                0 Failed — All emails processed cleanly
+              </div>
+            ) : (
+              <div className="mt-1 flex items-center justify-between">
+                <span className="text-2xl font-bold tabular-nums text-rose-600">
+                  {overview.dlq_failed_count}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleReplayDlq()}
+                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-700"
+                >
+                  Retry Batch
+                </button>
+              </div>
+            )}
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
-            <div className="text-[11px] uppercase tracking-wide text-slate-500">DLQ Pending</div>
-            <div className="mt-1 font-mono text-xl font-bold text-amber-700">
-              {posture.dlq_pending_count}
-              <span className="ml-1.5 text-xs font-normal text-slate-500">
-                ({posture.dlq_permanent_failure_count} perm-fail)
-              </span>
-            </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Overrides &amp; Rollbacks (24H)
+            </p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-purple-700">
+              {overview.overrides_and_rollbacks_24h}
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Reassignments, deletions &amp; reverts
+            </p>
           </div>
         </section>
       )}
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+      {/* Sub-navigation */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2.5">
         {(
           [
-            ['drift', '7-Signal Drift'],
-            ['registry', 'Registry & Rollback'],
-            ['dlq', 'Dead-Letter Queue'],
-            ['logs', 'Logs & Audit Trail'],
+            ['audit', 'Structured Audit Trail'],
+            ['drift', '7-Signal Drift Monitor'],
+            ['registry', 'Model Registry & Rollback'],
+            ['dlq', 'Failed Emails (DLQ)'],
           ] as Array<[SubTab, string]>
         ).map(([id, label]) => (
           <button
             key={id}
             type="button"
             onClick={() => setSubTab(id)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               subTab === id
                 ? 'bg-slate-900 text-white'
-                : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
             {label}
@@ -287,68 +429,237 @@ export function GovernancePage({ refreshSignal }: GovernancePageProps) {
         ))}
       </div>
 
-      {subTab === 'drift' && (
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">Drift Evaluation &amp; History</h2>
-            <button
-              type="button"
-              disabled={driftBusy}
-              onClick={() => void handleEvaluateDrift()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+      {/* Sub-tab 1: Human-Readable Structured Audit Trail */}
+      {subTab === 'audit' && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Search actor, ticket, or summary…"
+                className="w-60 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-sky-500 focus:bg-white focus:outline-none"
+              />
+            </div>
+            <select
+              value={eventFilter}
+              onChange={(e) => setEventFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              {driftBusy ? 'Evaluating…' : 'Evaluate Live Drift'}
-            </button>
+              {EVENT_TYPES.map((ev) => (
+                <option key={ev} value={ev}>
+                  {ev === 'ALL' ? 'All Events' : ev}
+                </option>
+              ))}
+            </select>
+            <select
+              value={outcomeFilter}
+              onChange={(e) => setOutcomeFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium"
+            >
+              <option value="ALL">All Outcomes</option>
+              <option value="SUCCESS">SUCCESS</option>
+              <option value="BLOCKED">BLOCKED</option>
+              <option value="FAILED">FAILED</option>
+            </select>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                  chainStatus?.intact
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : chainStatus === null
+                      ? 'border-slate-200 bg-slate-50 text-slate-600'
+                      : 'border-rose-300 bg-rose-50 text-rose-800'
+                }`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {chainStatus === null
+                  ? 'Audit Chain: Verifying…'
+                  : chainStatus.intact
+                    ? `Audit Chain: SHA-256 Verified (${chainStatus.total_events} events)`
+                    : `Audit Chain: INTEGRITY ALERT (#${chainStatus.broken_event_id ?? '?'})`}
+              </span>
+              <button
+                type="button"
+                disabled={chainBusy}
+                onClick={() => void verifyChain(true)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {chainBusy ? 'Verifying…' : 'Verify Chain Now'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void apiClient
+                    .downloadAuditExport('csv')
+                    .then(() => pushToast('success', 'Audit Exported', 'Downloaded complaint_pulse_audit.csv'))
+                    .catch((err) => pushToast('error', 'Export Failed', err instanceof ApiError ? err.message : 'Unable to export CSV'))
+                }
+                className="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+              >
+                Export Audit CSV
+              </button>
+            </div>
           </div>
 
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[920px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-3.5 py-2.5">Time (IST)</th>
+                    <th className="px-3.5 py-2.5">Actor</th>
+                    <th className="px-3.5 py-2.5">Event</th>
+                    <th className="px-3.5 py-2.5">Target</th>
+                    <th className="px-3.5 py-2.5">Outcome</th>
+                    <th className="px-3.5 py-2.5">Plain-English Summary</th>
+                    <th className="px-3.5 py-2.5 text-right">Rollback</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {auditEvents.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                        No matching audit events yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    auditEvents.map((ev) => (
+                      <tr key={ev.id} className="hover:bg-slate-50">
+                        <td className="whitespace-nowrap px-3.5 py-2.5 text-[11px] tabular-nums text-slate-500">
+                          {formatIstTimestamp(ev.timestamp)}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-2.5 font-semibold text-slate-800">
+                          {ev.actor_name}
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <span className={`inline-flex rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${eventBadge(ev.event_type)}`}>
+                            {ev.event_type}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-semibold text-slate-800">
+                              {ev.target_id ?? '—'}
+                            </span>
+                            {ev.target_dept && DEPT_SHORT[ev.target_dept] && (
+                              <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${DEPT_BADGE_CLASSES[ev.target_dept] ?? ''}`}>
+                                {DEPT_SHORT[ev.target_dept]}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${outcomeBadge(ev.outcome)}`}>
+                            {ev.outcome}
+                          </span>
+                        </td>
+                        <td className="max-w-md px-3.5 py-2.5 text-slate-700">
+                          {ev.summary}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right">
+                          {ev.reversible && !ev.rolled_back ? (
+                            <button
+                              type="button"
+                              onClick={() => setRollbackTarget(ev)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-800 hover:bg-purple-100"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Rollback
+                            </button>
+                          ) : ev.rolled_back ? (
+                            <span className="text-[10px] font-semibold text-slate-400">Reverted</span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Sub-tab 2: Auto-Loaded 7-Signal Drift */}
+      {subTab === 'drift' && (
+        <section className="space-y-4">
           {latestDrift && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-xs text-slate-900">
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono font-semibold">
-                <span>Status: {latestDrift.overall_status}</span>
-                <span>Scope: {latestDrift.retrain_scope}</span>
-                <span>
-                  PSI={latestDrift.cluster_psi.toFixed(4)} • JSD={latestDrift.dept_jsd.toFixed(4)}
-                </span>
+            <div className="grid gap-3 md:grid-cols-4">
+              <div className="rounded-xl border border-sky-200 bg-sky-50 p-4">
+                <div className="text-[10px] font-bold uppercase text-sky-700">Overall Verdict</div>
+                <div className="mt-1 font-mono text-sm font-bold text-slate-900">
+                  {latestDrift.overall_status}
+                </div>
               </div>
-              {latestDrift.triggered_reasons && latestDrift.triggered_reasons.length > 0 && (
-                <p className="mt-1.5 text-slate-700">
-                  Reasons: {latestDrift.triggered_reasons.join('; ')}
-                </p>
-              )}
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Cluster PSI</div>
+                <div className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-900">
+                  {latestDrift.cluster_psi.toFixed(4)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Dept JSD</div>
+                <div className="mt-1 font-mono text-sm font-bold tabular-nums text-slate-900">
+                  {latestDrift.dept_jsd.toFixed(4)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white p-4">
+                <div className="text-[10px] font-bold uppercase text-slate-500">Retrain Scope</div>
+                <div className="mt-1 font-mono text-sm font-bold text-slate-900">
+                  {latestDrift.retrain_scope}
+                </div>
+              </div>
             </div>
           )}
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          {latestDrift?.signal_statuses && (
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              {Object.entries(latestDrift.signal_statuses).map(([sig, st]) => (
+                <div key={sig} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+                  <span className="font-medium text-slate-700">{sig}</span>
+                  <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${st === 'OK' || st === 'HEALTHY' || st === 'NORMAL' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                    {st}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-600">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase text-slate-500">
                 <tr>
-                  <th className="px-3 py-2">Snapshot</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">N</th>
-                  <th className="px-3 py-2">Cluster PSI</th>
-                  <th className="px-3 py-2">Novelty</th>
-                  <th className="px-3 py-2">Override</th>
-                  <th className="px-3 py-2">Created</th>
+                  <th className="px-4 py-2.5">Snapshot</th>
+                  <th className="px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5">Samples (N)</th>
+                  <th className="px-4 py-2.5">Cluster PSI</th>
+                  <th className="px-4 py-2.5">Novelty</th>
+                  <th className="px-4 py-2.5">Override Rate</th>
+                  <th className="px-4 py-2.5">Evaluated (IST)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono">
                 {driftHistory.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-6 text-center font-sans text-slate-500">
-                      No drift snapshots recorded yet.
+                    <td colSpan={7} className="px-4 py-8 text-center font-sans text-slate-500">
+                      {driftBusy ? 'Evaluating live 7-signal drift…' : 'Click Re-evaluate Live Drift to record a snapshot.'}
                     </td>
                   </tr>
                 ) : (
                   driftHistory.map((d) => (
-                    <tr key={d.snapshot_id}>
-                      <td className="px-3 py-2">#{d.snapshot_id}</td>
-                      <td className="px-3 py-2 font-semibold">{d.drift_status}</td>
-                      <td className="px-3 py-2">{d.sample_size}</td>
-                      <td className="px-3 py-2">{d.cluster_psi.toFixed(4)}</td>
-                      <td className="px-3 py-2">{d.novelty_rate.toFixed(3)}</td>
-                      <td className="px-3 py-2">{d.override_rate.toFixed(3)}</td>
-                      <td className="px-3 py-2 text-slate-500">{d.created_at}</td>
+                    <tr key={d.snapshot_id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5">#{d.snapshot_id}</td>
+                      <td className="px-4 py-2.5 font-semibold">{d.drift_status}</td>
+                      <td className="px-4 py-2.5 tabular-nums">{d.sample_size}</td>
+                      <td className="px-4 py-2.5 tabular-nums">{d.cluster_psi.toFixed(4)}</td>
+                      <td className="px-4 py-2.5 tabular-nums">{d.novelty_rate.toFixed(3)}</td>
+                      <td className="px-4 py-2.5 tabular-nums">{d.override_rate.toFixed(3)}</td>
+                      <td className="px-4 py-2.5 font-sans text-slate-500">{formatIstTimestamp(d.created_at)}</td>
                     </tr>
                   ))
                 )}
@@ -358,265 +669,202 @@ export function GovernancePage({ refreshSignal }: GovernancePageProps) {
         </section>
       )}
 
+      {/* Sub-tab 3: Model Registry & Rollback */}
       {subTab === 'registry' && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-4">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">Shadow Auto-Retrain Dry Run</h2>
-              <p className="text-xs text-slate-500">
-                Runs anti-poisoning checks without mutating live artifacts (`dry_run: true`).
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={retrainBusy}
-                onClick={() => void handleShadowRetrain('department_classifier')}
-                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-              >
-                Shadow Retrain Dept
-              </button>
-              <button
-                type="button"
-                disabled={retrainBusy}
-                onClick={() => void handleShadowRetrain('priority_scorer')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
-              >
-                Shadow Retrain Priority
-              </button>
-            </div>
-          </div>
-
-          {retrainResult && (
-            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
-              <div className="font-mono font-semibold">
-                status={retrainResult.status} • promoted={String(retrainResult.promoted)}
-              </div>
-              {retrainResult.rejection_reasons && retrainResult.rejection_reasons.length > 0 && (
-                <ul className="mt-1 list-disc pl-5">
-                  {retrainResult.rejection_reasons.map((r, i) => (
-                    <li key={i}>{r}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
+        <section className="space-y-3">
           {registry && (
-            <div className="space-y-3">
-              {Object.entries(registry.bundles).map(([bundleName, entries]) => (
-                <div
-                  key={bundleName}
-                  className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Database className="h-4 w-4 text-sky-600" aria-hidden="true" />
-                      <h3 className="font-mono text-sm font-semibold text-slate-900">
-                        {bundleName}
-                      </h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRollbackBundleName(bundleName);
-                        setRollbackReason('');
-                        setRollbackConfirm(false);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg bg-rose-700 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-800"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                      Rollback Bundle
-                    </button>
-                  </div>
-                  <div className="space-y-1.5 font-mono text-[11px]">
-                    {entries.map((e) => (
-                      <div
-                        key={e.bundle_id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-2.5 py-1.5"
-                      >
-                        <span className="font-semibold text-slate-800">{e.bundle_id}</span>
-                        <span className="text-slate-600">{e.status}</span>
-                        <span className="text-slate-500">{e.created_utc}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              Registry Integrity: {registry.integrity.integrity_ok ? 'VERIFIED' : 'CHECK REQUIRED'} • {registry.integrity.entry_count} chained bundles
             </div>
           )}
+          {registry &&
+            Object.entries(registry.bundles).map(([bundleName, entries]) => (
+              <div key={bundleName} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="mb-2 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Database className="h-4 w-4 text-sky-600" />
+                    <h3 className="font-mono text-sm font-bold text-slate-900">{bundleName}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBundleRbName(bundleName);
+                      setBundleRbReason('');
+                      setBundleRbConfirm(false);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Rollback Bundle
+                  </button>
+                </div>
+                <div className="space-y-1.5 font-mono text-[11px]">
+                  {entries.map((e) => (
+                    <div key={e.bundle_id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2">
+                      <span className="font-semibold text-slate-800">{e.bundle_id}</span>
+                      <span className="text-slate-600">{e.status}</span>
+                      <span className="text-slate-400">{formatIstTimestamp(e.created_utc)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
         </section>
       )}
 
+      {/* Sub-tab 4: DLQ (Outbound NexoraMail + Legacy Pipeline) */}
       {subTab === 'dlq' && (
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <select
-              aria-label="Filter DLQ status"
-              value={dlqFilter}
-              onChange={(e) => setDlqFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-            >
-              <option value="PENDING">PENDING</option>
-              <option value="REPLAYED">REPLAYED</option>
-              <option value="PERMANENT_FAILURE">PERMANENT_FAILURE</option>
-              <option value="DISCARDED">DISCARDED</option>
-            </select>
+        <section className="space-y-4">
+          <div className="space-y-2">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+              Outbound NexoraMail Delivery Queue ({outboundDlq.filter((x) => x.status === 'PENDING').length} pending)
+            </h3>
+            {outboundDlq.length === 0 ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800">
+                0 Failed Outbound Deliveries — All replies delivered cleanly to NexoraMail.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {outboundDlq.map((entry) => (
+                  <div key={entry.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs">
+                    <div>
+                      <div className="font-mono font-semibold text-slate-900">
+                        #{entry.id} • {entry.ticket_id} • {entry.event_kind} •{' '}
+                        <span className={entry.status === 'DELIVERED' ? 'text-emerald-700' : 'text-amber-700'}>
+                          {entry.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Attempts: {entry.attempts} {entry.last_error ? `• ${entry.last_error}` : ''}
+                      </p>
+                    </div>
+                    {entry.status === 'PENDING' && (
+                      <button
+                        type="button"
+                        disabled={retryBusyId === entry.id}
+                        onClick={() => void handleRetryOutboundDlq(entry.id)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3 w-3 ${retryBusyId === entry.id ? 'animate-spin' : ''}`} />
+                        {retryBusyId === entry.id ? 'Retrying…' : 'Retry Delivery'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={() => void handleReplayDlq()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Replay Pending Batch
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry Failed Batch
             </button>
           </div>
-
-          <div className="space-y-2">
-            {dlqItems.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
-                No DLQ entries for status {dlqFilter}.
-              </div>
-            ) : (
-              dlqItems.map((item) => (
-                <div
-                  key={item.dlq_id}
-                  className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
+          {dlqItems.length === 0 ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center text-xs font-semibold text-emerald-800">
+              0 Failed — All emails processed cleanly.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {dlqItems.map((item) => (
+                <div key={item.dlq_id} className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs">
+                  <div>
                     <div className="font-mono font-semibold text-slate-900">
-                      #{item.dlq_id} • {item.error_stage} • {item.error_code} ({item.retry_count}/
-                      {item.max_retries})
+                      #{item.dlq_id} • {item.error_stage} • {item.error_code}
                     </div>
-                    <p className="truncate text-slate-700">{item.masked_subject}</p>
-                    <p className="font-mono text-[11px] text-slate-500">
-                      {item.error_detail_scrubbed}
-                    </p>
+                    <p className="text-slate-600">{item.masked_subject}</p>
                   </div>
-                  {item.status === 'PENDING' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDiscardItem(item);
-                        setDiscardReason('');
-                      }}
-                      className="inline-flex items-center gap-1 rounded border border-rose-300 bg-rose-50 px-2.5 py-1 font-medium text-rose-800 hover:bg-rose-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Discard
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscardItem(item);
+                      setDiscardReason('');
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Discard
+                  </button>
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
-      {subTab === 'logs' && (
-        <div className="grid gap-4 xl:grid-cols-2">
-          <section className="rounded-xl border border-slate-200 bg-slate-950 p-4 text-slate-100">
-            <h2 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
-              <Terminal className="h-4 w-4" aria-hidden="true" />
-              Zero-PII Live Ring-Buffer Logs
-            </h2>
-            <div className="max-h-96 space-y-1.5 overflow-y-auto font-mono text-[11px]">
-              {logs.map((rec, i) => (
-                <div key={i} className="rounded bg-slate-900 px-2.5 py-1.5">
-                  <span className="text-sky-400">[{rec.level}]</span>{' '}
-                  <span className="text-slate-400">{rec.component}</span> {rec.message}
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Keyset Security Audit Trail
-            </h2>
-            <div className="max-h-80 space-y-1.5 overflow-y-auto font-mono text-[11px]">
-              {auditItems.map((a) => (
-                <div key={a.sec_log_id} className="rounded border border-slate-100 bg-slate-50 p-2">
-                  <div className="flex justify-between font-semibold text-slate-800">
-                    <span>{a.action_type}</span>
-                    <span className="text-slate-500">{a.officer_id ?? 'system'}</span>
-                  </div>
-                  <div className="font-sans text-slate-600">{a.reason}</div>
-                </div>
-              ))}
-            </div>
-            <div className="mt-3 flex justify-end gap-2 text-xs">
-              <button
-                type="button"
-                disabled={auditCursorStack.length <= 1}
-                onClick={() => setAuditCursorStack((s) => s.slice(0, -1))}
-                className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 disabled:opacity-40"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                Prev
-              </button>
-              <button
-                type="button"
-                disabled={!auditHasMore || !auditNextCursor}
-                onClick={() => {
-                  if (auditNextCursor) setAuditCursorStack((s) => [...s, auditNextCursor]);
-                }}
-                className="inline-flex items-center gap-1 rounded border border-slate-300 px-2 py-1 disabled:opacity-40"
-              >
-                Next
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {rollbackBundleName && (
+      {/* Override Rollback Modal */}
+      {rollbackTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="rollback-modal-title"
-            className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl"
-          >
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 id="rollback-modal-title" className="flex items-center gap-1.5 text-sm font-semibold text-rose-800">
-                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                Atomic Rollback: {rollbackBundleName}
+              <h3 className="flex items-center gap-1.5 text-sm font-bold text-purple-800">
+                <RotateCcw className="h-4 w-4" />
+                Confirm Override Rollback
               </h3>
-              <button type="button" aria-label="Close rollback modal" onClick={() => setRollbackBundleName(null)}>
-                <X className="h-4 w-4 text-slate-500" aria-hidden="true" />
+              <button type="button" onClick={() => setRollbackTarget(null)}>
+                <X className="h-4 w-4 text-slate-500" />
               </button>
             </div>
-            <input
-              type="text"
-              aria-label="Rollback reason"
-              value={rollbackReason}
-              onChange={(e) => setRollbackReason(e.target.value)}
-              placeholder="Mandatory rollback reason (min 5 chars)"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            />
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-800">
-              <input
-                type="checkbox"
-                checked={rollbackConfirm}
-                onChange={(e) => setRollbackConfirm(e.target.checked)}
-              />
-              I confirm restoring the previous hash-verified bundle atomically
-            </label>
+            <p className="text-xs text-slate-600">{rollbackTarget.summary}</p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setRollbackBundleName(null)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                onClick={() => setRollbackTarget(null)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                disabled={rollbackReason.trim().length < 5 || !rollbackConfirm}
-                onClick={() => void handleRollbackConfirm()}
-                className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+                disabled={rollbackBusy}
+                onClick={() => void handleConfirmRollback()}
+                className="rounded-lg bg-purple-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-800 disabled:opacity-50"
+              >
+                {rollbackBusy ? 'Rolling Back…' : 'Rollback Override'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bundle Rollback Modal */}
+      {bundleRbName && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-rose-800">
+              <ShieldAlert className="h-4 w-4" />
+              Atomic Rollback: {bundleRbName}
+            </h3>
+            <input
+              type="text"
+              value={bundleRbReason}
+              onChange={(e) => setBundleRbReason(e.target.value)}
+              placeholder="Reason (min 5 chars)"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            />
+            <label className="flex items-center gap-2 text-xs text-slate-700">
+              <input
+                type="checkbox"
+                checked={bundleRbConfirm}
+                onChange={(e) => setBundleRbConfirm(e.target.checked)}
+              />
+              Confirm restoring previous verified bundle
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setBundleRbName(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={bundleRbReason.trim().length < 5 || !bundleRbConfirm}
+                onClick={() => void handleBundleRollback()}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
               >
                 Execute Rollback
               </button>
@@ -625,37 +873,27 @@ export function GovernancePage({ refreshSignal }: GovernancePageProps) {
         </div>
       )}
 
+      {/* DLQ Discard Modal */}
       {discardItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md space-y-3 rounded-xl bg-white p-5 shadow-xl"
-          >
-            <h3 className="text-sm font-semibold text-slate-900">
-              Discard DLQ Entry #{discardItem.dlq_id}
-            </h3>
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-900">Discard DLQ Entry #{discardItem.dlq_id}</h3>
             <input
               type="text"
-              aria-label="Discard reason"
               value={discardReason}
               onChange={(e) => setDiscardReason(e.target.value)}
               placeholder="Reason for discarding…"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
             />
             <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDiscardItem(null)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-              >
+              <button type="button" onClick={() => setDiscardItem(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs">
                 Cancel
               </button>
               <button
                 type="button"
                 disabled={discardReason.trim().length < 3}
                 onClick={() => void handleDiscardDlq()}
-                className="rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
               >
                 Confirm Discard
               </button>

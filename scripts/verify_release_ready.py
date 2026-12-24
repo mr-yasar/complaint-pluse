@@ -37,10 +37,11 @@ if str(PROJECT_ROOT) not in sys.path:
 from experiments.exp_e6_ops_intelligence import run_static_anti_cheat_scan
 from scripts.check_leakage import run_leakage_audit
 
-RELEASE_VERSION = "1.0.0"
+RELEASE_VERSION = "2.0.0"
 
 MODEL_MANIFEST_REL = "results/models/PHASE1_TO_5_ARTIFACT_MANIFEST.json"
 PHASE6_MANIFEST_REL = "results/models/PHASE6_HARDENING_MANIFEST.json"
+V2_MANIFEST_REL = "results/models/v2/V2_ARTIFACT_MANIFEST.json"
 LOCKED_MANIFEST_REL = "data/locked_test/MANIFEST.sha256"
 
 VOLATILE_JSON_KEYS: frozenset[str] = frozenset(
@@ -63,6 +64,7 @@ VOLATILE_JSON_KEYS: frozenset[str] = frozenset(
 BUNDLE_CANONICAL_FILES: tuple[str, ...] = (
     "results/models/PHASE1_TO_5_ARTIFACT_MANIFEST.json",
     "results/models/PHASE6_HARDENING_MANIFEST.json",
+    "results/models/v2/V2_ARTIFACT_MANIFEST.json",
     "data/locked_test/MANIFEST.sha256",
     "results/tables/phase7_pentest_report.json",
     "results/tables/e8_phase8_master_slo_verdict.json",
@@ -70,9 +72,11 @@ BUNDLE_CANONICAL_FILES: tuple[str, ...] = (
     "results/tables/e9_step92_iaa_report.json",
     "results/tables/e9_step93_baselines_slices_report.json",
     "results/tables/e9_phase9_master_lock.json",
+    "results/tables/e11_v2_vs_v1_locked_test_report.json",
     "results/tables/e9_thesis_chapter4_tables.tex",
     "results/tables/e9_step92_iaa_table.tex",
     "results/tables/e9_step93_baselines_table.tex",
+    "results/tables/e11_v2_vs_v1_locked_test_table.tex",
     "CHANGELOG.md",
     "README.md",
     "docs/PHASE10_CONTRACT.md",
@@ -113,6 +117,7 @@ LATEX_CHAPTER4_FILES: tuple[str, ...] = (
     "results/tables/e9_thesis_chapter4_tables.tex",
     "results/tables/e9_step92_iaa_table.tex",
     "results/tables/e9_step93_baselines_table.tex",
+    "results/tables/e11_v2_vs_v1_locked_test_table.tex",
 )
 
 REQUIRED_PARITY_TOKENS: tuple[str, ...] = (
@@ -133,6 +138,16 @@ REQUIRED_PARITY_TOKENS: tuple[str, ...] = (
     "322",
     "29/29",
     "28/28",
+    "83.72%",
+    "89.68%",
+    "0.0016",
+    "0.8776",
+    "97.62%",
+    "99.18%",
+    "672/672",
+    "977",
+    "935",
+    "42",
 )
 
 APPSEC_FUZZER_FIX_IDS: tuple[str, ...] = ("C08-03", "C11-02", "C12-05", "C10-08")
@@ -249,13 +264,16 @@ def _load_pii_tokens_in_memory(pii_csv: Path) -> set[str]:
 
 
 def gate_1_model_manifests_intact(root: Path = PROJECT_ROOT) -> dict[str, Any]:
-    """Gate 1: Verify all 11/11 Phase 1-5 model artifacts and Phase 6 hardening manifest."""
+    """Gate 1: Verify 11/11 v1 models, Phase 6 hardening manifest, and 4/4 v2.1 models."""
     m1_path = root / MODEL_MANIFEST_REL
     m6_path = root / PHASE6_MANIFEST_REL
+    m2_path = root / V2_MANIFEST_REL
     errors: list[str] = []
     verified_p15 = 0
     expected_p15 = 0
     verified_p6_figs = 0
+    verified_v2 = 0
+    expected_v2 = 0
 
     if not m1_path.is_file():
         errors.append(f"MISSING:{MODEL_MANIFEST_REL}")
@@ -297,12 +315,33 @@ def gate_1_model_manifests_intact(root: Path = PROJECT_ROOT) -> dict[str, Any]:
             else:
                 verified_p6_figs += 1
 
+    if not m2_path.is_file():
+        errors.append(f"MISSING:{V2_MANIFEST_REL}")
+    else:
+        m2 = json.loads(m2_path.read_text(encoding="utf-8"))
+        v2_artifacts = m2.get("artifacts", [])
+        expected_v2 = len(v2_artifacts)
+        if expected_v2 != 4:
+            errors.append(f"UNEXPECTED_V2_ARTIFACT_COUNT:{expected_v2}")
+        for entry in v2_artifacts:
+            rel = str(entry["path"])
+            expected_sha = str(entry["sha256"]).lower()
+            target = root / rel
+            if not target.is_file():
+                errors.append(f"MISSING_V2:{rel}")
+            elif _sha256_file(target).lower() != expected_sha:
+                errors.append(f"SHA_MISMATCH_V2:{rel}")
+            else:
+                verified_v2 += 1
+
     return {
         "gate": "model_manifests_intact",
         "passed": len(errors) == 0,
         "phase1_to_5_verified": verified_p15,
         "phase1_to_5_expected": expected_p15,
         "phase6_figures_verified": verified_p6_figs,
+        "v2_verified": verified_v2,
+        "v2_expected": expected_v2,
         "errors": errors,
     }
 
@@ -468,9 +507,9 @@ def gate_4_all_figures_valid_high_res_png(root: Path = PROJECT_ROOT) -> dict[str
         )
     return {
         "gate": "all_figures_valid_high_res_png",
-        "passed": len(errors) == 0 and len(inventory) > 0,
+        "passed": len(errors) == 0 and len(inventory) >= 31,
         "figure_count": len(inventory),
-        "errors": errors,
+        "errors": errors if len(inventory) >= 31 else errors + [f"INSUFFICIENT_FIGURES:{len(inventory)}<31"],
         "figures": inventory,
     }
 
@@ -648,7 +687,7 @@ def gate_6_zero_broken_links_and_balanced_fences(root: Path = PROJECT_ROOT) -> d
 
 
 def gate_7_cross_doc_json_parity_and_structure(root: Path = PROJECT_ROOT) -> dict[str, Any]:
-    """Gate 7: Cross-check sealed JSON metrics verbatim across README/Ch4/Viva + required structure + 3 LaTeX."""
+    """Gate 7: Cross-check sealed JSON metrics verbatim across README/Ch4/Viva + required structure + 4 LaTeX."""
     errors: list[str] = []
     required_docs = {
         "readme": root / "README.md",
@@ -668,11 +707,16 @@ def gate_7_cross_doc_json_parity_and_structure(root: Path = PROJECT_ROOT) -> dic
         if missing_tokens:
             errors.append(f"MISSING_PARITY_TOKENS:{missing_tokens}")
 
-        # Verify numeric values directly against sealed source JSONs
+        # Verify numeric values directly against sealed source JSONs (v1 + v2.1)
         e9 = json.loads((root / "results" / "tables" / "e9_locked_test_final_report.json").read_text(encoding="utf-8"))
         e93 = json.loads((root / "results" / "tables" / "e9_step93_baselines_slices_report.json").read_text(encoding="utf-8"))
         e8 = json.loads((root / "results" / "tables" / "e8_phase8_master_slo_verdict.json").read_text(encoding="utf-8"))
         p7 = json.loads((root / "results" / "tables" / "phase7_pentest_report.json").read_text(encoding="utf-8"))
+        e11 = json.loads((root / "results" / "tables" / "e11_v2_vs_v1_locked_test_report.json").read_text(encoding="utf-8"))
+
+        e11_bal = e11["splits"]["test_balanced"]["routing"]
+        e11_skw = e11["splits"]["test_skewed"]["routing"]
+        e11_sop = e11["sop_rag_totals_450"]
 
         json_checks = [
             f"{e9['benchmarks']['pii_final_100']['micro_recall']['point'] * 100:.2f}%",
@@ -685,6 +729,13 @@ def gate_7_cross_doc_json_parity_and_structure(root: Path = PROJECT_ROOT) -> dic
             str(e8["step83"]["probes_passed"]),
             f"{p7['owasp_findings']['route_auth_sweep']['checked_unauth_401']}/{p7['owasp_findings']['route_auth_sweep']['checked_unauth_401']}",
             f"{p7['owasp_findings']['contract_sync']['frontend_paths_checked']}/{p7['owasp_findings']['contract_sync']['frontend_paths_checked']}",
+            f"{e11_bal['v2_1_Full_CRS']['macro_f1']['point'] * 100:.2f}%",
+            f"{e11_skw['v2_1_Full_CRS']['macro_f1']['point'] * 100:.2f}%",
+            f"{e11_bal['paired_contrasts']['v2_1_vs_b4_svc']['mcnemar_p_holm']:.4f}",
+            f"{e11_bal['known_vs_unseen_slices']['zero_day_ood_auroc']:.4f}",
+            f"{e11_bal['known_vs_unseen_slices']['total_unseen_catch_rate'] * 100:.2f}%",
+            f"{e11_skw['v2_1_Full_CRS']['auto_routed_accuracy'] * 100:.2f}%",
+            f"{e11_sop['total_valid_citations']}/{e11_sop['total_citations']}",
         ]
         missing_live = [tok for tok in json_checks if tok not in combined]
         if missing_live:
@@ -692,7 +743,7 @@ def gate_7_cross_doc_json_parity_and_structure(root: Path = PROJECT_ROOT) -> dic
 
         ch4 = texts["ch4"]
         missing_rqs = [f"RQ{i}" for i in range(1, 6) if f"RQ{i}" not in ch4]
-        missing_secs = [f"4.{i}" for i in range(1, 11) if not re.search(rf"\b4\.{i}\b", ch4)]
+        missing_secs = [f"4.{i}" for i in range(1, 12) if not re.search(rf"\b4\.{i}\b", ch4)]
         if missing_rqs:
             errors.append(f"CH4_MISSING_RQS:{missing_rqs}")
         if missing_secs:
@@ -701,7 +752,7 @@ def gate_7_cross_doc_json_parity_and_structure(root: Path = PROJECT_ROOT) -> dic
             errors.append("CH4_MISSING_THREATS_TO_VALIDITY")
 
         viva = texts["viva"]
-        missing_qs = [f"Q{i}" for i in range(1, 31) if not re.search(rf"\bQ{i}\b", viva)]
+        missing_qs = [f"Q{i}" for i in range(1, 36) if not re.search(rf"\bQ{i}\b", viva)]
         if missing_qs:
             errors.append(f"VIVA_MISSING_QS:{missing_qs}")
         if not ("0:00" in viva and "5:00" in viva):
@@ -713,8 +764,8 @@ def gate_7_cross_doc_json_parity_and_structure(root: Path = PROJECT_ROOT) -> dic
     if missing_tex:
         errors.append(f"MISSING_TEX:{missing_tex}")
 
-    # Cross-doc test-count sync guard (fail closed on stale 847/811/875 headline drift)
-    expected_total_pair = ("891", "855")
+    # Cross-doc test-count sync guard (fail closed on stale v1 headline counts in current-version docs)
+    expected_total_triple = ("977", "935", "42")
     stale_doc_counts: list[str] = []
     sync_docs = (
         "README.md",
@@ -728,10 +779,19 @@ def gate_7_cross_doc_json_parity_and_structure(root: Path = PROJECT_ROOT) -> dic
         if not dp.is_file():
             continue
         dtxt = dp.read_text(encoding="utf-8")
-        if expected_total_pair[0] not in dtxt or expected_total_pair[1] not in dtxt:
-            stale_doc_counts.append(f"{rel}:missing_{expected_total_pair[0]}_{expected_total_pair[1]}")
-        for stale in ("847", "811", "875"):
-            if re.search(rf"\b{stale}\b", dtxt):
+        # Scope stale-count checks to the active v2.0.0 release section for historical-log docs
+        # so authentic v1.0.0 archive entries remain preserved verbatim.
+        if rel == "CHANGELOG.md" and "## [1.0.0]" in dtxt:
+            active_txt = dtxt.split("## [1.0.0]", 1)[0]
+        elif rel == "docs/PHASE10_CONTRACT.md" and "## Phase 11" in dtxt:
+            active_txt = dtxt.split("## Phase 11", 1)[1]
+        else:
+            active_txt = dtxt
+        for req_num in expected_total_triple:
+            if req_num not in active_txt:
+                stale_doc_counts.append(f"{rel}:missing_{req_num}")
+        for stale in ("891", "855", "875", "847", "811"):
+            if re.search(rf"\b{stale}\b", active_txt):
                 stale_doc_counts.append(f"{rel}:stale_{stale}")
     if stale_doc_counts:
         errors.append(f"STALE_TEST_COUNTS:{stale_doc_counts}")
@@ -741,6 +801,7 @@ def gate_7_cross_doc_json_parity_and_structure(root: Path = PROJECT_ROOT) -> dic
         "passed": len(errors) == 0,
         "parity_tokens_checked": len(REQUIRED_PARITY_TOKENS),
         "latex_tables_present": len(LATEX_CHAPTER4_FILES) - len(missing_tex),
+        "latex_tables_expected": len(LATEX_CHAPTER4_FILES),
         "errors": errors,
     }
 
@@ -925,7 +986,7 @@ def gate_11_launcher_offline_preflight_and_hardened_smoke(
     *,
     skip_smoke: bool = False,
 ) -> dict[str, Any]:
-    """Gate 11: Run launcher --check-only and (unless --skip-smoke) --smoke-test --hardened offline."""
+    """Gate 11: Run launcher --check-only --engine v2 and (unless --skip-smoke) dual-engine hardened smoke tests."""
     errors: list[str] = []
     env = os.environ.copy()
     env["HF_HUB_OFFLINE"] = "1"
@@ -933,7 +994,7 @@ def gate_11_launcher_offline_preflight_and_hardened_smoke(
     launcher = str(root / "scripts" / "run_complaint_pulse.py")
 
     chk = subprocess.run(
-        [sys.executable, launcher, "--check-only"],
+        [sys.executable, launcher, "--check-only", "--engine", "v2"],
         cwd=str(root),
         env=env,
         capture_output=True,
@@ -944,26 +1005,42 @@ def gate_11_launcher_offline_preflight_and_hardened_smoke(
     if not preflight_ok:
         errors.append(f"PREFLIGHT_FAILED:rc={chk.returncode}")
 
-    smoke_ok = False
+    smoke_v1_ok: bool | None = None
+    smoke_v2_ok: bool | None = None
     if not skip_smoke:
-        smk = subprocess.run(
-            [sys.executable, launcher, "--smoke-test", "--hardened"],
+        smk1 = subprocess.run(
+            [sys.executable, launcher, "--smoke-test", "--hardened", "--engine", "v1"],
             cwd=str(root),
             env=env,
             capture_output=True,
             text=True,
             check=False,
         )
-        smoke_ok = smk.returncode == 0 and "SMOKE_TEST_PASSED" in smk.stdout
-        if not smoke_ok:
-            errors.append(f"SMOKE_TEST_FAILED:rc={smk.returncode}")
+        smoke_v1_ok = smk1.returncode == 0 and "SMOKE_TEST_PASSED" in smk1.stdout
+        if not smoke_v1_ok:
+            errors.append(f"SMOKE_V1_FAILED:rc={smk1.returncode}")
 
+        smk2 = subprocess.run(
+            [sys.executable, launcher, "--smoke-test", "--hardened", "--engine", "v2"],
+            cwd=str(root),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        smoke_v2_ok = smk2.returncode == 0 and "SMOKE_TEST_PASSED" in smk2.stdout
+        if not smoke_v2_ok:
+            errors.append(f"SMOKE_V2_FAILED:rc={smk2.returncode}")
+
+    smoke_ok = None if skip_smoke else (bool(smoke_v1_ok) and bool(smoke_v2_ok))
     return {
         "gate": "launcher_offline_preflight_and_hardened_smoke",
-        "passed": preflight_ok and (skip_smoke or smoke_ok),
+        "passed": preflight_ok and (skip_smoke or bool(smoke_ok)),
         "preflight_ok": preflight_ok,
         "smoke_skipped": skip_smoke,
-        "smoke_ok": None if skip_smoke else smoke_ok,
+        "smoke_v1_ok": smoke_v1_ok,
+        "smoke_v2_ok": smoke_v2_ok,
+        "smoke_ok": smoke_ok,
         "errors": errors,
     }
 
@@ -1038,7 +1115,7 @@ def gate_12_static_ast_and_requirements_coverage_clean(root: Path = PROJECT_ROOT
 
 
 def gate_13_changelog_v1_0_0_present_and_consistent(root: Path = PROJECT_ROOT) -> dict[str, Any]:
-    """Gate 13: Verify CHANGELOG.md Keep-a-Changelog [1.0.0], 4 Step 8.3 AppSec fixes, and sealed KPIs."""
+    """Gate 13: Verify CHANGELOG.md Keep-a-Changelog [2.0.0] and [1.0.0], 4 AppSec fixes, and sealed KPIs."""
     cl_path = root / "CHANGELOG.md"
     errors: list[str] = []
     if not cl_path.is_file():
@@ -1048,6 +1125,8 @@ def gate_13_changelog_v1_0_0_present_and_consistent(root: Path = PROJECT_ROOT) -
             "errors": ["MISSING:CHANGELOG.md"],
         }
     txt = cl_path.read_text(encoding="utf-8")
+    if "## [2.0.0]" not in txt:
+        errors.append("MISSING_V2_0_0_HEADER")
     if "## [1.0.0]" not in txt:
         errors.append("MISSING_V1_0_0_HEADER")
     for section in ("### Added", "### Security"):
@@ -1056,7 +1135,25 @@ def gate_13_changelog_v1_0_0_present_and_consistent(root: Path = PROJECT_ROOT) -
     missing_fixes = [fid for fid in APPSEC_FUZZER_FIX_IDS if fid not in txt]
     if missing_fixes:
         errors.append(f"MISSING_APPSEC_FIXES:{missing_fixes}")
-    required_cl_tokens = ("100.00%", "99.74%", "81.78%", "89.78%", "94.63%", "95.38%", "34.61%", "29.95%", "0.3758", "891")
+    required_cl_tokens = (
+        "100.00%",
+        "99.74%",
+        "81.78%",
+        "89.78%",
+        "94.63%",
+        "95.38%",
+        "34.61%",
+        "29.95%",
+        "0.3758",
+        "6.3267",
+        "83.72%",
+        "89.68%",
+        "97.62%",
+        "672/672",
+        "977",
+        "935",
+        "42",
+    )
     missing_kpis = [tok for tok in required_cl_tokens if tok not in txt]
     if missing_kpis:
         errors.append(f"MISSING_CHANGELOG_KPIS:{missing_kpis}")
@@ -1066,6 +1163,8 @@ def gate_13_changelog_v1_0_0_present_and_consistent(root: Path = PROJECT_ROOT) -
         "passed": len(errors) == 0,
         "line_count": len(txt.splitlines()),
         "appsec_fixes_verified": len(APPSEC_FUZZER_FIX_IDS) - len(missing_fixes),
+        "has_v2_0_0": "## [2.0.0]" in txt,
+        "has_v1_0_0": "## [1.0.0]" in txt,
         "errors": errors,
     }
 
@@ -1125,7 +1224,7 @@ def _render_summary_markdown(manifest: dict[str, Any]) -> str:
         status = "PASS" if gate["passed"] else "FAIL"
         name = gate["gate"]
         if name == "model_manifests_intact":
-            note = f"{gate['phase1_to_5_verified']}/{gate['phase1_to_5_expected']} models, {gate['phase6_figures_verified']} Phase 6 figs"
+            note = f"{gate['phase1_to_5_verified']}/{gate['phase1_to_5_expected']} v1, {gate['v2_verified']}/{gate['v2_expected']} v2.1, {gate['phase6_figures_verified']} P6 figs"
         elif name == "locked_test_and_leakage_6_of_6":
             note = f"{gate['locked_verified_count']}/3 locked `0o444`, leakage={gate['leakage_status']}"
         elif name == "phase7_8_9_master_seals_green":
@@ -1137,7 +1236,7 @@ def _render_summary_markdown(manifest: dict[str, Any]) -> str:
         elif name == "zero_broken_links_and_balanced_fences":
             note = f"{gate['docs_checked']} docs, {len(gate['broken_links'])} broken, {len(gate['cdn_urls'])} CDN"
         elif name == "cross_doc_json_parity_and_structure":
-            note = f"{gate['parity_tokens_checked']} tokens, {gate['latex_tables_present']}/3 LaTeX tables"
+            note = f"{gate['parity_tokens_checked']} tokens, {gate['latex_tables_present']}/{gate['latex_tables_expected']} LaTeX tables"
         elif name == "zero_raw_pii_across_all_docs_and_tables":
             note = f"{gate['raw_tokens_scanned']} tokens scanned across {gate['files_scanned']} files, {gate['match_count']} matches"
         elif name == "machine_portability_zero_absolute_paths":
@@ -1145,7 +1244,7 @@ def _render_summary_markdown(manifest: dict[str, Any]) -> str:
         elif name == "secret_scan_large_file_and_repo_hygiene":
             note = f"placeholders={len(gate['placeholder_hits'])}, stray={len(gate['stray_files'])}, creds={len(gate['credential_hits'])}, >10MB={len(gate['large_files'])}"
         elif name == "launcher_offline_preflight_and_hardened_smoke":
-            note = f"preflight={gate['preflight_ok']}, smoke_skipped={gate['smoke_skipped']}, smoke_ok={gate['smoke_ok']}"
+            note = f"preflight={gate['preflight_ok']}, smoke_skipped={gate['smoke_skipped']}, v1={gate['smoke_v1_ok']}, v2={gate['smoke_v2_ok']}"
         elif name == "static_ast_and_requirements_coverage_clean":
             note = f"{gate['files_scanned']} py files, AST={gate['ast_violation_count']}, missing_deps={len(gate['undeclared_deps'])}, PIL={len(gate['pil_imports'])}"
         elif name == "changelog_v1_0_0_present_and_consistent":
