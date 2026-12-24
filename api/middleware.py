@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from api.config import APISettings
+from api.security import check_mass_assignment, validate_json_structure
 from core.observability import correlation_context, scrub_pii_recursive
 
 _SAFE_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -23,19 +24,22 @@ _SAFE_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _COMMON_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
-    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+    (b"referrer-policy", b"no-referrer"),
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
-    (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+    (b"server", b"nexora-gateway"),
 )
 
 API_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     *_COMMON_SECURITY_HEADERS,
-    (b"cache-control", b"no-store"),
+    (b"cache-control", b"no-store, no-cache, must-revalidate, max-age=0"),
+    (b"pragma", b"no-cache"),
     (
         b"content-security-policy",
         b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        b"img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+        b"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+        b"object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
     ),
 )
 
@@ -45,14 +49,23 @@ SPA_HTML_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (
         b"content-security-policy",
         b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        b"img-src 'self' data:; connect-src 'self'; font-src 'self'; "
-        b"object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        b"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+        b"object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
     ),
 )
 
 SPA_ASSET_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     *_COMMON_SECURITY_HEADERS,
     (b"cache-control", b"public, max-age=31536000, immutable"),
+)
+
+_MASS_ASSIGN_PROTECTED_PREFIXES: tuple[str, ...] = (
+    "/api/auth/login",
+    "/api/v1/auth/login",
+    "/api/intake",
+    "/api/v1/intake",
+    "/api/tickets/",
+    "/api/v1/tickets/",
 )
 
 # Backward-compatible export for existing tests/callers expecting OWASP_SECURITY_HEADERS
@@ -185,6 +198,7 @@ class AppSecASGIMiddleware:
         headers: list[tuple[bytes, bytes]] = [
             (b"content-type", b"application/json"),
             (b"x-request-id", request_id.encode("ascii", errors="ignore")),
+            (b"x-correlation-id", request_id.encode("ascii", errors="ignore")),
             *API_SECURITY_HEADERS,
             *(extra_headers or []),
         ]
@@ -338,6 +352,37 @@ class AppSecASGIMiddleware:
                 if not message.get("more_body", False):
                     break
 
+            # 5b. JSON nesting-depth / array-length DoS bomb guard & mass-assignment firewall
+            ct_val = raw_headers.get(b"content-type", "").split(";", 1)[0].strip().lower()
+            full_raw = b"".join(m.get("body", b"") for m in replay_messages)
+            if ct_val == "application/json" and full_raw.strip():
+                try:
+                    parsed_json = json.loads(full_raw.decode("utf-8"))
+                except Exception:
+                    parsed_json = None
+                if parsed_json is not None:
+                    struct_ok, struct_reason = validate_json_structure(parsed_json, max_depth=12, max_array_len=500)
+                    if not struct_ok:
+                        await self._send_json_error(
+                            send,
+                            status.HTTP_400_BAD_REQUEST,
+                            "JSON_STRUCTURE_LIMIT",
+                            struct_reason,
+                            request_id,
+                        )
+                        return
+                    if any(path.startswith(pfx) for pfx in _MASS_ASSIGN_PROTECTED_PREFIXES):
+                        bad_key = check_mass_assignment(parsed_json)
+                        if bad_key is not None:
+                            await self._send_json_error(
+                                send,
+                                status.HTTP_400_BAD_REQUEST,
+                                "MASS_ASSIGNMENT_BLOCKED",
+                                f"Forbidden privilege/integrity field '{bad_key}' rejected.",
+                                request_id,
+                            )
+                            return
+
             msg_idx = 0
 
             async def _replay_receive() -> dict[str, Any]:
@@ -364,6 +409,8 @@ class AppSecASGIMiddleware:
                 existing_keys = {k.lower() for k, _ in hdrs}
                 if b"x-request-id" not in existing_keys:
                     hdrs.append((b"x-request-id", request_id.encode("ascii", errors="ignore")))
+                if b"x-correlation-id" not in existing_keys:
+                    hdrs.append((b"x-correlation-id", request_id.encode("ascii", errors="ignore")))
                 for hk, hv in header_profile:
                     if hk not in existing_keys:
                         hdrs.append((hk, hv))

@@ -25,6 +25,8 @@ from api.auth import (
     create_hs256_jwt,
     enforce_department_access,
     get_current_officer,
+    hash_password_pbkdf2,
+    password_hash_needs_upgrade,
     require_triage_admin,
     revoke_token_in_sqlite,
     verify_password_pbkdf2,
@@ -59,6 +61,9 @@ from api.security import (
     clear_failed_logins_db,
     record_failed_login_db,
     register_active_session,
+    revoke_all_user_sessions,
+    revoke_session_by_jti,
+    validate_attachment_safety,
     verify_bridge_signature_nonce,
 )
 from api.state import (
@@ -469,6 +474,22 @@ def create_app(
             assert spec is not None and db_row is not None
             state.login_tracker.record_success(uname)
             db_oid = int(db_row["officer_id"])
+            # Transparently upgrade legacy < 310k-iteration PBKDF2 hashes on successful login
+            if password_hash_needs_upgrade(str(db_row["password_hash"])):
+                try:
+                    new_hash = hash_password_pbkdf2(payload.password)
+                    execute_write_with_retry(
+                        state.pool.get_writer(),
+                        lambda c: c.execute(
+                            "UPDATE officers SET password_hash = ? WHERE officer_id = ?;",
+                            (new_hash, db_oid),
+                        ),
+                        config=state.ops_config,
+                        tracker=state.retry_tracker,
+                    )
+                except Exception:
+                    pass
+            user_agent = str(request.headers.get("User-Agent", ""))[:200]
             token, token_jti, token_exp = create_hs256_jwt(officer=spec, db_officer_id=db_oid, settings=cfg)
             state.record_security_audit(
                 action_type="AUTH_LOGIN_SUCCESS",
@@ -491,6 +512,9 @@ def create_app(
                             username=spec["username"],
                             officer_id=spec["officer_code"],
                             expires_at=token_exp,
+                            role=str(spec["role"]),
+                            client_ip=client_ip,
+                            user_agent=user_agent,
                         ),
                         record_login_event(
                             c,
@@ -573,6 +597,7 @@ def create_app(
             execute_write_with_retry(
                 w,
                 lambda c: (
+                    revoke_session_by_jti(c, officer.jti, reason="USER_LOGOUT"),
                     c.execute("DELETE FROM active_sessions WHERE jti = ?;", (officer.jti,)),
                     record_audit_event(
                         c,
@@ -592,8 +617,50 @@ def create_app(
             pass
         return {"logged_out": True, "request_id": rid}
 
+    @app.post("/api/v1/auth/logout-all")
+    @app.post("/api/auth/logout-all")
+    async def auth_logout_all(
+        request: Request,
+        officer: AuthenticatedOfficer = Depends(get_current_officer),
+    ) -> dict[str, Any]:
+        state: AppState = request.app.state.app_state
+        rid = getattr(request.state, "request_id", None)
+        w = state.pool.get_writer()
+        revoked_count = execute_write_with_retry(
+            w,
+            lambda c: revoke_all_user_sessions(c, officer.username, reason="LOGOUT_ALL"),
+            config=state.ops_config,
+            tracker=state.retry_tracker,
+        )
+        state.mark_jti_revoked(officer.jti)
+        try:
+            role_lbl = ROLE_DISPLAY_NAMES.get(officer.role, officer.full_name)
+            execute_write_with_retry(
+                w,
+                lambda c: (
+                    c.execute("DELETE FROM active_sessions WHERE username = ?;", (officer.username,)),
+                    record_audit_event(
+                        c,
+                        actor_name=officer.full_name,
+                        actor_role=role_lbl,
+                        event_type="ALL_SESSIONS_REVOKED",
+                        target_id=officer.username,
+                        target_dept=officer.department or "ALL",
+                        outcome="SUCCESS",
+                        summary=f"{officer.full_name} revoked all active sessions ({revoked_count} terminated)",
+                        metadata={"revoked_count": int(revoked_count)},
+                    ),
+                ),
+                config=state.ops_config,
+                tracker=state.retry_tracker,
+            )
+        except Exception:
+            pass
+        return {"logged_out_all": True, "revoked_count": int(revoked_count), "request_id": rid}
+
     @app.post("/api/v1/intake/email", response_model=LiveIntakeResponse)
     @app.post("/api/intake/email", response_model=LiveIntakeResponse)
+    @app.post("/api/intake", response_model=LiveIntakeResponse)
     async def intake_email(
         payload: EmailIntakeRequest,
         request: Request,
@@ -601,10 +668,16 @@ def create_app(
         x_nexora_timestamp: str | None = Header(default=None, alias="X-Nexora-Timestamp"),
         x_nexora_nonce: str | None = Header(default=None, alias="X-Nexora-Nonce"),
         x_nexora_signature: str | None = Header(default=None, alias="X-Nexora-Signature"),
+        x_bridge_timestamp: str | None = Header(default=None, alias="X-Bridge-Timestamp"),
+        x_bridge_nonce: str | None = Header(default=None, alias="X-Bridge-Nonce"),
+        x_bridge_signature: str | None = Header(default=None, alias="X-Bridge-Signature"),
     ) -> Any:
         state: AppState = request.app.state.app_state
         rid = getattr(request.state, "request_id", None)
         raw_body = await request.body()
+        eff_ts = x_bridge_timestamp or x_nexora_timestamp
+        eff_nc = x_bridge_nonce or x_nexora_nonce
+        eff_sig = x_bridge_signature or x_nexora_signature
 
         # Dual authentication: valid Admin Bearer JWT OR valid HMAC-SHA256 NexoraMail bridge signature
         auth_actor_name = "NexoraMail Bridge"
@@ -647,7 +720,7 @@ def create_app(
             hmac_ok, hmac_reason = execute_write_with_retry(
                 state.pool.get_writer(),
                 lambda c: verify_bridge_signature_nonce(
-                    c, raw_body, x_nexora_timestamp, x_nexora_nonce, x_nexora_signature
+                    c, raw_body, eff_ts, eff_nc, eff_sig
                 ),
                 config=state.ops_config,
                 tracker=state.retry_tracker,
@@ -683,6 +756,26 @@ def create_app(
 
         idem_k = validate_idempotency_key(idempotency_key)
         req_sha = compute_canonical_request_sha256(payload.model_dump())
+        # Strict attachment, path-traversal, BiDi spoofing, double-ext & magic-byte firewall
+        if payload.attachment_name or payload.attachment_content_b64:
+            import base64 as _b64
+
+            raw_att_bytes: bytes | None = None
+            if payload.attachment_content_b64:
+                try:
+                    raw_att_bytes = _b64.b64decode(payload.attachment_content_b64.encode("ascii"), validate=True)
+                except Exception:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail={"code": "UNSAFE_ATTACHMENT", "message": "Malformed base64 attachment payload."},
+                    )
+            att_ok, att_reason, _att_clean = validate_attachment_safety(payload.attachment_name, raw_att_bytes)
+            if not att_ok:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail={"code": "UNSAFE_ATTACHMENT", "message": att_reason},
+                )
+
         endpoint = "/api/v1/intake/email"
 
         idem_acquired = False

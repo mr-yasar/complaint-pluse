@@ -42,19 +42,21 @@ class APISettings:
     registry_dir: Path = PROJECT_ROOT / "results" / "models" / "registry"
     jwt_secret_key: str = ""
     jwt_issuer: str = "complaint-pulse"
-    jwt_audience: str = "nexora-officers"
+    jwt_audience: str = "complaint-pulse-api"
     jwt_ttl_minutes: int = 240
     idle_timeout_minutes: int = 30
     jwt_clock_skew_seconds: int = 5
     max_failed_logins: int = 5
     lockout_seconds: int = 300
     cors_allow_origins: tuple[str, ...] = (
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8080",
+        "http://localhost:8080",
     )
-    max_request_body_bytes: int = 100 * 1024
+    max_request_body_bytes: int = 1024 * 1024
     max_batch_items: int = 64
-    rate_limit_requests: int = 120
+    rate_limit_requests: int = 240
     rate_limit_window_seconds: int = 60
     enable_rate_limit: bool = True
     inference_workers: int = 4
@@ -93,7 +95,9 @@ class APISettings:
             raise ValueError("APISettings.allowed_hosts must be a non-empty tuple of hostnames.")
         object.__setattr__(self, "allowed_hosts", tuple(str(h).strip().lower() for h in self.allowed_hosts))
         if self.jwt_secret_key == "":
-            object.__setattr__(self, "jwt_secret_key", secrets.token_hex(32))
+            from api.crypto_vault import get_jwt_secret
+
+            object.__setattr__(self, "jwt_secret_key", get_jwt_secret())
         elif not isinstance(self.jwt_secret_key, str) or len(self.jwt_secret_key) < 32:
             raise ValueError("APISettings.jwt_secret_key must be a string with length >= 32 chars.")
         if not self.jwt_issuer.strip() or not self.jwt_audience.strip():
@@ -119,7 +123,10 @@ class APISettings:
     @classmethod
     def from_env(cls) -> APISettings:
         env_secret = os.environ.get("CP_JWT_SECRET", "")
-        raw_origins = os.environ.get("CP_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+        raw_origins = os.environ.get(
+            "CP_CORS_ORIGINS",
+            "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://localhost:8080",
+        )
         origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip())
         raw_hosts = os.environ.get("CP_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver")
         hosts = tuple(h.strip().lower() for h in raw_hosts.split(",") if h.strip())

@@ -13,11 +13,13 @@ import urllib.request
 import uuid
 from typing import Any
 
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from api.crypto_vault import get_bridge_hmac_secret  # noqa: E402
+
 CP = "http://127.0.0.1:8000"
-BRIDGE_SECRET = (
-    os.environ.get("NEXORA_BRIDGE_SECRET", "").strip()
-    or "nexora-local-dev-bridge-secret-change-in-prod-2026"
-).encode("utf-8")
+BRIDGE_SECRET = get_bridge_hmac_secret()
 
 ACCOUNTS = [
     ("triage_admin", "Nexora!Admin2026", None),

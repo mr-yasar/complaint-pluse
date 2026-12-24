@@ -24,6 +24,7 @@ interface AppShellProps {
   onSelectTab: (tab: NavTab) => void;
   ready: ReadyStatus | null;
   onRefresh: () => void;
+  onOpenPalette?: () => void;
   children: ReactNode;
 }
 
@@ -50,7 +51,7 @@ const TAB_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   },
 };
 
-export function AppShell({ activeTab, onSelectTab, ready, onRefresh, children }: AppShellProps) {
+export function AppShell({ activeTab, onSelectTab, ready, onRefresh, onOpenPalette, children }: AppShellProps) {
   const { officer, isAdmin, remainingSeconds, logout } = useAuth();
   const [istClock, setIstClock] = useState<string>(() => formatIstClock());
   const [menuOpen, setMenuOpen] = useState(false);
@@ -182,7 +183,7 @@ export function AppShell({ activeTab, onSelectTab, ready, onRefresh, children }:
               data-testid="engine-version-badge"
               className="rounded-md bg-slate-800 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300"
             >
-              {ready?.engine_version === 'v2' ? 'v2.1 • 6-Dept' : 'v2.1 Live'}
+              {ready?.engine_version ? 'v3.7 • 6 Dept' : 'v3.7 • 6 Dept'}
             </span>
           </div>
           <div className="mt-1.5 flex items-center justify-between">
@@ -194,7 +195,7 @@ export function AppShell({ activeTab, onSelectTab, ready, onRefresh, children }:
 
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 shadow-sm">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/85 px-6 shadow-sm backdrop-blur-md">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <span>{pageMeta.title}</span>
@@ -206,8 +207,22 @@ export function AppShell({ activeTab, onSelectTab, ready, onRefresh, children }:
           </div>
 
           <div className="flex items-center gap-2.5 text-xs">
+            {onOpenPalette && (
+              <button
+                type="button"
+                aria-label="Open Command Palette"
+                onClick={onOpenPalette}
+                className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/90 px-2.5 py-1 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100 sm:inline-flex"
+              >
+                <span>Commands</span>
+                <kbd className="rounded border border-slate-300 bg-white px-1 py-0.5 font-mono text-[10px] text-slate-500">
+                  Ctrl+K
+                </kbd>
+              </button>
+            )}
+
             <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 sm:inline-flex">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />
+              <span className="radar-dot" aria-hidden="true" />
               LIVE • REAL-TIME
             </span>
 
@@ -282,7 +297,7 @@ export function AppShell({ activeTab, onSelectTab, ready, onRefresh, children }:
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 overflow-y-auto p-6">{children}</main>
+        <main key={activeTab} className="anim-page-in min-w-0 flex-1 overflow-y-auto p-6">{children}</main>
       </div>
     </div>
   );

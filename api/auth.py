@@ -28,8 +28,16 @@ ROLE_PAYMENT: str = "ROLE_PAYMENT"
 ROLE_NON_IT: str = "ROLE_NON_IT"
 ROLE_TRIAGE_ADMIN: str = "ROLE_TRIAGE_ADMIN"
 
-PBKDF2_ITERATIONS: int = 200_000
+PBKDF2_ITERATIONS: int = 310_000
 _PBKDF2_PREFIX: str = "pbkdf2_sha256"
+
+
+def password_hash_needs_upgrade(stored_hash: str) -> bool:
+    try:
+        prefix, iter_s, _salt_hex, _dk_hex = str(stored_hash).split("$", 3)
+        return prefix != _PBKDF2_PREFIX or int(iter_s) < PBKDF2_ITERATIONS
+    except Exception:
+        return True
 
 # Seeded Nexora officer definitions (7 accounts: 1 Admin + 6 Native Department Officers)
 SEEDED_OFFICERS: tuple[dict[str, Any], ...] = (
@@ -231,8 +239,11 @@ def verify_hs256_jwt(
 
     now = int(time.time()) if now_ts is None else int(now_ts)
     skew = int(settings.jwt_clock_skew_seconds)
+    iat = int(payload["iat"])
     nbf = int(payload["nbf"])
     exp = int(payload["exp"])
+    if iat > now + 30:
+        raise ValueError("JWT iat is in the future.")
     if now + skew < nbf:
         raise ValueError("JWT not yet valid.")
     if now - skew >= exp:
@@ -331,6 +342,13 @@ def revoke_token_in_sqlite(
 
 def get_current_officer(request: Request) -> AuthenticatedOfficer:
     state = request.app.state.app_state
+    # Reject JWTs passed via URL query string (OWASP ASVS V3.5.3)
+    if request.query_params.get("token") or request.query_params.get("access_token"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Query-string tokens are forbidden; use Authorization Bearer header.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     auth_header = request.headers.get("Authorization", "")
     if not auth_header.startswith("Bearer "):
         raise HTTPException(

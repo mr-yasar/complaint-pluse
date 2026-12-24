@@ -24,6 +24,7 @@ class EmailIntakeRequest(BaseModel):
     active_spike_level: str = Field(default="NONE", max_length=32)
     attachment_name: str | None = Field(default=None, max_length=256)
     attachment_notes: str | None = Field(default=None, max_length=2000)
+    attachment_content_b64: str | None = Field(default=None, max_length=2_000_000)
 
 
 class StageTimingsMs(BaseModel):

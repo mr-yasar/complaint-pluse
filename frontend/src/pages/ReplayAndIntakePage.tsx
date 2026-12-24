@@ -205,7 +205,7 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
               {status?.embedding_model ?? 'all-MiniLM-L6-v2 • CPU'}
             </div>
             <div className="mt-0.5 text-[11px] text-slate-500">
-              {status?.engine_mode ?? 'v2.1 Enterprise (6 Depts)'}
+              {status?.engine_mode ?? 'v3.7 Enterprise (6 Depts)'}
             </div>
           </div>
         </div>

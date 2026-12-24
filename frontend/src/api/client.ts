@@ -1,4 +1,5 @@
 import type {
+  ActiveSessionItem,
   ActivityFeedResponse,
   AuditLogResponse,
   AuditVerifyResponse,
@@ -11,6 +12,7 @@ import type {
   DraftDecisionResponse,
   DriftHistoryResponse,
   DriftReport,
+  EnterpriseSecurityPosture,
   EnterpriseTicket,
   EnterpriseTicketListResponse,
   GovernanceOverviewResponse,
@@ -27,6 +29,7 @@ import type {
   RetrainResponse,
   RevealSenderResponse,
   RollbackResponse,
+  RotatePiiKeyResponse,
   SimulateBurstResponse,
   SopCatalogResponse,
   SpikeListResponse,
@@ -585,6 +588,8 @@ export class ComplaintPulseClient {
       status?: string | null;
       search?: string | null;
       ticket_ids?: number[] | null;
+      unmask?: boolean;
+      manual_toggle?: boolean;
       include_original_sender?: boolean;
       limit?: number;
     },
@@ -596,7 +601,8 @@ export class ComplaintPulseClient {
     if (params.status && params.status !== 'ALL') sp.set('status', params.status);
     if (params.search && params.search.trim()) sp.set('search', params.search.trim());
     if (params.ticket_ids && params.ticket_ids.length > 0) sp.set('ticket_ids', params.ticket_ids.join(','));
-    if (params.include_original_sender) sp.set('include_original_sender', 'true');
+    if (params.unmask || params.include_original_sender) sp.set('unmask', 'true');
+    if (params.manual_toggle) sp.set('manual_toggle', 'true');
     sp.set('limit', String(params.limit ?? 150));
     return this.requestJson<EnterpriseTicketListResponse>('GET', `/api/tickets?${sp.toString()}`, { signal });
   }
@@ -605,7 +611,7 @@ export class ComplaintPulseClient {
     ticketId: number,
     includeOriginalSender = false,
     signal?: AbortSignal,
-  ): Promise<CachedResponse<EnterpriseTicket & { masked_body?: string; audit_events?: StructuredAuditEvent[] }>> {
+  ): Promise<CachedResponse<EnterpriseTicket & { masked_body?: string; audit_events?: StructuredAuditEvent[]; internal_sop_runbook?: Record<string, unknown>; employee_guidance?: Record<string, unknown> }>> {
     const qs = includeOriginalSender ? '?include_original_sender=true' : '';
     return this.requestJson('GET', `/api/tickets/${ticketId}${qs}`, { signal });
   }
@@ -753,6 +759,42 @@ export class ComplaintPulseClient {
     memoryId: string,
   ): Promise<CachedResponse<{ revoked: boolean; id: string; target_department: string; remaining_entries: number }>> {
     return this.requestJson('DELETE', `/api/governance/feedback-memory/${encodeURIComponent(memoryId)}`);
+  }
+
+  getSecurityPosture(signal?: AbortSignal): Promise<CachedResponse<EnterpriseSecurityPosture>> {
+    return this.requestJson<EnterpriseSecurityPosture>('GET', '/api/governance/security-posture', { signal });
+  }
+
+  rotatePiiKey(): Promise<CachedResponse<RotatePiiKeyResponse>> {
+    return this.requestJson<RotatePiiKeyResponse>('POST', '/api/governance/rotate-pii-key');
+  }
+
+  listActiveSessions(signal?: AbortSignal): Promise<CachedResponse<{ items: ActiveSessionItem[]; count: number }>> {
+    return this.requestJson<{ items: ActiveSessionItem[]; count: number }>('GET', '/api/governance/sessions', { signal });
+  }
+
+  revokeSession(jti: string): Promise<CachedResponse<{ revoked: boolean; jti: string; revoked_at: string }>> {
+    return this.requestJson<{ revoked: boolean; jti: string; revoked_at: string }>(
+      'DELETE',
+      `/api/governance/sessions/${encodeURIComponent(jti)}`,
+    );
+  }
+
+  async downloadSecurityReport(): Promise<void> {
+    const token = this.getToken();
+    const res = await fetch(`${this.baseUrl}/api/governance/security-report`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw await this.parseError(res);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'complaint_pulse_security_compliance.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   }
 }
 

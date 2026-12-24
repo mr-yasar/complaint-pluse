@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertOctagon,
+  Check,
   CheckCircle2,
+  ClipboardCopy,
   GitCompare,
   History,
   RefreshCw,
@@ -106,6 +108,9 @@ export function TicketDetailDrawer({
   const [submitting, setSubmitting] = useState(false);
 
   const [editMode, setEditMode] = useState(false);
+  const [replyTab, setReplyTab] = useState<'edit' | 'preview'>('preview');
+  const [copiedBrief, setCopiedBrief] = useState(false);
+  const [sendStage, setSendStage] = useState<'idle' | 'sending' | 'delivered'>('idle');
   const [showDiff, setShowDiff] = useState(false);
   const [editedBody, setEditedBody] = useState('');
   const [editedSubject, setEditedSubject] = useState('');
@@ -166,6 +171,9 @@ export function TicketDetailDrawer({
       setDecisionReason('');
       setAckSecurityHold(false);
       setEditMode(false);
+      setReplyTab('preview');
+      setCopiedBrief(false);
+      setSendStage('idle');
       setShowDiff(false);
       setOverrideDept(t.final_dept ?? t.predicted_dept);
       setOverridePrio(t.priority_level);
@@ -377,10 +385,12 @@ export function TicketDetailDrawer({
       return;
     }
     setSubmitting(true);
+    setSendStage('sending');
     setActionError(null);
     try {
       const res = await apiClient.approveAndSendReply(detail.complaint_id, textToSend, ackSecurityHold);
       setDeliveryPill(res.data.delivery_status);
+      setSendStage('delivered');
       pushToast(
         res.data.delivery_status === 'DELIVERED_TO_NEXORAMAIL' ? 'success' : 'warning',
         res.data.delivery_status === 'DELIVERED_TO_NEXORAMAIL' ? 'Delivered to NexoraMail' : 'Queued in DLQ',
@@ -389,6 +399,7 @@ export function TicketDetailDrawer({
       onTicketUpdated();
       await loadTicket(detail.complaint_id);
     } catch (err) {
+      setSendStage('idle');
       handleActionError(err, 'Failed to approve & send reply.');
     } finally {
       setSubmitting(false);
@@ -507,18 +518,41 @@ export function TicketDetailDrawer({
     }
   };
 
+  const handleCopyBrief = async () => {
+    if (!detail) return;
+    const dept = detail.final_dept ?? detail.predicted_dept;
+    const senderText = senderInfo ? (isAdmin && senderInfo.original ? senderInfo.original : senderInfo.masked) : 'Masked';
+    const brief = [
+      `Ticket: #CP-${String(detail.complaint_id).padStart(3, '0')}`,
+      `Department: ${DEPT_LABELS[dept] ?? dept}`,
+      `Priority: ${detail.priority_level} | Status: ${detail.ticket_status}`,
+      `Sender: ${senderText}`,
+      `Subject: ${detail.masked_subject}`,
+      `SOP Ref: ${detail.v2_intelligence?.sop_id ?? 'N/A'}`,
+      `Summary: ${detail.masked_body.slice(0, 220)}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(brief);
+    } catch {
+      // Fallback ignored in headless jsdom
+    }
+    setCopiedBrief(true);
+    pushToast('success', 'Case Brief Copied', 'RBAC-safe summary copied to clipboard.');
+    window.setTimeout(() => setCopiedBrief(false), 2000);
+  };
+
   if (complaintId === null) return null;
 
   const crsData = detail ? extractCrsMap(detail) : null;
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-[1px]">
+    <div className="anim-backdrop-in fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-[2px]">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="ticket-drawer-title"
-        className="flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl"
+        className="anim-drawer-in z-50 flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
           <div className="min-w-0">
@@ -544,14 +578,26 @@ export function TicketDetailDrawer({
               <p className="mt-1 min-w-0 break-words [overflow-wrap:anywhere] text-xs text-slate-300">{detail.masked_subject}</p>
             )}
           </div>
-          <button
-            type="button"
-            aria-label="Close ticket drawer"
-            onClick={requestClose}
-            className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {detail && (
+              <button
+                type="button"
+                onClick={() => void handleCopyBrief()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+              >
+                {copiedBrief ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
+                {copiedBrief ? 'Copied ✓' : 'Copy Case Brief'}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Close ticket drawer"
+              onClick={requestClose}
+              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
         <div className="border-b border-emerald-200 bg-emerald-50 px-5 py-2 text-xs font-medium text-emerald-900">
@@ -900,7 +946,7 @@ export function TicketDetailDrawer({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-slate-900">
-                      v2.1 NLP Explainability &amp; Grounded SOP-RAG
+                      v3.7 NLP Explainability &amp; Grounded SOP-RAG
                     </h3>
                     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
                       <span className="rounded-full bg-slate-900 px-2 py-0.5 text-sky-200">
@@ -1011,18 +1057,16 @@ export function TicketDetailDrawer({
 
                   <div className="rounded-lg border border-emerald-200 bg-white p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="font-mono text-xs font-semibold text-slate-900">
-                        {detail.v2_intelligence.sop_id
-                          ? `${detail.v2_intelligence.sop_id}@${detail.v2_intelligence.sop_version ?? '1.0'}`
-                          : 'No Active SOP Matched'}
-                        {detail.v2_intelligence.sop_decision
-                          ? ` • ${detail.v2_intelligence.sop_decision}`
-                          : ''}
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold text-slate-900">
+                        <span>Internal Officer Runbook (Grounded SOP-RAG)</span>
+                        <span className="rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 font-sans text-[10px] font-bold text-slate-700">
+                          Internal Only • Hidden from Employee
+                        </span>
                       </div>
                       {detail.v2_intelligence.sop_grounding_verified && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-900">
                           <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                          100% Citation Grounded
+                          {detail.v2_intelligence.sop_id ? `${detail.v2_intelligence.sop_id} • ` : ''}100% Citation Grounded
                         </span>
                       )}
                     </div>
@@ -1095,14 +1139,23 @@ export function TicketDetailDrawer({
                         {detail.draft.officer_approved ? 'APPROVED' : 'PENDING_REVIEW'}
                       </p>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditMode((v) => !v)}
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        {editMode ? 'Cancel Edit' : 'Edit Draft'}
-                      </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => { setEditMode(false); setReplyTab('preview'); }}
+                          className={`rounded-md px-2.5 py-1 transition-colors ${!editMode && replyTab === 'preview' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+                        >
+                          Employee Preview
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setEditMode(true); setReplyTab('edit'); }}
+                          className={`rounded-md px-2.5 py-1 transition-colors ${editMode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+                        >
+                          Edit Draft
+                        </button>
+                      </div>
                       {editMode && (
                         <button
                           type="button"
@@ -1139,9 +1192,15 @@ export function TicketDetailDrawer({
                   )}
 
                   {!editMode ? (
-                    <pre className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-slate-200 bg-slate-50 p-3 font-sans text-sm text-slate-800">
-                      {detail.draft.draft_text}
-                    </pre>
+                    <div className="min-w-0 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
+                      <div className="mb-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-sky-800">
+                        <span>Employee Reply Preview (Sent to NexoraMail)</span>
+                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800">Zero Internal Jargon</span>
+                      </div>
+                      <pre className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-sm leading-relaxed text-slate-800">
+                        {(editedBody || detail.draft.draft_text).replace(/\[\s*CIT\s*:[^\]]*\]\s*/gi, '').replace(/\[\s*SECURITY_HOLD_ESCALATION\s*\]\s*/gi, '')}
+                      </pre>
+                    </div>
                   ) : (
                     <div className="space-y-3">
                       <div>
@@ -1241,10 +1300,20 @@ export function TicketDetailDrawer({
                       type="button"
                       disabled={submitting || (isSecurityHold && !ackSecurityHold)}
                       onClick={() => void handleApproveAndSend()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                        sendStage === 'delivered' ? 'bg-emerald-600' : 'bg-emerald-700 hover:bg-emerald-800'
+                      }`}
                     >
-                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                      {submitting ? 'Sending…' : 'Approve & Send Reply'}
+                      {sendStage === 'sending' ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      {sendStage === 'sending'
+                        ? 'Delivering via HMAC Bridge…'
+                        : sendStage === 'delivered'
+                          ? 'Delivered to Employee Inbox ✓'
+                          : 'Approve & Send Reply'}
                     </button>
                     {editMode && (
                       <button

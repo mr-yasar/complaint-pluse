@@ -189,20 +189,67 @@ class EnterpriseV3Engine:
                 best_sop = s
 
         sop_id = str(best_sop["sop_id"])
-        ver = str(best_sop.get("version", "v3.6.1"))
+        ver = str(best_sop.get("version", "v3.7"))
         steps = best_sop.get("steps", [])
         citations = [f"{sop_id}#{sid}" for sid, _ in steps]
-        step_lines = "\n".join(f"- [CIT: {sop_id}#{sid}] {txt}" for sid, txt in steps)
         is_hold = bool(security_hold or best_sop.get("security_hold", False))
         outcome = "SECURITY_HOLD_ESCALATION" if is_hold else "TEMPLATE_GROUNDED_RAG"
         sla = min(int(best_sop.get("sla_minutes", 240)), SLA_MAP.get(priority_level, 240))
-        draft_text = (
-            f"Hello,\n\n"
-            f"Thank you for contacting Nexora {DEPT_LABELS.get(target_dept, target_dept)}. "
-            f"Your ticket has been matched to {sop_id}: {best_sop['title']} (SLA Target: {sla} min).\n\n"
-            f"Recommended Action Steps:\n{step_lines}\n\n"
-            f"{'SECURITY HOLD: Human SOC acknowledgement is required before sending this response.' if is_hold else 'Please verify the recommended steps above before approving and sending.'}"
-        )
+        friendly_dept = DEPT_LABELS.get(target_dept, target_dept)
+        eg_raw = best_sop.get("employee_guidance") or {}
+        sla_text = str(eg_raw.get("expected_sla_text") or (f"within {sla} minutes" if sla <= 90 else f"within {max(1, round(sla / 60))} hours"))
+        what_doing = str(eg_raw.get("what_we_are_doing") or f"Our {friendly_dept} team has received your request and is reviewing the details.")
+        next_steps = list(eg_raw.get("employee_next_steps") or ["We will update you here as soon as the issue is resolved."])
+
+        # Dual-Audience Reply Generation:
+        # 1. Employee-facing default reply (ZERO [CIT: ...] tags, ZERO internal agent instructions!)
+        if is_hold:
+            draft_text = (
+                "Hello,\n\n"
+                "Our Information Security team has flagged and isolated this message for your protection.\n\n"
+                "What we are doing now:\n"
+                f"{what_doing}\n\n"
+                "What you need to do next:\n"
+                + "\n".join(f"{i}. {st}" for i, st in enumerate(next_steps, 1))
+                + "\n\nDo not click links, download attachments, or share credentials; a security analyst will reach out via our verified internal channel.\n\n"
+                f"Expected response time: {sla_text}\n\n"
+                "Warm regards,\n"
+                "Nexora Information Security Team"
+            )
+        else:
+            draft_text = (
+                "Hello,\n\n"
+                f"Thank you for reaching out to Nexora {friendly_dept}. Your request has been logged and assigned to our team.\n\n"
+                "What we are doing now:\n"
+                f"{what_doing}\n\n"
+                "What you need to do next:\n"
+                + "\n".join(f"{i}. {st}" for i, st in enumerate(next_steps, 1))
+                + f"\n\nExpected resolution time: {sla_text}\n\n"
+                "Warm regards,\n"
+                f"Nexora {friendly_dept} Team"
+            )
+
+        # 2. Internal Officer/Admin Runbook (retains 100% grounded citations!)
+        internal_runbook = {
+            "sop_id": sop_id,
+            "sop_version": ver,
+            "title": str(best_sop.get("title") or ""),
+            "sla_minutes": sla,
+            "security_hold": is_hold,
+            "citations": citations,
+            "steps": list(steps),
+            "preconditions": list(best_sop.get("preconditions", [])),
+            "verification": list(best_sop.get("verification", [])),
+            "rollback": list(best_sop.get("rollback", [])),
+        }
+        employee_guidance = {
+            "what_we_are_doing": what_doing,
+            "employee_next_steps": next_steps,
+            "expected_sla_text": sla_text,
+            "department_friendly_name": friendly_dept,
+            "support_ref_code": sop_id,
+            "sla_minutes": sla,
+        }
         return {
             "sop_id": sop_id,
             "sop_version": ver,
@@ -214,6 +261,8 @@ class EnterpriseV3Engine:
             "sla_target_minutes": sla,
             "draft_text": draft_text,
             "security_hold": is_hold,
+            "internal_sop_runbook": internal_runbook,
+            "employee_guidance": employee_guidance,
         }
 
     def _dept_probs_batch(self, texts: list[str], emb_unit: np.ndarray) -> np.ndarray:

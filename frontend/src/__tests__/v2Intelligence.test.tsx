@@ -123,7 +123,7 @@ describe('v2.1 Intelligence UI & Live Engine Badge', () => {
       .mockResolvedValueOnce(jsonRes({ sender_masked: 'u***@nexora.example', department: 'NETWORK' }));
     renderDrawer(makeDetail(V2_INTEL_FIXTURE));
 
-    expect(await screen.findByText('100% Citation Grounded')).toBeInTheDocument();
+    expect(await screen.findByText(/100% Citation Grounded/)).toBeInTheDocument();
     expect(screen.getByText('[CIT: SOP-NET-101#S1]')).toBeInTheDocument();
     expect(screen.getByText('[CIT: SOP-NET-101#S2]')).toBeInTheDocument();
     expect(screen.getByText(/SLA Target: 30 min/)).toBeInTheDocument();
@@ -204,7 +204,7 @@ describe('v2.1 Intelligence UI & Live Engine Badge', () => {
     render(<App />);
     await user.click(screen.getByRole('button', { name: /System Admin/i }));
     const badge = await screen.findByTestId('engine-version-badge');
-    expect(badge).toHaveTextContent(/v2\.1 • 6-Dept/i);
+    expect(badge).toHaveTextContent(/v3\.7 • 6 Dept/i);
   });
 
   it('neutralizes adversarial XSS payloads inside keywords and citations safely', async () => {

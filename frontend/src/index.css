@@ -14,3 +14,146 @@
     outline-offset: 2px;
   }
 }
+
+/* =====================================================================
+ * Complaint Pulse v3.7 — Pure-CSS Executive Motion System (Zero CDNs)
+ * Strict z-index layers:
+ *   Header z-20 | Backdrop z-40 | Drawer z-50 | Palette/Modal z-60 | Toasts z-70
+ * ===================================================================== */
+
+@keyframes drawerSlideIn {
+  from {
+    opacity: 0.4;
+    transform: translate3d(32px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes palettePopIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes rowArrivePulse {
+  0% {
+    background-color: #d1fae5;
+  }
+  65% {
+    background-color: #ecfdf5;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes slaBreachPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes radarPing {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.anim-drawer-in {
+  animation: drawerSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-backdrop-in {
+  animation: backdropFadeIn 180ms ease-out both;
+}
+
+.anim-palette-in {
+  animation: palettePopIn 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.anim-page-in {
+  animation: pageFadeIn 160ms ease-out both;
+}
+
+.anim-row-arrive {
+  animation: rowArrivePulse 3500ms ease-out both;
+}
+
+.anim-sla-breach {
+  animation: slaBreachPulse 2200ms ease-in-out infinite;
+}
+
+.radar-dot {
+  position: relative;
+  display: inline-flex;
+  height: 8px;
+  width: 8px;
+}
+
+.radar-dot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: #10b981;
+  animation: radarPing 1800ms cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.radar-dot::after {
+  content: '';
+  position: relative;
+  display: inline-block;
+  height: 8px;
+  width: 8px;
+  border-radius: 9999px;
+  background-color: #059669;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-drawer-in,
+  .anim-backdrop-in,
+  .anim-palette-in,
+  .anim-page-in,
+  .anim-row-arrive,
+  .anim-sla-breach,
+  .radar-dot::before {
+    animation: none !important;
+  }
+}

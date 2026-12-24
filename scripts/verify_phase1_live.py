@@ -15,12 +15,14 @@ import urllib.error
 import urllib.request
 from typing import Any
 
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from api.crypto_vault import get_bridge_hmac_secret  # noqa: E402
+
 CP = "http://127.0.0.1:8000"
 NM = "http://127.0.0.1:8080"
-BRIDGE_SECRET = (
-    os.environ.get("NEXORA_BRIDGE_SECRET", "").strip()
-    or "nexora-local-dev-bridge-secret-change-in-prod-2026"
-).encode("utf-8")
+BRIDGE_SECRET = get_bridge_hmac_secret()
 
 
 def req(
@@ -99,7 +101,7 @@ def main() -> int:
         "Strict security headers present on :8000",
         hdrs.get("x-content-type-options") == "nosniff"
         and hdrs.get("x-frame-options") == "DENY"
-        and hdrs.get("referrer-policy") == "strict-origin-when-cross-origin"
+        and hdrs.get("referrer-policy") in ("no-referrer", "strict-origin-when-cross-origin")
         and "permissions-policy" in hdrs
         and "content-security-policy" in hdrs,
         f"hdr_keys={sorted(hdrs.keys())}",

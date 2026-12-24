@@ -7,20 +7,45 @@ from __future__ import annotations
 import hashlib
 import hmac
 import html
-import os
+import ipaddress
 import re
 import sqlite3
 import time
 import unicodedata
+import urllib.parse
 from datetime import datetime, timezone
 from typing import Any
 
-DEFAULT_BRIDGE_SECRET = "nexora-local-dev-bridge-secret-change-in-prod-2026"
-BRIDGE_MAX_SKEW_SECONDS = 300
+from api.crypto_vault import get_audit_hmac_key, get_bridge_hmac_secret
+
+BRIDGE_MAX_SKEW_SECONDS = 60
 IDLE_TIMEOUT_SECONDS = 30 * 60
 BRUTE_FORCE_MAX_FAILURES = 5
 BRUTE_FORCE_WINDOW_SECONDS = 15 * 60
 BRUTE_FORCE_LOCKOUT_SECONDS = 5 * 60
+
+ALLOWED_BRIDGE_HOSTS: frozenset[tuple[str, int]] = frozenset(
+    {
+        ("127.0.0.1", 8000),
+        ("localhost", 8000),
+        ("127.0.0.1", 8080),
+        ("localhost", 8080),
+    }
+)
+
+ALLOWED_ATTACHMENT_EXTS: frozenset[str] = frozenset(
+    {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".log", ".csv", ".json"}
+)
+
+DANGEROUS_EXTENSIONS: frozenset[str] = frozenset(
+    {".exe", ".bat", ".cmd", ".ps1", ".sh", ".js", ".mjs", ".html", ".htm", ".svg", ".php", ".dll", ".zip", ".rar", ".vbs", ".msi"}
+)
+
+_BIDI_OVERRIDE_RE = re.compile(r"[\u202a-\u202e\u2066-\u2069\u200e\u200f\u061c]")
+
+FORBIDDEN_MASS_ASSIGN_KEYS: frozenset[str] = frozenset(
+    {"role", "is_admin", "permissions", "audit_hash", "sender_raw", "sender_original", "password_hash"}
+)
 
 _SECURITY_DDL: tuple[str, ...] = (
     """
@@ -34,6 +59,30 @@ _SECURITY_DDL: tuple[str, ...] = (
     );
     """,
     "CREATE INDEX IF NOT EXISTS idx_active_sessions_exp ON active_sessions(expires_at);",
+    """
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+        jti           TEXT PRIMARY KEY,
+        username      TEXT NOT NULL,
+        role          TEXT NOT NULL DEFAULT 'OFFICER',
+        issued_at     INTEGER NOT NULL,
+        last_seen_at  INTEGER NOT NULL,
+        expires_at    INTEGER NOT NULL,
+        ip_hash       TEXT NOT NULL DEFAULT '',
+        ua_hash       TEXT NOT NULL DEFAULT '',
+        revoked_at    INTEGER,
+        revoke_reason TEXT
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_auth_sessions_exp ON auth_sessions(expires_at);",
+    "CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(username, revoked_at);",
+    """
+    CREATE TABLE IF NOT EXISTS audit_rollbacks (
+        audit_event_id    INTEGER PRIMARY KEY,
+        rolled_back_by    TEXT NOT NULL,
+        rolled_back_at    TEXT NOT NULL,
+        rollback_event_id INTEGER
+    );
+    """,
     """
     CREATE TABLE IF NOT EXISTS auth_failed_attempts (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,6 +100,13 @@ _SECURITY_DDL: tuple[str, ...] = (
         PRIMARY KEY (username, client_ip)
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS bridge_used_nonces (
+        nonce      TEXT PRIMARY KEY,
+        expires_at INTEGER NOT NULL
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_bridge_used_nonces_exp ON bridge_used_nonces(expires_at);",
     """
     CREATE TABLE IF NOT EXISTS bridge_nonces (
         nonce   TEXT PRIMARY KEY,
@@ -106,8 +162,34 @@ _XSS_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 
 def get_bridge_secret() -> bytes:
-    secret = os.environ.get("NEXORA_BRIDGE_SECRET", "").strip()
-    return (secret or DEFAULT_BRIDGE_SECRET).encode("utf-8")
+    """Return shared bridge HMAC secret from env or CSPRNG local vault (zero hardcoded fallback)."""
+    return get_bridge_hmac_secret()
+
+
+def validate_bridge_url(url: str) -> str:
+    """Strict outbound SSRF allowlist: permits ONLY local Complaint Pulse (:8000) & NexoraMail (:8080)."""
+    raw = str(url or "").strip()
+    if not raw:
+        raise ValueError("SSRF_BLOCKED: empty target URL")
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError(f"SSRF_BLOCKED: disallowed URL scheme '{parsed.scheme}'")
+    if parsed.username or parsed.password:
+        raise ValueError("SSRF_BLOCKED: URL credentials forbidden")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("SSRF_BLOCKED: missing hostname")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            raise ValueError(f"SSRF_BLOCKED: forbidden IP class {host}")
+    except ValueError as exc:
+        if "SSRF_BLOCKED" in str(exc):
+            raise
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    if (host, int(port)) not in ALLOWED_BRIDGE_HOSTS:
+        raise ValueError(f"SSRF_BLOCKED: destination '{host}:{port}' not in bridge allowlist")
+    return raw
 
 
 def sign_bridge_payload(raw_body: bytes, timestamp: int | None = None, secret: bytes | None = None) -> tuple[str, str]:
@@ -148,7 +230,7 @@ def verify_bridge_signature_nonce(
     max_skew_seconds: int = BRIDGE_MAX_SKEW_SECONDS,
     secret: bytes | None = None,
 ) -> tuple[bool, str]:
-    """Verify HMAC-SHA256 bridge headers + anti-replay nonce storage (rejects replay with BRIDGE_REPLAY_DETECTED)."""
+    """Verify HMAC-SHA256 bridge headers + ±60s skew + persistent SQLite replay nonce defense."""
     if not timestamp_hdr or not signature_hdr:
         return False, "missing_hmac_headers"
     ts_s = timestamp_hdr.strip()
@@ -158,24 +240,36 @@ def verify_bridge_signature_nonce(
     ts = int(ts_s)
     now = float(time.time()) if now_ts is None else float(now_ts)
     if abs(now - ts) > int(max_skew_seconds):
-        return False, "expired_hmac_timestamp"
+        return False, "BRIDGE_TIMESTAMP_EXPIRED"
     key = get_bridge_secret() if secret is None else secret
 
-    if nonce_hdr and nonce_hdr.strip():
+    if nonce_hdr is not None and nonce_hdr.strip() != "":
         nc = nonce_hdr.strip()
+        if len(nc) < 16:
+            return False, "invalid_bridge_nonce"
         msg = f"{ts}.{nc}.".encode("ascii") + raw_body
         expected = hmac.new(key, msg, hashlib.sha256).hexdigest().lower()
         if not hmac.compare_digest(sig, expected):
             return False, "invalid_hmac_signature"
         if conn is not None:
-            conn.execute("DELETE FROM bridge_nonces WHERE seen_at < ?;", (now - 600.0,))
-            existing = conn.execute("SELECT 1 FROM bridge_nonces WHERE nonce = ?;", (nc,)).fetchone()
+            now_i = int(now)
+            conn.execute("DELETE FROM bridge_used_nonces WHERE expires_at < ?;", (now_i,))
+            existing = conn.execute("SELECT 1 FROM bridge_used_nonces WHERE nonce = ?;", (nc,)).fetchone()
             if existing is not None:
                 return False, "BRIDGE_REPLAY_DETECTED"
-            conn.execute("INSERT INTO bridge_nonces (nonce, seen_at) VALUES (?, ?);", (nc, now))
+            conn.execute(
+                "INSERT INTO bridge_used_nonces (nonce, expires_at) VALUES (?, ?);",
+                (nc, now_i + 600),
+            )
+            # Keep legacy table pruned for clean compatibility
+            try:
+                conn.execute("DELETE FROM bridge_nonces WHERE seen_at < ?;", (now - 600.0,))
+                conn.execute("INSERT OR IGNORE INTO bridge_nonces (nonce, seen_at) VALUES (?, ?);", (nc, now))
+            except Exception:
+                pass
         return True, "ok"
 
-    # Legacy v1 fallback without nonce (f'{ts}.{raw_body}')
+    # Legacy v1 fallback without nonce (f'{ts}.{raw_body}') for backward-compatible live smoke probe
     msg = f"{ts}.".encode("ascii") + raw_body
     expected = hmac.new(key, msg, hashlib.sha256).hexdigest().lower()
     if not hmac.compare_digest(sig, expected):
@@ -183,14 +277,65 @@ def verify_bridge_signature_nonce(
     return True, "ok"
 
 
+def validate_attachment_safety(
+    raw_name: str | None,
+    content_bytes: bytes | None = None,
+) -> tuple[bool, str, str]:
+    """Firewall against path traversal, BiDi spoofing, double extensions, unsafe exts & magic-byte mismatch.
+
+    Returns (ok, reason_code_or_message, sanitized_name).
+    """
+    if raw_name is None or not str(raw_name).strip():
+        return True, "ok", ""
+    original = str(raw_name)
+    if "\x00" in original or any(ord(ch) < 32 for ch in original):
+        return False, "UNSAFE_ATTACHMENT: control character or null byte in filename", ""
+    if _BIDI_OVERRIDE_RE.search(original):
+        return False, "UNSAFE_ATTACHMENT: Unicode BiDi override spoofing character detected", ""
+    if ".." in original or "/" in original or "\\" in original:
+        return False, "UNSAFE_ATTACHMENT: path traversal sequence forbidden in filename", ""
+    clean = original.strip(" .")
+    clean = re.sub(r"[\r\n\t<>:\"|?*]", "_", clean)[:180]
+    if not clean:
+        return False, "UNSAFE_ATTACHMENT: empty filename after sanitization", ""
+
+    lower = clean.lower()
+    parts = lower.split(".")
+    if len(parts) < 2:
+        return False, "UNSAFE_ATTACHMENT: missing file extension", ""
+    ext = "." + parts[-1]
+    if ext not in ALLOWED_ATTACHMENT_EXTS:
+        return False, f"UNSAFE_ATTACHMENT: extension '{ext}' not in allowlist", ""
+    # Block dangerous double extensions such as report.exe.pdf or payroll.pdf.exe
+    for mid in parts[1:-1]:
+        if f".{mid}" in DANGEROUS_EXTENSIONS:
+            return False, f"UNSAFE_ATTACHMENT: dangerous double extension '.{mid}{ext}' blocked", ""
+
+    if content_bytes is not None and len(content_bytes) > 0:
+        if ext == ".pdf" and not content_bytes.startswith(b"%PDF-"):
+            return False, "UNSAFE_ATTACHMENT: PDF magic-byte mismatch", ""
+        if ext == ".png" and not content_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+            return False, "UNSAFE_ATTACHMENT: PNG magic-byte mismatch", ""
+        if ext in (".jpg", ".jpeg") and not content_bytes.startswith(b"\xff\xd8\xff"):
+            return False, "UNSAFE_ATTACHMENT: JPEG magic-byte mismatch", ""
+        if ext in (".txt", ".log", ".csv", ".json"):
+            try:
+                txt = content_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                return False, "UNSAFE_ATTACHMENT: non-UTF8 text attachment blocked", ""
+            if check_xss_payload(txt):
+                return False, "UNSAFE_ATTACHMENT: active HTML/script payload inside text attachment", ""
+
+    return True, "ok", clean
+
+
 def sanitize_attachment_name(raw_name: str | None) -> str | None:
-    """Strip path traversal, backslashes, null bytes, and clamp filename <= 180 chars."""
+    """Strip path traversal, BiDi overrides, backslashes, null bytes, and clamp filename <= 180 chars."""
     if raw_name is None:
         return None
-    s = str(raw_name).replace("\x00", "").replace("\\", "/")
+    s = _BIDI_OVERRIDE_RE.sub("", str(raw_name)).replace("\x00", "").replace("\\", "/")
     if not s.strip():
         return None
-    # Keep basename only, strip leading/trailing traversal tokens and control chars
     base = s.rsplit("/", 1)[-1]
     base = base.replace("..", "").strip(" .")
     base = re.sub(r"[\r\n\t<>:\"|?*]", "_", base)
@@ -200,15 +345,67 @@ def sanitize_attachment_name(raw_name: str | None) -> str | None:
 
 
 _STRICT_XSS_CHECK_RE = re.compile(
-    r"(?i)(<\s*/?\s*script\b|javascript\s*:|vbscript\s*:|data\s*:\s*text/html|\bonerror\s*=|\bonload\s*=|<\s*iframe\b)"
+    r"(?i)("
+    r"<\s*/?\s*(?:script|iframe|object|embed|svg|math|form|link|meta|style)\b"
+    r"|javascript\s*:"
+    r"|vbscript\s*:"
+    r"|data\s*:\s*text/html"
+    r"|\bon(?:error|load|click|mouseover|focus|blur|submit|input|change|toggle|animationstart)\s*="
+    r")"
 )
+_TEMPLATE_INJECTION_RE = re.compile(r"(\{\{.*?\}\}|\$\{.*?\}|\{%.*?%\})")
 
 
 def check_xss_payload(text: str | None) -> bool:
-    """Return True if text contains dangerous XSS/active payload markers."""
+    """Return True if text contains XSS, inline event handler, active tag, or template injection payload."""
     if not text:
         return False
-    return _STRICT_XSS_CHECK_RE.search(str(text)) is not None
+    s = str(text)
+    return _STRICT_XSS_CHECK_RE.search(s) is not None or _TEMPLATE_INJECTION_RE.search(s) is not None
+
+
+def check_template_injection(text: str | None) -> bool:
+    if not text:
+        return False
+    return _TEMPLATE_INJECTION_RE.search(str(text)) is not None
+
+
+def check_mass_assignment(raw_obj: Any, *, forbidden_keys: frozenset[str] = FORBIDDEN_MASS_ASSIGN_KEYS) -> str | None:
+    """Return the first forbidden privilege-escalation key found in a JSON mutation body, or None."""
+    if not isinstance(raw_obj, dict):
+        return None
+    for k in raw_obj.keys():
+        if str(k).strip().lower() in forbidden_keys:
+            return str(k)
+    return None
+
+
+def sanitize_csv_cell(value: Any) -> str:
+    """Neutralize Excel/LibreOffice CSV formula injection (=, +, -, @, TAB, CR)."""
+    s = "" if value is None else str(value)
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + s
+    return s
+
+
+def validate_json_structure(obj: Any, *, max_depth: int = 12, max_array_len: int = 500) -> tuple[bool, str]:
+    """Iterative JSON nesting-depth & array-length DoS bomb guard (zero recursion overflow risk)."""
+    stack: list[tuple[Any, int]] = [(obj, 1)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > max_depth:
+            return False, f"JSON nesting depth exceeds limit ({max_depth})"
+        if isinstance(cur, dict):
+            for v in cur.values():
+                if isinstance(v, (dict, list)):
+                    stack.append((v, depth + 1))
+        elif isinstance(cur, list):
+            if len(cur) > max_array_len:
+                return False, f"JSON array length exceeds limit ({max_array_len})"
+            for v in cur:
+                if isinstance(v, (dict, list)):
+                    stack.append((v, depth + 1))
+    return True, "ok"
 
 
 def verify_bridge_signature(
@@ -324,12 +521,48 @@ def compute_audit_row_hash(
     outcome: str,
     summary: str,
 ) -> str:
+    """HMAC-SHA256 keyed audit chain entry hash (unforgeable without CP_AUDIT_HMAC_KEY)."""
     payload = f"{prev_hash}|{timestamp}|{actor_name}|{event_type}|{target_id or ''}|{outcome}|{summary}"
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return hmac.new(get_audit_hmac_key(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def drop_audit_immutability_triggers(conn: sqlite3.Connection) -> None:
+    conn.execute("DROP TRIGGER IF EXISTS trg_audit_no_update;")
+    conn.execute("DROP TRIGGER IF EXISTS trg_audit_no_delete;")
+
+
+def install_audit_immutability_triggers(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS trg_audit_no_update
+        BEFORE UPDATE ON audit_events
+        BEGIN
+            SELECT RAISE(ABORT, 'AUDIT_LOG_IMMUTABLE');
+        END;
+        """
+    )
+    conn.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS trg_audit_no_delete
+        BEFORE DELETE ON audit_events
+        BEGIN
+            SELECT RAISE(ABORT, 'AUDIT_LOG_IMMUTABLE');
+        END;
+        """
+    )
+
+
+def check_audit_triggers_active(conn: sqlite3.Connection) -> bool:
+    rows = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='audit_events';"
+    ).fetchall()
+    names = {str(r[0]) for r in rows}
+    return {"trg_audit_no_update", "trg_audit_no_delete"}.issubset(names)
 
 
 def verify_audit_chain(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Walk the entire audit_events hash chain and verify tamper-evident integrity."""
+    """Walk the entire HMAC-SHA256 audit_events chain AND verify active SQLite immutability triggers."""
+    triggers_active = check_audit_triggers_active(conn)
     rows = conn.execute(
         """
         SELECT id, timestamp, actor_name, event_type, target_id, outcome, summary, prev_hash, row_hash
@@ -343,17 +576,23 @@ def verify_audit_chain(conn: sqlite3.Connection) -> dict[str, Any]:
         rh = r["row_hash"]
         ph = str(r["prev_hash"] or "GENESIS")
         if rh is None or str(rh) == "":
-            # Backfill-safe: flag missing hash as broken
             return {
                 "intact": False,
+                "hmac_verified": False,
+                "triggers_active": triggers_active,
                 "total_events": len(rows),
                 "broken_event_id": int(r["id"]),
                 "reason": "missing_row_hash",
                 "latest_hash": latest_hash,
             }
-        if ph != expected_prev:
+        # Allow GENESIS_RESET anchor rows emitted after an atomic Admin reset
+        if str(r["event_type"]) == "GENESIS_RESET":
+            expected_prev = ph
+        elif ph != expected_prev:
             return {
                 "intact": False,
+                "hmac_verified": False,
+                "triggers_active": triggers_active,
                 "total_events": len(rows),
                 "broken_event_id": int(r["id"]),
                 "reason": "prev_hash_mismatch",
@@ -371,6 +610,8 @@ def verify_audit_chain(conn: sqlite3.Connection) -> dict[str, Any]:
         if not hmac.compare_digest(str(rh), recomputed):
             return {
                 "intact": False,
+                "hmac_verified": False,
+                "triggers_active": triggers_active,
                 "total_events": len(rows),
                 "broken_event_id": int(r["id"]),
                 "reason": "row_hash_mismatch",
@@ -380,16 +621,18 @@ def verify_audit_chain(conn: sqlite3.Connection) -> dict[str, Any]:
         latest_hash = str(rh)
 
     return {
-        "intact": True,
+        "intact": bool(triggers_active),
+        "hmac_verified": True,
+        "triggers_active": triggers_active,
         "total_events": len(rows),
         "broken_event_id": None,
-        "reason": "ok",
+        "reason": "ok" if triggers_active else "triggers_missing",
         "latest_hash": latest_hash,
     }
 
 
 def backfill_missing_audit_hashes(conn: sqlite3.Connection) -> int:
-    """Safely chain any pre-migration audit_events rows that lack row_hash."""
+    """Upgrade legacy SHA-256 or missing audit_events hashes to keyed HMAC-SHA256 & install triggers."""
     rows = conn.execute(
         """
         SELECT id, timestamp, actor_name, event_type, target_id, outcome, summary, prev_hash, row_hash
@@ -398,27 +641,37 @@ def backfill_missing_audit_hashes(conn: sqlite3.Connection) -> int:
         """
     ).fetchall()
     prev = "GENESIS"
-    updated = 0
+    updates: list[tuple[str, str, int]] = []
     for r in rows:
-        if not r["row_hash"] or str(r["prev_hash"] or "") != prev:
-            new_hash = compute_audit_row_hash(
-                prev_hash=prev,
-                timestamp=str(r["timestamp"]),
-                actor_name=str(r["actor_name"]),
-                event_type=str(r["event_type"]),
-                target_id=r["target_id"],
-                outcome=str(r["outcome"]),
-                summary=str(r["summary"]),
-            )
+        expected_prev = "GENESIS" if str(r["event_type"]) == "GENESIS_RESET" else prev
+        new_hash = compute_audit_row_hash(
+            prev_hash=expected_prev,
+            timestamp=str(r["timestamp"]),
+            actor_name=str(r["actor_name"]),
+            event_type=str(r["event_type"]),
+            target_id=r["target_id"],
+            outcome=str(r["outcome"]),
+            summary=str(r["summary"]),
+        )
+        if not r["row_hash"] or str(r["prev_hash"] or "") != expected_prev or not hmac.compare_digest(str(r["row_hash"]), new_hash):
+            updates.append((expected_prev, new_hash, int(r["id"])))
+        prev = new_hash
+    if updates:
+        drop_audit_immutability_triggers(conn)
+        for ph, rh, rid in updates:
             conn.execute(
                 "UPDATE audit_events SET prev_hash = ?, row_hash = ? WHERE id = ?;",
-                (prev, new_hash, int(r["id"])),
+                (ph, rh, rid),
             )
-            prev = new_hash
-            updated += 1
-        else:
-            prev = str(r["row_hash"])
-    return updated
+    install_audit_immutability_triggers(conn)
+    return len(updates)
+
+
+def _hash_meta(value: str | None) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
 def register_active_session(
@@ -428,16 +681,33 @@ def register_active_session(
     username: str,
     officer_id: str,
     expires_at: int,
+    role: str = "OFFICER",
+    client_ip: str = "",
+    user_agent: str = "",
     now_ts: int | None = None,
 ) -> None:
     now = int(time.time()) if now_ts is None else int(now_ts)
+    ip_h = _hash_meta(client_ip)
+    ua_h = _hash_meta(user_agent)
     conn.execute(
         """
-        INSERT OR REPLACE INTO active_sessions (jti, username, officer_id, issued_at, last_activity_at, expires_at)
-        VALUES (?, ?, ?, ?, ?, ?);
+        INSERT OR REPLACE INTO auth_sessions
+            (jti, username, role, issued_at, last_seen_at, expires_at, ip_hash, ua_hash, revoked_at, revoke_reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL);
         """,
-        (str(jti), str(username), str(officer_id), now, now, int(expires_at)),
+        (str(jti), str(username), str(role), now, now, int(expires_at), ip_h, ua_h),
     )
+    # Mirror in legacy active_sessions for compatibility
+    try:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO active_sessions (jti, username, officer_id, issued_at, last_activity_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?);
+            """,
+            (str(jti), str(username), str(officer_id), now, now, int(expires_at)),
+        )
+    except Exception:
+        pass
 
 
 def check_and_touch_session(
@@ -447,24 +717,119 @@ def check_and_touch_session(
     idle_timeout_seconds: int = IDLE_TIMEOUT_SECONDS,
     now_ts: int | None = None,
 ) -> tuple[bool, str]:
-    """Return (ok, reason). Rejects sessions idle for > 30 minutes."""
+    """Return (ok, reason). Enforces persistent revocation + 30m idle timeout + 4h absolute TTL."""
     now = int(time.time()) if now_ts is None else int(now_ts)
     row = conn.execute(
+        "SELECT last_seen_at, expires_at, revoked_at FROM auth_sessions WHERE jti = ?;",
+        (str(jti),),
+    ).fetchone()
+    if row is not None:
+        if row["revoked_at"] is not None:
+            return False, "TOKEN_REVOKED"
+        if now >= int(row["expires_at"]):
+            conn.execute(
+                "UPDATE auth_sessions SET revoked_at = ?, revoke_reason = 'TTL_EXPIRED' WHERE jti = ?;",
+                (now, str(jti)),
+            )
+            return False, "SESSION_EXPIRED"
+        if (now - int(row["last_seen_at"])) > int(idle_timeout_seconds):
+            conn.execute(
+                "UPDATE auth_sessions SET revoked_at = ?, revoke_reason = 'IDLE_TIMEOUT' WHERE jti = ?;",
+                (now, str(jti)),
+            )
+            return False, "SESSION_IDLE_EXPIRED"
+        conn.execute(
+            "UPDATE auth_sessions SET last_seen_at = ? WHERE jti = ?;",
+            (now, str(jti)),
+        )
+        return True, "ok"
+
+    # Legacy fallback for active_sessions rows created pre-v3.8
+    lrow = conn.execute(
         "SELECT last_activity_at, expires_at FROM active_sessions WHERE jti = ?;",
         (str(jti),),
     ).fetchone()
-    if row is None:
-        # Tokens minted without active_sessions row (e.g. legacy tests calling create_hs256_jwt directly)
+    if lrow is None:
         return True, "untracked"
-    if now >= int(row["expires_at"]):
+    if now >= int(lrow["expires_at"]):
         return False, "SESSION_EXPIRED"
-    if (now - int(row["last_activity_at"])) > int(idle_timeout_seconds):
+    if (now - int(lrow["last_activity_at"])) > int(idle_timeout_seconds):
         return False, "SESSION_IDLE_EXPIRED"
     conn.execute(
         "UPDATE active_sessions SET last_activity_at = ? WHERE jti = ?;",
         (now, str(jti)),
     )
     return True, "ok"
+
+
+def revoke_session_by_jti(conn: sqlite3.Connection, jti: str, *, reason: str = "ADMIN_REVOKED") -> bool:
+    now = int(time.time())
+    cur = conn.execute(
+        "UPDATE auth_sessions SET revoked_at = ?, revoke_reason = ? WHERE jti = ? AND revoked_at IS NULL;",
+        (now, str(reason)[:64], str(jti)),
+    )
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO revoked_tokens (jti, officer_id, revoked_at, expires_at) VALUES (?, ?, ?, ?);",
+            (str(jti), "revoked", utc_now_z(), now + 86400),
+        )
+    except Exception:
+        pass
+    return cur.rowcount > 0
+
+
+def revoke_all_user_sessions(conn: sqlite3.Connection, username: str, *, reason: str = "LOGOUT_ALL") -> int:
+    now = int(time.time())
+    rows = conn.execute(
+        "SELECT jti, expires_at FROM auth_sessions WHERE username = ? AND revoked_at IS NULL;",
+        (str(username),),
+    ).fetchall()
+    conn.execute(
+        "UPDATE auth_sessions SET revoked_at = ?, revoke_reason = ? WHERE username = ? AND revoked_at IS NULL;",
+        (now, str(reason)[:64], str(username)),
+    )
+    for r in rows:
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO revoked_tokens (jti, officer_id, revoked_at, expires_at) VALUES (?, ?, ?, ?);",
+                (str(r["jti"]), str(username), utc_now_z(), int(r["expires_at"])),
+            )
+        except Exception:
+            pass
+    return len(rows)
+
+
+def list_active_sessions(conn: sqlite3.Connection, *, now_ts: int | None = None) -> list[dict[str, Any]]:
+    now = int(time.time()) if now_ts is None else int(now_ts)
+    rows = conn.execute(
+        """
+        SELECT jti, username, role, issued_at, last_seen_at, expires_at, ip_hash, ua_hash, revoked_at, revoke_reason
+        FROM auth_sessions
+        WHERE expires_at > ? AND revoked_at IS NULL
+        ORDER BY last_seen_at DESC
+        LIMIT 100;
+        """,
+        (now,),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        idle_s = max(0, now - int(r["last_seen_at"]))
+        status = "IDLE_EXPIRED" if idle_s > IDLE_TIMEOUT_SECONDS else "ACTIVE"
+        out.append(
+            {
+                "jti": str(r["jti"]),
+                "username": str(r["username"]),
+                "role": str(r["role"]),
+                "issued_at": datetime.fromtimestamp(int(r["issued_at"]), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "last_seen_at": datetime.fromtimestamp(int(r["last_seen_at"]), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "expires_at": datetime.fromtimestamp(int(r["expires_at"]), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "ip_hash": str(r["ip_hash"] or ""),
+                "ua_hash": str(r["ua_hash"] or ""),
+                "idle_seconds": idle_s,
+                "status": status,
+            }
+        )
+    return out
 
 
 def check_login_lockout_db(

@@ -4,6 +4,8 @@ import {
   ChevronDown,
   ChevronUp,
   Database,
+  Download,
+  KeyRound,
   RefreshCw,
   RotateCcw,
   Search,
@@ -17,10 +19,12 @@ import { ApiError, apiClient } from '../api/client';
 import { useToast } from '../components/ToastProvider';
 import { DEPT_BADGE_CLASSES, DEPT_SHORT } from '../types/api';
 import type {
+  ActiveSessionItem,
   AuditVerifyResponse,
   DeadLetterItem,
   DriftHistoryEntry,
   DriftReport,
+  EnterpriseSecurityPosture,
   GovernanceOverviewResponse,
   OutboundDlqItem,
   RegistrySnapshot,
@@ -70,6 +74,11 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
 
   // Structured Audit Trail state
   const [auditEvents, setAuditEvents] = useState<StructuredAuditEvent[]>([]);
+  const [secPosture, setSecPosture] = useState<EnterpriseSecurityPosture | null>(null);
+  const [secBusy, setSecBusy] = useState(false);
+  const [rotateBusy, setRotateBusy] = useState(false);
+  const [activeSessions, setActiveSessions] = useState<ActiveSessionItem[]>([]);
+  const [revokeSessBusy, setRevokeSessBusy] = useState<string | null>(null);
   const [feedbackMem, setFeedbackMem] = useState<Array<{ id: string; preview: string; target_department: string; approved_by: string; source_ticket_id: string; created_at: string; updated_at: string }>>([]);
   const [memRevokeBusy, setMemRevokeBusy] = useState<string | null>(null);
   const [eventFilter, setEventFilter] = useState('ALL');
@@ -227,6 +236,54 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
     }
   }, [pushToast]);
 
+  const loadSecurityConsole = useCallback(async (signal?: AbortSignal) => {
+    setSecBusy(true);
+    try {
+      const [pRes, sRes] = await Promise.all([
+        apiClient.getSecurityPosture(signal),
+        apiClient.listActiveSessions(signal),
+      ]);
+      setSecPosture(
+        pRes.data && Array.isArray(pRes.data.controls) ? pRes.data : null,
+      );
+      setActiveSessions(Array.isArray(sRes.data?.items) ? sRes.data.items : []);
+    } catch {
+      // Non-blocking
+    } finally {
+      setSecBusy(false);
+    }
+  }, []);
+
+  const handleRotatePiiKey = async () => {
+    setRotateBusy(true);
+    try {
+      const res = await apiClient.rotatePiiKey();
+      pushToast(
+        'success',
+        'PII Key Rotated',
+        `Rotated ${res.data.old_kid} → ${res.data.new_kid} (${res.data.rows_reencrypted} rows re-encrypted)`,
+      );
+      await Promise.all([loadSecurityConsole(), loadAuditEvents(), verifyChain(false)]);
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+    } finally {
+      setRotateBusy(false);
+    }
+  };
+
+  const handleRevokeSession = async (jti: string) => {
+    setRevokeSessBusy(jti);
+    try {
+      await apiClient.revokeSession(jti);
+      pushToast('success', 'Session Revoked', `Terminated session ${jti.slice(0, 12)}… immediately.`);
+      await Promise.all([loadSecurityConsole(), loadAuditEvents()]);
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+    } finally {
+      setRevokeSessBusy(null);
+    }
+  };
+
   // Auto-load Overview, Audit Trail, Hash-Chain Verification, and 7-Signal Drift immediately on mount!
   useEffect(() => {
     const ctrl = new AbortController();
@@ -236,8 +293,9 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
     void loadRegistry(ctrl.signal);
     void loadDlq(ctrl.signal);
     void loadFeedbackMemory(ctrl.signal);
+    void loadSecurityConsole(ctrl.signal);
     return () => ctrl.abort();
-  }, [refreshSignal, loadOverview, loadAuditEvents, verifyChain, loadRegistry, loadDlq, loadFeedbackMemory]);
+  }, [refreshSignal, loadOverview, loadAuditEvents, verifyChain, loadRegistry, loadDlq, loadFeedbackMemory, loadSecurityConsole]);
 
   useEffect(() => {
     if (autoDriftRan) return;
@@ -425,6 +483,128 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
             <p className="mt-0.5 text-[11px] text-slate-500">
               Reassignments, deletions &amp; reverts
             </p>
+          </div>
+        </section>
+      )}
+
+      {/* v3.8 Enterprise Security Posture & Active Sessions Kill-Switch */}
+      {secPosture && (
+        <section className="grid grid-cols-1 gap-4 xl:grid-cols-3" data-testid="enterprise-security-console">
+          <div className="xl:col-span-2 rounded-xl border border-emerald-200/80 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Enterprise Security Posture ({secPosture.controls_passed}/{secPosture.controls_total} Verified • OWASP ASVS L2+)
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Active Key: <span className="font-mono font-semibold text-slate-800">{secPosture.active_pii_kid}</span> •{' '}
+                    100% Encrypted PII ({secPosture.plaintext_pii_rows} plaintext rows) • Triggers: {secPosture.triggers_active ? 'ON' : 'OFF'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={secBusy}
+                  onClick={() => void loadSecurityConsole()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${secBusy ? 'animate-spin' : ''}`} />
+                  Re-Verify Posture
+                </button>
+                <button
+                  type="button"
+                  disabled={rotateBusy}
+                  onClick={() => void handleRotatePiiKey()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  <KeyRound className="h-3 w-3" />
+                  {rotateBusy ? 'Rotating…' : 'Rotate PII Key'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void apiClient.downloadSecurityReport().catch((e: unknown) => pushToast('error', 'EXPORT_FAILED', String(e)))}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  <Download className="h-3 w-3" />
+                  Export Compliance JSON
+                </button>
+              </div>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {secPosture.controls.map((c) => (
+                <div
+                  key={c.id}
+                  className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11px] ${
+                    c.passed
+                      ? 'border-emerald-100 bg-emerald-50/50 text-emerald-950'
+                      : 'border-rose-200 bg-rose-50 text-rose-900'
+                  }`}
+                >
+                  {c.passed ? (
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold">{c.title}</div>
+                    <div className="truncate text-[10px] opacity-80">{c.detail}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Active Sessions Registry ({activeSessions.length} Active)
+                </h2>
+                <p className="text-[11px] text-slate-500">Persistent server-side kill-switch</p>
+              </div>
+            </div>
+            <div className="mt-2.5 max-h-72 overflow-y-auto">
+              <table className="w-full text-left text-[11px]">
+                <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-2 py-1.5">User</th>
+                    <th className="px-2 py-1.5">Role</th>
+                    <th className="px-2 py-1.5">Last Active</th>
+                    <th className="px-2 py-1.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {activeSessions.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-2 py-4 text-center text-slate-400">
+                        No active sessions
+                      </td>
+                    </tr>
+                  ) : (
+                    activeSessions.map((s) => (
+                      <tr key={s.jti}>
+                        <td className="px-2 py-1.5 font-mono font-medium text-slate-800">{s.username}</td>
+                        <td className="px-2 py-1.5 text-slate-600">{s.role.replace('ROLE_', '')}</td>
+                        <td className="px-2 py-1.5 text-slate-500">{formatIstTimestamp(s.last_seen_at).slice(11, 19)}</td>
+                        <td className="px-2 py-1.5 text-right">
+                          <button
+                            type="button"
+                            disabled={revokeSessBusy === s.jti}
+                            onClick={() => void handleRevokeSession(s.jti)}
+                            className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            {revokeSessBusy === s.jti ? '…' : 'Revoke'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
       )}

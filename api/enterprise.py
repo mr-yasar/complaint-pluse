@@ -12,12 +12,20 @@ import math
 import re
 import sqlite3
 import time
+import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
 
+from api.crypto_vault import (
+    blind_index_pii,
+    build_sender_aad,
+    encrypt_pii,
+    migrate_encrypt_plaintext_pii,
+    safe_decrypt_sender,
+)
 from api.security import (
     backfill_missing_audit_hashes,
     compute_audit_row_hash,
@@ -25,6 +33,7 @@ from api.security import (
     ensure_security_tables,
     sanitize_attachment_name,
     sign_bridge_payload_v2,
+    validate_bridge_url,
 )
 from core.db_ops import execute_write_with_retry
 from core.embedder import MiniLMEmbedder, deserialize_vector_blob, serialize_vector_blob
@@ -677,6 +686,128 @@ def format_ticket_code(complaint_id: int) -> str:
     return f"#CP-{int(complaint_id):03d}"
 
 
+# --- v3.7 Dual-Audience Sanitizer, First-Name Personalization & Live SLA Metadata ---
+
+_SOP_GUIDANCE_CACHE: dict[str, dict[str, Any]] | None = None
+_CIT_TAG_RE = re.compile(r"\[\s*CIT\s*:[^\]]*\]\s*", re.I)
+_INTERNAL_PHRASE_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?i)Please\s+(?:verify|review)\s+the\s+(?:recommended\s+)?steps\s+above\s+before\s+approving\s+and\s+sending\.?"),
+    re.compile(r"(?i)[^.\n]*\bbefore\s+approving\s+and\s+sending\b[^.\n]*\.?"),
+    re.compile(r"(?i)SECURITY\s+HOLD:\s*Human\s+SOC\s+acknowledgement\s+is\s+required\s+before\s+sending\s+this\s+response\.?"),
+    re.compile(r"(?i)\[\s*SECURITY_HOLD_ESCALATION\s*\]\s*"),
+    re.compile(r"(?i)[^.\n]*\bHR\s+directory\s+photo\s+match\b[^.\n]*\.?"),
+    re.compile(r"(?i)Verify\s+employee\s+identity\s+via\s+HR\s+directory[^.\n]*\.?"),
+    re.compile(r"(?i)Recommended\s+Action\s+Steps\s*:\s*"),
+    re.compile(r"(?i)HUMAN\s+ACKNOWLEDGEMENT\s+REQUIRED\s+before\s+any\s+outbound\s+reply\.?"),
+)
+_PII_PRIORITY_SLA_FALLBACK: dict[str, int] = {"P1": 60, "P2": 240, "P3": 480, "P4": 1440}
+
+
+def load_sop_guidance_map() -> dict[str, dict[str, Any]]:
+    global _SOP_GUIDANCE_CACHE
+    if _SOP_GUIDANCE_CACHE is not None:
+        return _SOP_GUIDANCE_CACHE
+    from pathlib import Path
+
+    out: dict[str, dict[str, Any]] = {}
+    kb = Path(__file__).resolve().parent.parent / "data" / "sop_kb_v3_6dept.json"
+    if kb.is_file():
+        data = json.loads(kb.read_text(encoding="utf-8"))
+        for s in data.get("sops", []):
+            sid = str(s.get("sop_id") or "")
+            if sid:
+                out[sid] = s
+    _SOP_GUIDANCE_CACHE = out
+    return out
+
+
+def extract_sender_first_name(sender_raw: str | None) -> str | None:
+    """Safely extract employee first name server-side for warm reply personalization."""
+    raw = str(sender_raw or "").strip()
+    if not raw or raw.lower() in ("unknown", "unknown sender"):
+        return None
+    # Format: "Meera Krishnan <meera.krishnan@nexora.example>"
+    if "<" in raw:
+        name_part = raw.split("<", 1)[0].strip().strip('"')
+        if name_part:
+            first = re.split(r"[\s._-]+", name_part)[0]
+            if first.isalpha() and len(first) >= 2:
+                return first.capitalize()
+    # Format: "meera.krishnan@nexora.example"
+    m = _EMAIL_RE.search(raw)
+    if m:
+        local = m.group(0).split("@", 1)[0]
+        parts = [p for p in re.split(r"[._+-]+", local) if p.isalpha() and len(p) >= 2 and p.lower() not in ("emp", "qa", "user", "test", "admin", "info", "support", "hr")]
+        if parts:
+            return parts[0].capitalize()
+    tok = re.split(r"[\s._-]+", raw)[0]
+    if tok.isalpha() and len(tok) >= 2 and tok.lower() not in ("unknown", "employee"):
+        return tok.capitalize()
+    return None
+
+
+def sanitize_employee_reply(
+    text: str,
+    *,
+    first_name: str | None = None,
+    department: str | None = None,
+) -> str:
+    """Hard outbound anti-jargon sanitizer + server-side first-name personalization."""
+    cleaned = str(text or "")
+    cleaned = _CIT_TAG_RE.sub("", cleaned)
+    for pat in _INTERNAL_PHRASE_RES:
+        cleaned = pat.sub("", cleaned)
+    # Collapse extra spaces left after inline tag/clause removal
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"(?m)^-\s*$", "", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    if first_name:
+        if re.match(r"^Hello\s*,", cleaned):
+            cleaned = re.sub(r"^Hello\s*,", f"Hi {first_name},", cleaned, count=1)
+        elif re.match(r"^Dear\s+Employee\s*,", cleaned, re.I):
+            cleaned = re.sub(r"^Dear\s+Employee\s*,", f"Hi {first_name},", cleaned, count=1, flags=re.I)
+        elif not re.match(r"^(?:Hi|Hello|Dear)\s+[A-Z]", cleaned):
+            cleaned = f"Hi {first_name},\n\n{cleaned}" if cleaned else f"Hi {first_name},"
+    return cleaned
+
+
+def compute_ticket_sla_fields(
+    *,
+    priority_level: str,
+    sop_sla_minutes: int | None,
+    received_at: str,
+    ticket_status: str,
+    final_dept: str,
+) -> dict[str, Any]:
+    """Return deterministic SLA metadata: sla_target_minutes, sla_due_at, sla_state."""
+    target = int(sop_sla_minutes) if (sop_sla_minutes and int(sop_sla_minutes) > 0) else _PII_PRIORITY_SLA_FALLBACK.get(str(priority_level).upper(), 480)
+    try:
+        base_dt = datetime.strptime(str(received_at)[:19].replace("T", " "), "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    except Exception:
+        base_dt = datetime.now(timezone.utc)
+    due_dt = base_dt + timedelta(minutes=target)
+    now_dt = datetime.now(timezone.utc)
+
+    st_up = str(ticket_status or "").upper()
+    if str(final_dept).upper() == "UNASSIGNED":
+        state = "HELD"
+    elif "RESOLVED" in st_up or "CLOSED" in st_up:
+        state = "MET"
+    else:
+        rem_sec = (due_dt - now_dt).total_seconds()
+        if rem_sec <= 0:
+            state = "BREACHED"
+        elif rem_sec <= (target * 60.0 * 0.25):
+            state = "AT_RISK"
+        else:
+            state = "HEALTHY"
+    return {
+        "sla_target_minutes": target,
+        "sla_due_at": due_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "sla_state": state,
+    }
+
+
 def mask_text_enterprise(text: str) -> tuple[str, int]:
     """Wrap core linear-time PII masker plus catch separated temp-password phrasing."""
     res = mask_text(text or "")
@@ -717,11 +848,12 @@ def mask_sender_display(sender_raw: str | None) -> tuple[str, str]:
 
 
 def ensure_enterprise_tables(conn: sqlite3.Connection) -> None:
-    """Safely create all Phase 1 upgrade tables + security tables + native 6-dept schema migration."""
+    """Safely create all Phase 1 upgrade tables + security tables + PII AES-256-GCM migration + HMAC audit triggers."""
     for ddl in _ENTERPRISE_DDL:
         conn.execute(ddl)
     ensure_security_tables(conn)
     backfill_missing_audit_hashes(conn)
+    migrate_encrypt_plaintext_pii(conn)
     migrate_to_native_6dept_schema(conn)
 
 
@@ -1318,10 +1450,14 @@ def persist_enterprise_ticket(
             2,
         )
 
+    pii_uid = uuid.uuid4().hex
+    raw_sender_plain = str(analysis["sender_original"])
+    enc_sender = encrypt_pii(raw_sender_plain, build_sender_aad(pii_uid))
+    sender_bidx = blind_index_pii(raw_sender_plain)
     conn.execute(
         """
         INSERT INTO ticket_enterprise_meta (
-            complaint_id, ticket_code, sender_original, sender_masked,
+            complaint_id, ticket_code, pii_record_uid, sender_original, sender_blind_index, sender_masked,
             predicted_dept, final_dept, routing_status, routing_confidence, routing_mode,
             priority_level, priority_score, cluster_key, cluster_label, cluster_keywords_json,
             ticket_status, security_hold, active_weights_json, p_scores_json, s_scores_json,
@@ -1331,12 +1467,14 @@ def persist_enterprise_ticket(
             sla_target_minutes, received_at, updated_at, is_deleted, latency_ms, source_channel,
             attachment_name, attachment_notes,
             quarantine_category, quarantine_reason, in_domain_prob, ood_signals_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         (
             int(complaint_id),
             tcode,
-            str(analysis["sender_original"]),
+            pii_uid,
+            enc_sender,
+            sender_bidx,
             str(analysis["sender_masked"]),
             dept,
             dept,
@@ -1449,8 +1587,6 @@ def persist_enterprise_ticket(
         }
 
     draft_text_out = str(sop["draft_text"])
-    if sop["security_hold"] and "SECURITY_HOLD_ESCALATION" not in draft_text_out:
-        draft_text_out = f"[SECURITY_HOLD_ESCALATION]\n{draft_text_out}"
     conn.execute(
         """
         UPDATE reply_drafts
@@ -1995,7 +2131,7 @@ def apply_ticket_override_db(
         "sop_grounded": assigned_sop_grounded,
         "cluster_label": assigned_cluster_label,
         "promoted_from_quarantine": was_quarantined,
-        "sender_original": str(row["sender_original"]),
+        "sender_original": safe_decrypt_sender(row),
         "masked_subject": str(row["masked_subject"]),
         "learned_memory": learned_memory,
     }
@@ -2009,13 +2145,16 @@ def apply_rollback_audit_event(
     actor_role: str,
     db_officer_id: int,
 ) -> dict[str, Any]:
-    """Revert a reversible DEPT_OVERRIDDEN audit event and record ROLLBACK_EXECUTED."""
+    """Revert a reversible DEPT_OVERRIDDEN audit event and record ROLLBACK_EXECUTED (zero UPDATE on audit_events!)."""
     ev = conn.execute("SELECT * FROM audit_events WHERE id = ?;", (int(audit_event_id),)).fetchone()
     if ev is None:
         raise KeyError("Audit event not found.")
     if not bool(ev["reversible"]):
         raise ValueError("This audit event is not reversible.")
-    if bool(ev["rolled_back"]):
+    rb_exists = conn.execute(
+        "SELECT 1 FROM audit_rollbacks WHERE audit_event_id = ?;", (int(audit_event_id),)
+    ).fetchone()
+    if bool(ev["rolled_back"]) or rb_exists is not None:
         raise ValueError("This audit event has already been rolled back.")
 
     meta = json.loads(str(ev["metadata_json"] or "{}"))
@@ -2048,7 +2187,10 @@ def apply_rollback_audit_event(
         "UPDATE complaints SET final_dept = ?, priority_level = ?, updated_at = ? WHERE complaint_id = ?;",
         (LEGACY_DEPT_MAP[prev_dept], prev_prio, now_iso, cid),
     )
-    conn.execute("UPDATE audit_events SET rolled_back = 1 WHERE id = ?;", (int(audit_event_id),))
+    conn.execute(
+        "INSERT OR IGNORE INTO audit_rollbacks (audit_event_id, rolled_back_by, rolled_back_at) VALUES (?, ?, ?);",
+        (int(audit_event_id), str(actor_name), now_iso),
+    )
     conn.execute(
         """
         INSERT INTO audit_logs (complaint_id, officer_id, action_type, old_value, new_value, reason, timestamp)
@@ -2098,7 +2240,7 @@ def soft_delete_enterprise_ticket(
 ) -> dict[str, Any]:
     """Safely remove ticket from active queue, clusters & spikes while preserving immutable audit_logs FK."""
     row = conn.execute(
-        "SELECT m.ticket_code, m.final_dept, m.cluster_key, m.routing_mode, m.sender_original, c.masked_subject FROM ticket_enterprise_meta m JOIN complaints c ON c.complaint_id = m.complaint_id WHERE m.complaint_id = ? AND m.is_deleted = 0;",
+        "SELECT m.ticket_code, m.final_dept, m.cluster_key, m.routing_mode, m.pii_record_uid, m.sender_original, c.masked_subject FROM ticket_enterprise_meta m JOIN complaints c ON c.complaint_id = m.complaint_id WHERE m.complaint_id = ? AND m.is_deleted = 0;",
         (int(complaint_id),),
     ).fetchone()
     if row is None:
@@ -2137,7 +2279,7 @@ def soft_delete_enterprise_ticket(
         "complaint_id": int(complaint_id),
         "ticket_code": tcode,
         "department": dept,
-        "sender_original": str(row["sender_original"]),
+        "sender_original": safe_decrypt_sender(row),
         "masked_subject": str(row["masked_subject"]),
         "total_active_tickets": total_active,
     }
@@ -2439,7 +2581,7 @@ def dispatch_nexoramail_event(
     import os
     import httpx
 
-    url = (
+    url = validate_bridge_url(
         target_url
         or os.environ.get("NEXORA_WEBMAIL_CALLBACK_URL", "").strip()
         or "http://127.0.0.1:8080/api/mail/deliver-reply"
@@ -2457,6 +2599,9 @@ def dispatch_nexoramail_event(
             "X-Nexora-Timestamp": ts_s,
             "X-Nexora-Nonce": nonce_s,
             "X-Nexora-Signature": sig_s,
+            "X-Bridge-Timestamp": ts_s,
+            "X-Bridge-Nonce": nonce_s,
+            "X-Bridge-Signature": sig_s,
         }
         try:
             with httpx.Client(timeout=5.0) as client:
@@ -2563,7 +2708,7 @@ def retry_outbound_dlq_entry(
     if row is None:
         raise KeyError("DLQ entry not found.")
 
-    url = (
+    url = validate_bridge_url(
         override_target_url
         or str(row["target_url"] or "").strip()
         or os.environ.get("NEXORA_WEBMAIL_CALLBACK_URL", "").strip()

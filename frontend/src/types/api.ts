@@ -83,6 +83,7 @@ export interface EnterpriseTicket {
   ticket_code: string;
   sender_masked: string;
   sender_original: string | null;
+  sender_display_unmasked?: string | null;
   masked_subject: string;
   department: Department;
   department_label: string;
@@ -120,6 +121,30 @@ export interface EnterpriseTicket {
   quarantine_reason?: string;
   in_domain_prob?: number;
   ood_signals?: Record<string, unknown>;
+  sla_target_minutes?: number;
+  sla_due_at?: string;
+  sla_state?: 'HEALTHY' | 'AT_RISK' | 'BREACHED' | 'MET' | 'HELD' | string;
+}
+
+export interface InternalSopRunbook {
+  sop_id: string | null;
+  sop_version?: string | null;
+  title?: string;
+  sla_minutes?: number;
+  security_hold?: boolean;
+  citations: string[];
+  preconditions: string[];
+  verification: string[];
+  rollback: string[];
+}
+
+export interface EmployeeGuidance {
+  what_we_are_doing: string;
+  employee_next_steps: string[];
+  expected_sla_text: string;
+  department_friendly_name: string;
+  support_ref_code: string;
+  sla_minutes: number;
 }
 
 export interface SopPlaybook {
@@ -188,6 +213,7 @@ export interface RevealSenderResponse {
 
 export interface EnterpriseQueueKPIs {
   total_live_emails: number;
+  total_routed?: number;
   active_issue_clusters: number;
   needs_review_or_escalated: number;
   quarantined_count?: number;
@@ -198,6 +224,12 @@ export interface EnterpriseQueueKPIs {
 export interface EnterpriseTicketListResponse {
   items: EnterpriseTicket[];
   total_count: number;
+  total_all?: number;
+  total_routed?: number;
+  total_quarantined?: number;
+  needs_review_count?: number;
+  dept_counts?: Record<string, number>;
+  unmasked?: boolean;
   query_ms: number;
   kpis: EnterpriseQueueKPIs;
   by_department: Record<string, number>;
@@ -835,4 +867,48 @@ export interface ApiErrorPayload {
   error_code: string;
   message: string;
   request_id: string | null;
+}
+
+export interface SecurityControlItem {
+  id: string;
+  title: string;
+  passed: boolean;
+  detail: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface EnterpriseSecurityPosture {
+  controls_passed: number;
+  controls_total: number;
+  score_percent: number;
+  compliance_grade: string;
+  active_pii_kid: string;
+  plaintext_pii_rows: number;
+  encrypted_pii_rows: number;
+  active_sessions_count: number;
+  triggers_active: boolean;
+  audit_latest_hash: string;
+  controls: SecurityControlItem[];
+  checked_at_utc: string;
+}
+
+export interface ActiveSessionItem {
+  jti: string;
+  username: string;
+  role: string;
+  issued_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  ip_hash: string;
+  ua_hash: string;
+  idle_seconds: number;
+  status: string;
+}
+
+export interface RotatePiiKeyResponse {
+  old_kid: string;
+  new_kid: string;
+  rows_reencrypted: number;
+  key_count: number;
+  rotated_at: string;
 }

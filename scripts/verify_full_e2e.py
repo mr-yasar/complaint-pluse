@@ -20,13 +20,13 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from api.crypto_vault import get_bridge_hmac_secret  # noqa: E402
+
 CP = "http://127.0.0.1:8000"
 NM = "http://127.0.0.1:8080"
 CP_DB = ROOT / "data" / "complaint_pulse_live.db"
-BRIDGE_SECRET = (
-    os.environ.get("NEXORA_BRIDGE_SECRET", "").strip()
-    or "nexora-local-dev-bridge-secret-change-in-prod-2026"
-).encode("utf-8")
+BRIDGE_SECRET = get_bridge_hmac_secret()
 
 
 def req(url: str, method: str = "GET", payload: dict[str, Any] | None = None, headers: dict[str, str] | None = None) -> tuple[int, Any]:
