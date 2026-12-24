@@ -619,7 +619,7 @@ export class ComplaintPulseClient {
   overrideEnterpriseTicket(
     ticketId: number,
     payload: { new_department?: string | null; new_priority_level?: string | null; reason: string },
-  ): Promise<CachedResponse<{ audit_event_id: number; ticket_code: string; old_department: string; new_department: string; old_priority_level: string; new_priority_level: string }>> {
+  ): Promise<CachedResponse<{ audit_event_id: number; ticket_code: string; old_department: string; new_department: string; old_priority_level: string; new_priority_level: string; routing_mode?: string; sop_id?: string | null; sop_grounded?: boolean; cluster_label?: string; promoted_from_quarantine?: boolean }>> {
     return this.requestJson('POST', `/api/tickets/${ticketId}/override`, { body: payload });
   }
 
@@ -729,6 +729,30 @@ export class ComplaintPulseClient {
     return this.requestJson<SimulateBurstResponse>('POST', '/api/ingestion/simulate-burst', {
       body: { preset, count },
     });
+  }
+
+  resetCleanStarter(
+    syncWebmail = true,
+  ): Promise<CachedResponse<{ reset: boolean; ticket_count: number; webmail_synced: boolean; tickets: Array<{ ticket_code: string; department: string; priority: string; subject: string }> }>> {
+    return this.requestJson('POST', '/api/ingestion/reset-clean-starter', {
+      body: { sync_webmail: syncWebmail },
+    });
+  }
+
+  getV3Drift(signal?: AbortSignal): Promise<CachedResponse<Record<string, unknown>>> {
+    return this.requestJson('GET', '/api/governance/drift-v3', { signal });
+  }
+
+  getFeedbackMemory(
+    signal?: AbortSignal,
+  ): Promise<CachedResponse<{ items: Array<{ id: string; preview: string; target_department: string; approved_by: string; source_ticket_id: string; created_at: string; updated_at: string }>; count: number }>> {
+    return this.requestJson('GET', '/api/governance/feedback-memory', { signal });
+  }
+
+  revokeFeedbackMemory(
+    memoryId: string,
+  ): Promise<CachedResponse<{ revoked: boolean; id: string; target_department: string; remaining_entries: number }>> {
+    return this.requestJson('DELETE', `/api/governance/feedback-memory/${encodeURIComponent(memoryId)}`);
   }
 }
 

@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import time
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
@@ -304,6 +305,10 @@ def ensure_security_tables(conn: sqlite3.Connection) -> None:
             ("escalation_note", "TEXT"),
             ("suggested_department", "TEXT"),
             ("delivery_status", "TEXT DEFAULT 'NOT_SENT'"),
+            ("quarantine_category", "TEXT DEFAULT ''"),
+            ("quarantine_reason", "TEXT DEFAULT ''"),
+            ("in_domain_prob", "REAL DEFAULT 1.0"),
+            ("ood_signals_json", "TEXT DEFAULT '{}'"),
         ):
             if col_name not in mcols:
                 conn.execute(f"ALTER TABLE ticket_enterprise_meta ADD COLUMN {col_name} {col_type};")
@@ -529,3 +534,349 @@ def clear_failed_logins_db(conn: sqlite3.Connection, username: str, client_ip: s
 
 def utc_now_z() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+# --- Stage 0 & Stage 2: Unicode Normalization & Deterministic Gibberish/Noise Firewall ---
+
+_ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff]")
+_URL_STRIP_RE = re.compile(r"https?://\S+|www\.\S+", re.I)
+_EMAIL_STRIP_RE = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
+_UUID_STRIP_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I)
+_TICKET_ID_STRIP_RE = re.compile(r"#?CP-\d+", re.I)
+_PATH_STRIP_RE = re.compile(r"(?:[A-Za-z]:\\|/(?:var|etc|usr|opt|home|tmp|app|srv|lib)/)[\w./\\-]+")
+_HEX_ERR_RE = re.compile(r"^0x[0-9a-fA-F]{4,}$")
+_SNAKE_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]{2,}$")
+_DOTTED_EXC_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+){1,}$")
+_CAMEL_TECH_RE = re.compile(r"^[A-Z][a-z]+[A-Z][A-Za-z0-9]*(?:Error|Exception|Timeout|Pool|Client|Server|Service|Manager|Handler|SQL|API|DB)?$")
+_KNOWN_EXT_RE = re.compile(r"^[A-Za-z0-9._/\\-]+\.(?:pdf|png|jpe?g|log|csv|xlsx?|json|ya?ml|xml|txt|py|tsx?|jsx?|js|sql|conf|ini|cfg|sh|ps1|exe|dll|zip|tar|gz|docx?)$", re.I)
+_EMOJI_RE = re.compile(r"[\U0001F000-\U0001FFFF\u2600-\u27BF\uFE0F]")
+_REPEAT_5_RE = re.compile(r"(.)\1{4,}")
+_RUN_4_RE = re.compile(r"(.)\1{3,}")
+_CONS_5_RE = re.compile(r"[bcdfghjklmnpqrstvwxyz]{5,}", re.I)
+_VOWELS = frozenset("aeiouAEIOU")
+
+CRITICAL_DOMAIN_TOKENS: frozenset[str] = frozenset(
+    {
+        "vpn", "mfa", "2fa", "sso", "upi", "neft", "imps", "gst", "tds", "erp", "sap", "hrms",
+        "wifi", "wi-fi", "lan", "dns", "okta", "jira", "outlook", "teams", "bitlocker",
+        "salary", "payroll", "payslip", "refund", "invoice", "billing", "phishing", "malware",
+        "ransomware", "breach", "password", "login", "locked", "500", "502", "503", "403", "404",
+        "ac", "hvac", "chair", "desk", "cab", "shuttle", "cafeteria", "leave", "bonafide",
+        "reimbursement", "hacked", "trojan", "firewall", "network", "email", "laptop", "port",
+        "maternity", "paternity", "parental", "attendance", "wfh",
+    }
+)
+
+_SAFE_TECH_ACRONYMS: frozenset[str] = frozenset(
+    {
+        "https", "ngrx", "splunk", "pgsql", "crypt", "syncs", "hrms", "pkcs", "smtp", "ldap",
+        "saml", "oauth", "mssql", "mysql", "nginx", "http", "ipsec", "dhcp", "mpls", "vlan",
+        "cidr", "sftp", "ssh", "tls", "ssl", "jwt", "csrf", "cors", "postgresql", "fastapi",
+        "python", "uvicorn", "sqlite", "kubectl", "docker", "grpc", "json", "yaml", "html",
+        "nullpointerexception", "keyerror", "typeerror", "valueerror", "runtimeerror",
+        "timeout", "anyconnect", "kerberos", "ntlm", "rdp", "smb", "icmp", "bgp", "ospf",
+        "docker-compose.yml", "requirements.txt", "package.json",
+    }
+)
+
+_PROMO_SPAM_PATTERNS: tuple[tuple[re.Pattern[str], float], ...] = (
+    (re.compile(r"(?i)\bflat\s+\d+%\s+off\b"), 0.70),
+    (re.compile(r"(?i)\b(?:up\s+to\s+)?\d{2}%\s+off\b"), 0.55),
+    (re.compile(r"(?i)\blimited\s+time\s+offer\b"), 0.65),
+    (re.compile(r"(?i)\bwin\s+a?\s*free\b"), 0.80),
+    (re.compile(r"(?i)\bclick\s+here\s+to\s+(?:claim|buy|win)\b"), 0.80),
+    (re.compile(r"(?i)\bbuy\s+now\b"), 0.55),
+    (re.compile(r"(?i)\bpromo\s+code\b"), 0.70),
+    (re.compile(r"(?i)\bdiscount\s+coupon\b"), 0.75),
+    (re.compile(r"(?i)\binstant\s+(?:pre-?approved\s+)?personal\s+loan\b"), 0.90),
+    (re.compile(r"(?i)\bpre-?approved\s+(?:personal\s+)?loan\b"), 0.85),
+    (re.compile(r"(?i)\bfor\s+salaried\s+employees\b.*\bloan\b|\bloan\b.*\bfor\s+salaried\s+employees\b"), 0.85),
+    (re.compile(r"(?i)\bcashback\s+(?:offer|refund|reward)\b|\b100%\s+cashback\b"), 0.80),
+    (re.compile(r"(?i)\bmega\s+(?:summer\s+|festive\s+|flash\s+)?(?:sale|discount)\b"), 0.75),
+    (re.compile(r"(?i)\bzero\s+down\s+payment\b"), 0.80),
+    (re.compile(r"(?i)\bcrypto\s+airdrop\b"), 0.90),
+    (re.compile(r"(?i)\bguaranteed\s+returns?\b"), 0.80),
+    (re.compile(r"(?i)\bcall\s+(?:now|me)\s+to\s+buy\b|\bcall\s+now\b.*\bdiscount\b"), 0.75),
+    (re.compile(r"(?i)\bsingle\s+owner\b.*\b(?:mileage|condition|call)\b"), 0.85),
+    (re.compile(r"(?i)\b2bhk\s+flatmate\b|\b1bhk\s+apartment\b"), 0.85),
+    (re.compile(r"(?i)\bfor\s+sale\b.*\bcall\b|\bselling\s+my\s+20\d\d\b"), 0.80),
+    (re.compile(r"(?i)\bavailable\s+for\s+pickup\b.*\bcall\b|\bused\s+[\w\s]{2,35}\bavailable\s+for\s+pickup\b"), 0.80),
+    (re.compile(r"(?i)\btoday\s+only!\b|\bfree\s+installation\s+call\s+now\b"), 0.70),
+    (re.compile(r"(?i)\bflash\s+sale\b|\bclearance\s+sale\b"), 0.70),
+    (re.compile(r"(?i)\bcongratulations!\s*win\b"), 0.85),
+)
+
+_KEYBOARD_WALKS: tuple[str, ...] = (
+    "asdfg", "qwerty", "zxcvb", "hjkl", "qazwsx", "uiop", "fghj", "vbnm",
+    "plmkoi", "1234567890", "asdfgh", "zxcvbn", "jkl;", "mnbvc", "poiuyt",
+    "lorem ipsum", "foo bar baz",
+)
+
+_TRIVIAL_NOISE_WORDS: frozenset[str] = frozenset(
+    {
+        "hi", "hello", "hey", "yo", "gm", "gn", "good", "morning", "night", "evening", "afternoon",
+        "thanks", "thank", "you", "ok", "okay", "k", "test", "testing", "check", "checking",
+        "lol", "lmao", "rofl", "bro", "machan", "da", "dei", "bye", "hbd", "happy", "birthday",
+        "congrats", "congratulations", "nice", "cool", "super", "same", "everyone", "all",
+        "sir", "madam", "mam", "boss", "buddy", "friend", "please", "pls", "ping", "pong",
+        "123", "1234", "abc", "xyz", "hii", "hiii", "heyy", "heyyy", "haha", "hehe", "hahaha",
+    }
+)
+
+
+def is_technical_token(tok: str) -> bool:
+    """Return True if token is a legitimate technical identifier, stack trace, path, URL, email, or error code."""
+    raw = tok.strip("()[]{}'\".,;:")
+    if not raw:
+        return False
+    low = raw.lower()
+    if low in _SAFE_TECH_ACRONYMS:
+        return True
+    if _URL_STRIP_RE.match(raw) or _EMAIL_STRIP_RE.match(raw) or _UUID_STRIP_RE.match(raw) or _TICKET_ID_STRIP_RE.match(raw):
+        return True
+    if _HEX_ERR_RE.match(raw) or _KNOWN_EXT_RE.match(raw):
+        return True
+    if re.match(r"^(?:[A-Za-z]:\\|/(?:var|etc|usr|opt|home|tmp|app|srv|lib)/)", raw):
+        return True
+    if _SNAKE_CODE_RE.match(raw):
+        # Require at least one real-looking vowel-bearing or digit/short segment so dkh_qwv_BBBB isn't whitelisted
+        parts = [p for p in raw.split("_") if p]
+        if len(parts) >= 2 and all(len(p) <= 14 for p in parts):
+            has_vow_or_num = sum(1 for p in parts if p.isdigit() or any(c in _VOWELS for c in p) or p.upper() in ("ERR", "HTTP", "TCP", "UDP", "SSL", "TLS", "DNS", "VPN", "SSO", "MFA", "DB", "SQL", "CPU", "MEM", "IO", "API", "ORA", "SYS", "SVC", "CFG", "PKG"))
+            if has_vow_or_num >= max(1, len(parts) - 1):
+                return True
+    if _DOTTED_EXC_RE.match(raw):
+        segs = raw.split(".")
+        if len(segs) >= 2 and all(len(s) >= 2 and not _REPEAT_5_RE.search(s) for s in segs):
+            return True
+    if _CAMEL_TECH_RE.match(raw) and any(c in _VOWELS for c in raw):
+        return True
+    return False
+
+
+def compute_promo_spam_score(text: str | None) -> float:
+    """Return commercial/promotional/classifieds spam score in [0.0, 1.0]."""
+    if not text:
+        return 0.0
+    score = 0.0
+    hits = 0
+    for pat, wt in _PROMO_SPAM_PATTERNS:
+        if pat.search(text):
+            score = max(score, wt) if hits == 0 else min(1.0, score + wt * 0.45)
+            hits += 1
+    return round(min(1.0, score), 4)
+
+
+def normalize_input_text(text: str | None) -> str:
+    """Stage 0: NFKC Unicode normalization + zero-width invisible character removal."""
+    if not text:
+        return ""
+    norm = unicodedata.normalize("NFKC", str(text))
+    return _ZERO_WIDTH_RE.sub("", norm)
+
+
+def _strip_safe_tokens(text: str) -> str:
+    s = _URL_STRIP_RE.sub(" ", text)
+    s = _EMAIL_STRIP_RE.sub(" ", s)
+    s = _UUID_STRIP_RE.sub(" ", s)
+    s = _TICKET_ID_STRIP_RE.sub(" ", s)
+    s = _PATH_STRIP_RE.sub(" ", s)
+    kept = []
+    for tok in s.split():
+        if is_technical_token(tok):
+            kept.append(" ")
+        else:
+            kept.append(tok)
+    return " ".join(kept)
+
+
+def _has_critical_domain_token(low_text: str) -> bool:
+    tokens = set(re.findall(r"[a-z0-9-]+", low_text))
+    if tokens & CRITICAL_DOMAIN_TOKENS:
+        return True
+    return "wi-fi" in low_text
+
+
+def _bigram_burst(tok: str) -> bool:
+    t = tok.lower()
+    if len(t) < 8:
+        return False
+    counts: dict[str, int] = {}
+    for i in range(len(t) - 1):
+        bg = t[i : i + 2]
+        if bg.isalpha():
+            counts[bg] = counts.get(bg, 0) + 1
+            if counts[bg] >= 4:
+                return True
+    return False
+
+
+def _token_is_gibberish(tok: str) -> bool:
+    if is_technical_token(tok):
+        return False
+    tl = tok.lower()
+    if tl in _SAFE_TECH_ACRONYMS or tl in CRITICAL_DOMAIN_TOKENS:
+        return False
+    if len(tl) < 4:
+        return False
+    if _CONS_5_RE.search(tl):
+        return True
+    if len(tl) >= 10:
+        vowels = sum(1 for c in tl if c in _VOWELS)
+        v_ratio = vowels / len(tl)
+        if v_ratio < 0.14 or v_ratio > 0.78:
+            return True
+        diversity = len(set(tl)) / len(tl)
+        if diversity < 0.28:
+            return True
+    if _bigram_burst(tl):
+        return True
+    return False
+
+
+def _check_segment_gibberish(raw_seg: str) -> tuple[bool, str, str, dict[str, Any]]:
+    cleaned = _EMOJI_RE.sub(" ", _strip_safe_tokens(raw_seg))
+    low = cleaned.lower()
+    non_space = re.sub(r"\s+", "", cleaned)
+
+    # Rule 2: Repeated char spam
+    rep_run_chars = sum(len(m.group(0)) for m in _RUN_4_RE.finditer(non_space))
+    rep_ratio = rep_run_chars / max(1, len(non_space))
+    if _REPEAT_5_RE.search(non_space) or (len(non_space) >= 6 and rep_ratio >= 0.25):
+        return (
+            True,
+            "REPEATED_CHAR_SPAM",
+            "Blocked from auto-routing: Repeated character flood / spam pattern detected.",
+            {"repeat_ratio": round(rep_ratio, 3), "len_non_space": len(non_space)},
+        )
+
+    # Rule 3a: Unbroken mixed random token >= 22 chars (technical tokens already stripped!)
+    for tok in re.findall(r"\S+", cleaned):
+        if is_technical_token(tok):
+            continue
+        if len(tok) >= 22 and not tok.startswith("[") and not tok.endswith("]"):
+            if re.search(r"[;,.]", tok) or re.search(r"\d", tok) or _REPEAT_5_RE.search(tok) or _token_is_gibberish(re.sub(r"[^A-Za-z]", "", tok)):
+                return (
+                    True,
+                    "KEYBOARD_SMASH",
+                    "Blocked from auto-routing: Unbroken random / keyboard-smash token detected.",
+                    {"max_token_len": len(tok)},
+                )
+
+    # Rule 3b: Classic keyboard walks / filler
+    for kw in _KEYBOARD_WALKS:
+        if kw in low:
+            return (
+                True,
+                "KEYBOARD_SMASH",
+                f"Blocked from auto-routing: Keyboard walk / placeholder pattern ('{kw}') detected.",
+                {"walk_match": kw},
+            )
+
+    # Rule 3c: Linguistic token gibberish ratio >= 35% (excluding technical tokens)
+    alpha_toks = [t for t in re.findall(r"[A-Za-z]{4,}", cleaned) if not is_technical_token(t)]
+    if alpha_toks:
+        bad = [t for t in alpha_toks if _token_is_gibberish(t)]
+        bad_ratio = len(bad) / len(alpha_toks)
+        if bad_ratio >= 0.35:
+            return (
+                True,
+                "KEYBOARD_SMASH",
+                "Blocked from auto-routing: Message contains high proportion of non-linguistic gibberish tokens.",
+                {"gibberish_ratio": round(bad_ratio, 3), "bad_sample": bad[:3]},
+            )
+
+    return False, "OK", "", {}
+
+
+def inspect_input_quality(subject: str | None, body: str | None) -> dict[str, Any]:
+    """Stage 2: Technical-Log-Safe Structural, Linguistic, Repeated-Word & Entropy Gibberish Firewall."""
+    s = normalize_input_text(subject).strip()
+    b = normalize_input_text(body).strip()
+    combined = f"{s} {b}".strip()
+    promo_score = compute_promo_spam_score(combined)
+    # Remove emojis for structural alpha counts (never reject valid emoji-prefixed complaints!)
+    cleaned_no_emoji = _EMOJI_RE.sub(" ", combined)
+    cleaned_all = _strip_safe_tokens(cleaned_no_emoji)
+    low_all = cleaned_all.lower()
+    # Keep tech token presence as readable content indicator (e.g. stack trace + short subject)
+    raw_tech_count = sum(1 for tok in cleaned_no_emoji.split() if is_technical_token(tok))
+    has_crit = _has_critical_domain_token(low_all)
+
+    alpha_chars = re.findall(r"[A-Za-z]", cleaned_all)
+    words = re.findall(r"[A-Za-z0-9'-]+", cleaned_all)
+    alpha_words = re.findall(r"[A-Za-z]{2,}", cleaned_all)
+
+    # Rule 1: EMPTY_OR_NON_TEXT (allow genuine tech error logs with >= 2 tech tokens + 1 readable word)
+    if (len(alpha_chars) < 5 or (len(alpha_words) < 2 and not has_crit and raw_tech_count < 2)) and not has_crit:
+        return {
+            "is_junk": True,
+            "category": "EMPTY_OR_NON_TEXT",
+            "reason": "Blocked from auto-routing: Message contains insufficient readable text (empty, digits, symbols, or emoji-only).",
+            "metrics": {"alpha_chars": len(alpha_chars), "alpha_words": len(alpha_words), "promo_spam_score": promo_score},
+        }
+
+    # Rule 2b: REPEATED_WORD_SPAM (check body independently AND combined, e.g. "leave leave leave leave leave")
+    for seg_txt in (b, combined):
+        seg_aw = [w.lower() for w in re.findall(r"[A-Za-z]{2,}", _EMOJI_RE.sub(" ", _strip_safe_tokens(seg_txt)))]
+        if len(seg_aw) >= 4:
+            uniq = set(seg_aw)
+            max_cnt = max(seg_aw.count(w) for w in uniq)
+            if (len(uniq) <= 2 and max_cnt >= 4) or (max_cnt >= 5 and max_cnt / len(seg_aw) >= 0.55):
+                return {
+                    "is_junk": True,
+                    "category": "REPEATED_WORD_SPAM",
+                    "reason": "Blocked from auto-routing: Repeated-word spam flood detected.",
+                    "metrics": {"word_count": len(seg_aw), "unique_words": len(uniq), "max_repeat": max_cnt, "promo_spam_score": promo_score},
+                }
+
+    # Rule 4: MIXED_GIBBERISH_BODY (check body independently even if subject is readable English!)
+    if len(b) >= 8:
+        b_bad, b_cat, b_rsn, b_met = _check_segment_gibberish(b)
+        if b_bad:
+            b_met["promo_spam_score"] = promo_score
+            return {
+                "is_junk": True,
+                "category": "MIXED_GIBBERISH_BODY" if s and not _check_segment_gibberish(s)[0] else b_cat,
+                "reason": "Blocked from auto-routing: Gibberish / keyboard-smash body detected." if s and b_cat == "KEYBOARD_SMASH" else b_rsn,
+                "metrics": b_met,
+            }
+
+    # Rule 2 & 3 on full combined text
+    c_bad, c_cat, c_rsn, c_met = _check_segment_gibberish(combined)
+    if c_bad:
+        c_met["promo_spam_score"] = promo_score
+        return {"is_junk": True, "category": c_cat, "reason": c_rsn, "metrics": c_met}
+
+    # Rule 5: TRIVIAL_NOISE (greetings / test pings / slang <= 6 words, zero critical domain tokens)
+    if len(words) <= 6 and not has_crit and raw_tech_count == 0:
+        low_words = [w.lower().strip(".,!?") for w in words]
+        if all(w in _TRIVIAL_NOISE_WORDS or w.isdigit() for w in low_words):
+            return {
+                "is_junk": True,
+                "category": "TRIVIAL_NOISE",
+                "reason": "Blocked from auto-routing: Message is a greeting, acknowledgement, slang, or test ping without a support issue.",
+                "metrics": {"word_count": len(words), "promo_spam_score": promo_score},
+            }
+
+    # Rule 6: Ultra-short 1-2 word inputs without any critical domain token or tech code
+    if len(alpha_words) <= 2 and not has_crit and raw_tech_count == 0:
+        return {
+            "is_junk": True,
+            "category": "TRIVIAL_NOISE",
+            "reason": "Insufficient complaint context — please describe your support issue.",
+            "metrics": {"alpha_words": len(alpha_words), "promo_spam_score": promo_score},
+        }
+
+    return {
+        "is_junk": False,
+        "category": "OK",
+        "reason": "",
+        "metrics": {
+            "alpha_chars": len(alpha_chars),
+            "alpha_words": len(alpha_words),
+            "has_critical_token": has_crit,
+            "tech_token_count": raw_tech_count,
+            "promo_spam_score": promo_score,
+        },
+    }

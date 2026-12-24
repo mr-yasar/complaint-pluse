@@ -31,9 +31,7 @@ ROLE_TRIAGE_ADMIN: str = "ROLE_TRIAGE_ADMIN"
 PBKDF2_ITERATIONS: int = 200_000
 _PBKDF2_PREFIX: str = "pbkdf2_sha256"
 
-# Seeded Nexora officer definitions (7 accounts: 1 Admin + 6 Department Officers)
-# db_department maps new departments into legacy schema.sql CHECK values without touching schema.sql;
-# JWT 'department' claim enforces strict 6-department RBAC everywhere in the API.
+# Seeded Nexora officer definitions (7 accounts: 1 Admin + 6 Native Department Officers)
 SEEDED_OFFICERS: tuple[dict[str, Any], ...] = (
     {
         "officer_code": "OFF-ACC-01",
@@ -76,7 +74,7 @@ SEEDED_OFFICERS: tuple[dict[str, Any], ...] = (
         "full_name": "Security Officer",
         "db_role": "OFFICER",
         "role": ROLE_SECURITY,
-        "db_department": "IT_ACCESS",
+        "db_department": "SECURITY",
         "department": "SECURITY",
     },
     {
@@ -87,7 +85,7 @@ SEEDED_OFFICERS: tuple[dict[str, Any], ...] = (
         "full_name": "Payment Officer",
         "db_role": "OFFICER",
         "role": ROLE_PAYMENT,
-        "db_department": "APPLICATION",
+        "db_department": "PAYMENT",
         "department": "PAYMENT",
     },
     {
@@ -98,7 +96,7 @@ SEEDED_OFFICERS: tuple[dict[str, Any], ...] = (
         "full_name": "Non-IT Officer",
         "db_role": "OFFICER",
         "role": ROLE_NON_IT,
-        "db_department": "APPLICATION",
+        "db_department": "NON_IT",
         "department": "NON_IT",
     },
     {

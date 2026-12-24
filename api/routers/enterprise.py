@@ -19,6 +19,7 @@ from api.auth import (
     require_triage_admin,
 )
 from api.enterprise import (
+    CLEAN_STARTER_6_TICKETS,
     DEPT_DISPLAY_NAMES,
     DEPT_SHORT_NAMES,
     ENTERPRISE_DEPTS,
@@ -27,6 +28,7 @@ from api.enterprise import (
     apply_rollback_audit_event,
     apply_ticket_override_db,
     build_v2_intel_dict_from_meta,
+    compute_6dept_drift_report,
     dispatch_nexoramail_event,
     evaluate_enterprise_spikes,
     persist_enterprise_ticket,
@@ -241,6 +243,10 @@ def _row_to_ticket_dict(row: sqlite3.Row, *, cluster_counts: dict[str, int], inc
         "escalation_note": row["escalation_note"] if "escalation_note" in rkeys else None,
         "suggested_department": row["suggested_department"] if "suggested_department" in rkeys else None,
         "delivery_status": (row["delivery_status"] or "NOT_SENT") if "delivery_status" in rkeys else "NOT_SENT",
+        "quarantine_category": str(row["quarantine_category"] or "") if "quarantine_category" in rkeys else "",
+        "quarantine_reason": str(row["quarantine_reason"] or "") if "quarantine_reason" in rkeys else "",
+        "in_domain_prob": round(float(row["in_domain_prob"]), 4) if ("in_domain_prob" in rkeys and row["in_domain_prob"] is not None) else 1.0,
+        "ood_signals": json.loads(str(row["ood_signals_json"] or "{}")) if "ood_signals_json" in rkeys else {},
     }
     # Strict Data Minimization: NEVER include sender_raw or sender_original for non-Admin or default list
     if include_original_sender:
@@ -298,10 +304,14 @@ def _handle_list_enterprise_tickets(
 
     if not is_admin and officer.department:
         where_parts.append("m.final_dept = ?")
+        where_parts.append("m.routing_mode != 'OOD_QUARANTINED'")
         params.append(str(officer.department))
     elif department and department.upper() != "ALL":
-        where_parts.append("m.final_dept = ?")
-        params.append(department.upper())
+        if department.upper() == "UNASSIGNED":
+            where_parts.append("(m.final_dept = 'UNASSIGNED' OR m.routing_mode = 'OOD_QUARANTINED')")
+        else:
+            where_parts.append("m.final_dept = ?")
+            params.append(department.upper())
 
     if priority_level and priority_level.upper() != "ALL":
         where_parts.append("m.priority_level = ?")
@@ -355,19 +365,24 @@ def _handle_list_enterprise_tickets(
         cnt_params,
     ).fetchall()
     by_dept = {d: 0 for d in ENTERPRISE_DEPTS}
+    quarantined_count = 0
     for dr in d_rows:
         dk = str(dr["final_dept"])
+        if dk == "UNASSIGNED":
+            if is_admin:
+                quarantined_count += int(dr["cnt"])
+            continue
         by_dept[dk] = int(dr["cnt"])
 
     total_live = sum(by_dept.values())
     active_clusters = int(
         reader.execute(
-            "SELECT COUNT(DISTINCT cluster_key) FROM ticket_enterprise_meta WHERE is_deleted = 0 AND cluster_key IS NOT NULL;"
+            "SELECT COUNT(DISTINCT cluster_key) FROM ticket_enterprise_meta WHERE is_deleted = 0 AND cluster_key IS NOT NULL AND final_dept != 'UNASSIGNED';"
         ).fetchone()[0]
     )
     needs_review = int(
         reader.execute(
-            "SELECT COUNT(*) FROM ticket_enterprise_meta WHERE is_deleted = 0 AND (routing_mode = 'Review' OR security_hold = 1 OR ticket_status = 'ESCALATED');"
+            "SELECT COUNT(*) FROM ticket_enterprise_meta WHERE is_deleted = 0 AND (routing_mode IN ('Review', 'OOD_QUARANTINED') OR security_hold = 1 OR ticket_status IN ('ESCALATED', 'Needs Review'));"
         ).fetchone()[0]
     )
     active_spikes = int(
@@ -390,6 +405,7 @@ def _handle_list_enterprise_tickets(
             "total_live_emails": total_live,
             "active_issue_clusters": active_clusters,
             "needs_review_or_escalated": needs_review,
+            "quarantined_count": quarantined_count,
             "active_spike_alerts": active_spikes,
             "resolved_or_approved_today": resolved_today,
         },
@@ -520,6 +536,40 @@ async def delete_enterprise_ticket(
         )
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    if res.get("dismissed_ood"):
+        try:
+            dispatch_payload = {
+                "delivery_id": str(uuid.uuid4()),
+                "event_kind": "DISMISSED",
+                "ticket_id": str(res["ticket_code"]),
+                "to_email": str(res.get("sender_original") or ""),
+                "from_department": "UNASSIGNED",
+                "department_label": "Needs Review (Out-of-Domain)",
+                "officer_name": actor_name,
+                "subject": f"Dismissed: {res.get('masked_subject') or ''}",
+                "reply_body": "This message was reviewed by System Admin and dismissed as non-support / out-of-domain.",
+                "sop_id": "",
+                "sop_citations": [],
+                "resolution_steps": [],
+                "status": "DISMISSED",
+                "sent_at": utc_now_iso(),
+            }
+            deliv_status, _err = dispatch_nexoramail_event(
+                conn=writer,
+                ticket_code=str(res["ticket_code"]),
+                complaint_id=int(ticket_id),
+                event_kind="DISMISSED",
+                payload=dispatch_payload,
+                actor_name=actor_name,
+                actor_role=actor_role,
+                department="UNASSIGNED",
+                ops_config=state.ops_config,
+                tracker=state.retry_tracker,
+            )
+            res["webmail_sync_status"] = deliv_status
+        except Exception:
+            res["webmail_sync_status"] = "SKIPPED"
+    res.pop("sender_original", None)
     return res
 
 
@@ -555,6 +605,7 @@ async def override_enterprise_ticket(
                 actor_name=actor_name,
                 actor_role=actor_role,
                 db_officer_id=admin.db_officer_id,
+                embedder=state.engine.embedder,
             ),
             state.ops_config,
             state.retry_tracker,
@@ -563,7 +614,85 @@ async def override_enterprise_ticket(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    if res.get("promoted_from_quarantine"):
+        try:
+            dispatch_payload = {
+                "delivery_id": str(uuid.uuid4()),
+                "event_kind": "ROUTED_OVERRIDE",
+                "ticket_id": str(res["ticket_code"]),
+                "to_email": str(res.get("sender_original") or ""),
+                "from_department": str(res["new_department"]),
+                "department_label": DEPT_DISPLAY_NAMES.get(str(res["new_department"]), str(res["new_department"])),
+                "officer_name": actor_name,
+                "subject": f"Routed: {res.get('masked_subject') or ''}",
+                "reply_body": f"Your email was reviewed by System Admin and routed to {DEPT_DISPLAY_NAMES.get(str(res['new_department']), str(res['new_department']))} ({res['new_priority_level']}).",
+                "sop_id": str(res.get("sop_id") or ""),
+                "sop_citations": [],
+                "resolution_steps": [],
+                "status": "ROUTED",
+                "sent_at": utc_now_iso(),
+            }
+            deliv_status, _err = dispatch_nexoramail_event(
+                conn=writer,
+                ticket_code=str(res["ticket_code"]),
+                complaint_id=int(ticket_id),
+                event_kind="ROUTED_OVERRIDE",
+                payload=dispatch_payload,
+                actor_name=actor_name,
+                actor_role=actor_role,
+                department=str(res["new_department"]),
+                ops_config=state.ops_config,
+                tracker=state.retry_tracker,
+            )
+            res["webmail_sync_status"] = deliv_status
+        except Exception:
+            res["webmail_sync_status"] = "SKIPPED"
+    res.pop("sender_original", None)
     return res
+
+
+@router.get("/api/governance/feedback-memory")
+@router.get("/api/v1/governance/feedback-memory")
+async def list_feedback_memory(
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    from api.ml_v3.feedback_memory import get_feedback_memory
+
+    items = get_feedback_memory().list_entries()
+    return {"items": items, "count": len(items)}
+
+
+@router.delete("/api/governance/feedback-memory/{memory_id}")
+@router.delete("/api/v1/governance/feedback-memory/{memory_id}")
+async def revoke_feedback_memory(
+    memory_id: str,
+    request: Request,
+    admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    from api.ml_v3.feedback_memory import get_feedback_memory
+
+    state: AppState = request.app.state.app_state
+    actor_name, actor_role = _actor_label(admin)
+    revoked = get_feedback_memory().revoke(memory_id)
+    if revoked is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback memory entry not found.")
+    safe_run_enterprise_write(
+        state.pool.get_writer(),
+        lambda c: record_audit_event(
+            c,
+            actor_name=actor_name,
+            actor_role=actor_role,
+            event_type="FEEDBACK_MEMORY_REVOKED",
+            target_id=str(memory_id),
+            target_dept=str(revoked["target_department"]),
+            outcome="SUCCESS",
+            summary=f"{actor_name} revoked feedback memory {memory_id} ({revoked['target_department']})",
+            metadata={"memory_id": str(memory_id), "remaining_entries": revoked["remaining_entries"]},
+        ),
+        state.ops_config,
+        state.retry_tracker,
+    )
+    return revoked
 
 
 @router.post("/api/governance/rollback/{audit_event_id}")
@@ -677,16 +806,35 @@ async def get_enterprise_spikes_summary(
         dept_params,
     ).fetchall()
 
+    from api.ml_v3.summarizer import summarize_cluster_texts
+
     dept_map: dict[str, list[dict[str, Any]]] = {d: [] for d in ENTERPRISE_DEPTS}
     top_clusters: list[dict[str, Any]] = []
     for r in cl_rows:
         d = str(r["department"])
+        ck = str(r["cluster_key"])
+        kws = json.loads(str(r["keywords_json"] or "[]"))
+        body_rows = reader.execute(
+            """
+            SELECT c.masked_subject, c.masked_body
+            FROM ticket_enterprise_meta m
+            JOIN complaints c ON c.complaint_id = m.complaint_id
+            WHERE m.is_deleted = 0 AND m.cluster_key = ?
+            ORDER BY m.complaint_id DESC LIMIT 20;
+            """,
+            (ck,),
+        ).fetchall()
+        texts = [f"{br['masked_subject']}. {br['masked_body']}" for br in body_rows]
+        lr = summarize_cluster_texts(texts, state.engine.embedder, max_sentences=2)
         item = {
-            "cluster_key": str(r["cluster_key"]),
+            "cluster_key": ck,
             "department": d,
             "department_short": DEPT_SHORT_NAMES.get(d, d),
             "label": str(r["label"]),
-            "summary": str(r["summary"]),
+            "summary": str(lr["lexrank_summary"] or r["summary"]),
+            "lexrank_summary": str(lr["lexrank_summary"] or r["summary"]),
+            "cohesion_score": float(lr["cohesion_score"]),
+            "top_keywords": kws[:5],
             "dominant_priority": str(r["dominant_priority"]),
             "keywords": json.loads(str(r["keywords_json"] or "[]")),
             "ticket_count": int(r["ticket_count"]),
@@ -1500,3 +1648,159 @@ async def simulate_enterprise_burst(
         }
 
     return await state.admission.run(_run_burst)
+
+
+class ResetCleanStarterBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    sync_webmail: bool = True
+    clear_feedback_memory: bool = False
+
+
+@router.get("/api/governance/drift-v3")
+@router.get("/api/v1/governance/drift-v3")
+async def get_v3_6dept_drift(
+    request: Request,
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    state: AppState = request.app.state.app_state
+    return compute_6dept_drift_report(state.pool.get_reader(), state.engine.embedder)
+
+
+@router.post("/api/ingestion/reset-clean-starter")
+@router.post("/api/v1/ingestion/reset-clean-starter")
+async def reset_clean_starter(
+    request: Request,
+    payload: ResetCleanStarterBody | None = None,
+    admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Admin-only: Purge old test clutter and seed 6 crisp executive-demo tickets (1 per dept)."""
+    import httpx
+    from api.security import sign_bridge_payload_v2
+
+    state: AppState = request.app.state.app_state
+    actor_name, actor_role = _actor_label(admin)
+    sync_webmail = True if payload is None else bool(payload.sync_webmail)
+    clear_memory = False if payload is None else bool(payload.clear_feedback_memory)
+    if clear_memory:
+        from api.ml_v3.feedback_memory import get_feedback_memory
+
+        get_feedback_memory().clear_all()
+
+    def _do_reset() -> dict[str, Any]:
+        writer = state.pool.get_writer()
+        now_iso = utc_now_iso()
+
+        def _clear_old(c: sqlite3.Connection) -> None:
+            # Soft-clear old test rows preserving immutable audit_logs FK triggers
+            c.execute("UPDATE ticket_enterprise_meta SET is_deleted = 1, updated_at = ?;", (now_iso,))
+            c.execute("DELETE FROM enterprise_spikes;")
+            c.execute("DELETE FROM enterprise_clusters;")
+            c.execute("DELETE FROM outbound_dlq;")
+
+        safe_run_enterprise_write(writer, _clear_old, state.ops_config, state.retry_tracker)
+
+        created: list[dict[str, Any]] = []
+        run_tag = uuid.uuid4().hex[:6]
+        for idx, (sender, subj, body, att_name, att_notes) in enumerate(CLEAN_STARTER_6_TICKETS, start=1):
+            tref = f"ST-{run_tag}-{idx:02d}"
+            analysis = analyze_enterprise_email(
+                subject=subj,
+                body=body,
+                sender=sender,
+                embedder=state.engine.embedder,
+                attachment_name=att_name,
+                attachment_notes=att_notes,
+            )
+            _legacy_rs_ok = {"AUTO_ROUTED", "HUMAN_REVIEW", "CONFLICT_FLAGGED", "MULTI_ISSUE", "EMERGING_CANDIDATE"}
+            leg_rs = str(analysis["routing_status"]) if str(analysis["routing_status"]) in _legacy_rs_ok else "HUMAN_REVIEW"
+            res = state.engine.process_one(subj, body, sender=sender, ticket_ref=tref)
+            from core.pipeline_engine import PipelineTicketResult
+
+            res = PipelineTicketResult(
+                **{
+                    **{f: getattr(res, f) for f in res.__dataclass_fields__},
+                    "is_it": True,
+                    "department": str(analysis["legacy_department"]),
+                    "routing_status": leg_rs,
+                    "priority_level": str(analysis["priority_level"]),
+                    "priority_score": round(float(analysis["priority_score"]) * 100.0, 2),
+                    "masked_subject": str(analysis["masked_subject"]),
+                    "masked_body": str(analysis["masked_body"]),
+                    "security_hold_applied": bool(analysis["security_hold"]),
+                    "draft_outcome": str(analysis["sop"]["sop_decision"]),
+                    "grounded_sop_id": str(analysis["sop"]["sop_id"]),
+                    "is_grounded": True,
+                }
+            )
+            pers = persist_pipeline_result_atomically(
+                writer,
+                res,
+                raw_email_id=f"starter_{run_tag}_{idx}_{sender}",
+                sop_id_map=state.sop_id_map,
+                cluster_id_map=state.cluster_id_map,
+                officer_id=admin.db_officer_id,
+                config=state.ops_config,
+                tracker=state.retry_tracker,
+            )
+            cid = pers.get("complaint_id")
+            if cid is not None:
+                ent = safe_run_enterprise_write(
+                    writer,
+                    lambda c, _cid=int(cid), _an=analysis: persist_enterprise_ticket(
+                        c,
+                        complaint_id=_cid,
+                        analysis=_an,
+                        embedder=state.engine.embedder,
+                        actor_name=actor_name,
+                        actor_role=actor_role,
+                        received_at=now_iso,
+                        latency_ms=float(_an["timings_ms"]["total_ms"]),
+                        source_channel="CLEAN_STARTER",
+                    ),
+                    state.ops_config,
+                    state.retry_tracker,
+                )
+                created.append({"complaint_id": int(cid), **ent, "sender": sender, "subject": subj, "body": body, "attachment_name": att_name, "attachment_notes": att_notes, "priority": analysis["priority_level"], "department_label": DEPT_DISPLAY_NAMES.get(ent["department"], ent["department"])})
+
+        safe_run_enterprise_write(
+            writer,
+            lambda c: record_audit_event(
+                c,
+                actor_name=actor_name,
+                actor_role=actor_role,
+                event_type="CLEAN_STARTER_RESET",
+                target_id="6-DEPT-STARTER",
+                target_dept="ALL",
+                outcome="SUCCESS",
+                summary=f"{actor_name} reset workspace to 6 clean starter tickets (1 per department)",
+                metadata={"ticket_count": len(created), "sync_webmail": sync_webmail},
+                timestamp=now_iso,
+            ),
+            state.ops_config,
+            state.retry_tracker,
+        )
+
+        webmail_synced = False
+        if sync_webmail:
+            wb_payload = json.dumps({"tickets": created}, ensure_ascii=False).encode("utf-8")
+            ts_s, nc_s, sig_s = sign_bridge_payload_v2(wb_payload)
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    rr = client.post(
+                        "http://127.0.0.1:8080/api/mail/admin-reset",
+                        content=wb_payload,
+                        headers={"Content-Type": "application/json", "X-Nexora-Timestamp": ts_s, "X-Nexora-Nonce": nc_s, "X-Nexora-Signature": sig_s},
+                    )
+                    webmail_synced = 200 <= rr.status_code < 300
+            except Exception:
+                webmail_synced = False
+
+        return {
+            "reset": True,
+            "ticket_count": len(created),
+            "webmail_synced": webmail_synced,
+            "tickets": [{"ticket_code": t["ticket_code"], "department": t["department"], "priority": t["priority"], "subject": t["subject"]} for t in created],
+        }
+
+    return await state.admission.run(_do_reset)

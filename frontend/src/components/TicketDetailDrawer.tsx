@@ -41,11 +41,14 @@ function extractCrsMap(detail: TicketDetail): {
   slaMinutes: number | null;
 } {
   const bd = detail.priority_breakdown ?? {};
-  const rawCrs = bd.crs_scores as Record<string, unknown> | undefined;
+  const rawCrs = (detail.v2_intelligence?.crs_scores ?? bd.crs_scores) as Record<string, unknown> | undefined;
   const scores: Record<string, number> = {
     IT_ACCESS: 0,
     NETWORK: 0,
     APPLICATION: 0,
+    SECURITY: 0,
+    PAYMENT: 0,
+    NON_IT: 0,
   };
   if (rawCrs && typeof rawCrs === 'object') {
     for (const d of DEPARTMENTS) {
@@ -83,6 +86,12 @@ export function TicketDetailDrawer({
     escalatedBy: string | null;
     escalationNote: string | null;
     suggestedDepartment: string | null;
+    routingMode: string | null;
+    quarantineCategory: string;
+    quarantineReason: string;
+    inDomainProb: number;
+    maxSubclusterSim: number | null;
+    oodSignals: Record<string, unknown>;
   } | null>(null);
   const [revealBusy, setRevealBusy] = useState(false);
   const [escalateDept, setEscalateDept] = useState<Department>('APPLICATION');
@@ -133,6 +142,15 @@ export function TicketDetailDrawer({
           escalatedBy: meta.data.escalated_by ?? null,
           escalationNote: meta.data.escalation_note ?? null,
           suggestedDepartment: meta.data.suggested_department ?? null,
+          routingMode: meta.data.routing_mode ?? null,
+          quarantineCategory: meta.data.quarantine_category ?? '',
+          quarantineReason: meta.data.quarantine_reason ?? '',
+          inDomainProb: meta.data.in_domain_prob ?? 1,
+          maxSubclusterSim:
+            typeof meta.data.ood_signals?.max_subcluster_sim === 'number'
+              ? meta.data.ood_signals.max_subcluster_sim
+              : null,
+          oodSignals: meta.data.ood_signals ?? {},
         });
         setDeliveryPill(meta.data.delivery_status ?? null);
         const curDept = meta.data.department ?? t.final_dept ?? t.predicted_dept;
@@ -331,6 +349,12 @@ export function TicketDetailDrawer({
               escalatedBy: null,
               escalationNote: null,
               suggestedDepartment: null,
+              routingMode: null,
+              quarantineCategory: '',
+              quarantineReason: '',
+              inDomainProb: 1,
+              maxSubclusterSim: null,
+              oodSignals: {},
             },
       );
       pushToast('success', 'Sender Unmasked (Audited)', 'Logged PII_UNMASKED event in audit trail.');
@@ -517,7 +541,7 @@ export function TicketDetailDrawer({
               )}
             </div>
             {detail && (
-              <p className="mt-1 truncate text-xs text-slate-300">{detail.masked_subject}</p>
+              <p className="mt-1 min-w-0 break-words [overflow-wrap:anywhere] text-xs text-slate-300">{detail.masked_subject}</p>
             )}
           </div>
           <button
@@ -563,7 +587,7 @@ export function TicketDetailDrawer({
           </div>
         )}
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="flex-1 min-w-0 space-y-5 overflow-y-auto overflow-x-hidden p-5">
           {loading && <p className="text-sm text-slate-500">Loading masked ticket context…</p>}
 
           {loadError && (
@@ -597,7 +621,161 @@ export function TicketDetailDrawer({
 
           {detail && !loading && (
             <>
-              <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              {/* Executive 5-Stage Pipeline Gate Telemetry Strip */}
+              {senderInfo && (() => {
+                const sig = senderInfo.oodSignals ?? {};
+                const s1 = String(sig.stage1_security ?? (isSecurityHold ? 'HOLD' : 'CLEAR'));
+                const s2 = String(sig.stage2_hygiene ?? 'CLEAN');
+                const zone = String(sig.zone ?? (senderInfo.routingMode === 'OOD_QUARANTINED' ? 'ZONE_3_QUARANTINED' : 'ZONE_1_IN_DOMAIN'));
+                const corrList = Array.isArray(sig.normalizer_corrections) ? sig.normalizer_corrections as Array<{ from?: string; to?: string }> : [];
+                const winClause = typeof sig.winning_clause === 'string' && sig.winning_clause ? sig.winning_clause : null;
+                const memMatch = Boolean(sig.feedback_memory_match);
+                const memSim = typeof sig.feedback_memory_sim === 'number' ? sig.feedback_memory_sim : null;
+                const effPct = Math.round(((typeof sig.effective_in_domain_prob === 'number' ? sig.effective_in_domain_prob : senderInfo.inDomainProb) ?? 1) * 100);
+                return (
+                  <section className="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      <span className={`rounded-full border px-2 py-0.5 ${s1 === 'HOLD' ? 'border-rose-300 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+                        S1 Security: {s1 === 'HOLD' ? 'Hold' : 'Clear'}
+                      </span>
+                      <span className={`rounded-full border px-2 py-0.5 ${s2 === 'GIBBERISH' ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+                        S2 Hygiene: {s2 === 'GIBBERISH' ? 'Gibberish' : 'Clean'}
+                      </span>
+                      <span className={`rounded-full border px-2 py-0.5 ${zone === 'ZONE_3_QUARANTINED' ? 'border-amber-400 bg-amber-100 text-amber-900' : zone === 'ZONE_2_GRAY_REVIEW' ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-sky-200 bg-sky-50 text-sky-800'}`}>
+                        S3 OOD: {zone === 'ZONE_3_QUARANTINED' ? `Zone 3 Quarantined (${effPct}%)` : zone === 'ZONE_2_GRAY_REVIEW' ? `Zone 2 Gray Review (${effPct}%)` : `Zone 1 In-Domain (${effPct}%)`}
+                      </span>
+                      <span className={`rounded-full border px-2 py-0.5 ${zone === 'ZONE_3_QUARANTINED' ? 'border-slate-300 bg-slate-100 text-slate-700' : 'border-indigo-200 bg-indigo-50 text-indigo-800'}`}>
+                        S4 Routing: {zone === 'ZONE_3_QUARANTINED' ? 'Held' : 'CRS Routed'}
+                      </span>
+                    </div>
+                    {(corrList.length > 0 || winClause || memMatch) && (
+                      <div className="flex flex-wrap gap-1.5 text-[10px]">
+                        {corrList.slice(0, 6).map((c, idx) => (
+                          <span key={`corr-${idx}`} className="rounded border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-sky-900">
+                            ML Normalized: {c.from} → {c.to}
+                          </span>
+                        ))}
+                        {winClause && (
+                          <span className="max-w-full break-words [overflow-wrap:anywhere] rounded border border-violet-200 bg-violet-50 px-2 py-0.5 text-violet-900">
+                            Matched Clause: &ldquo;{winClause}&rdquo;
+                          </span>
+                        )}
+                        {memMatch && (
+                          <span className="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-900">
+                            Learned from Admin Feedback{memSim !== null ? ` (sim: ${memSim.toFixed(2)})` : ''}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {zone === 'ZONE_2_GRAY_REVIEW' && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                        <span><strong>Gray-Zone Review:</strong> Borderline support intent ({effPct}%). Verify routed department or reassign.</span>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => {
+                              setSubmitting(true);
+                              void apiClient
+                                .overrideEnterpriseTicket(detail.complaint_id, {
+                                  new_department: detail.final_dept ?? detail.predicted_dept,
+                                  new_priority_level: detail.priority_level,
+                                  reason: 'Confirmed gray-zone routing by Admin',
+                                })
+                                .then(() => {
+                                  pushToast('success', 'Routing Confirmed', 'Department confirmed.');
+                                  onTicketUpdated();
+                                  void loadTicket(detail.complaint_id);
+                                })
+                                .catch((err) => handleActionError(err, 'Could not confirm routing.'))
+                                .finally(() => setSubmitting(false));
+                            }}
+                            className="rounded-md bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                          >
+                            Confirm Routing
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+              {(String(detail.final_dept ?? detail.predicted_dept) === 'UNASSIGNED' ||
+                senderInfo?.routingMode === 'OOD_QUARANTINED') && (
+                <section className="min-w-0 space-y-3 rounded-xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 font-bold text-sm">
+                      <AlertOctagon className="h-4 w-4 text-amber-700 shrink-0" aria-hidden="true" />
+                      <span>Quarantined — Out-of-Domain / Unreadable Input</span>
+                    </div>
+                    <span className="rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-900">
+                      {senderInfo?.quarantineCategory || 'OUT_OF_DOMAIN'}
+                    </span>
+                  </div>
+                  <p className="min-w-0 break-words [overflow-wrap:anywhere] text-xs leading-relaxed">
+                    {senderInfo?.quarantineReason ||
+                      'Blocked from auto-routing: message did not match any enterprise support department.'}
+                  </p>
+                  <div className="flex flex-wrap gap-3 font-mono text-[11px] text-amber-900">
+                    <span>In-Domain Prob: <strong>{((senderInfo?.inDomainProb ?? 0) * 100).toFixed(1)}%</strong></span>
+                    {senderInfo?.maxSubclusterSim !== null && senderInfo?.maxSubclusterSim !== undefined && (
+                      <span>Nearest Sub-Cluster Sim: <strong>{senderInfo.maxSubclusterSim.toFixed(3)}</strong></span>
+                    )}
+                    <span>Auto-Cluster: <strong>Skipped</strong></span>
+                    <span>Spike Check: <strong>Skipped</strong></span>
+                  </div>
+                  {isAdmin && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <select
+                        aria-label="Assign quarantined ticket department"
+                        value={overrideDept}
+                        onChange={(e) => setOverrideDept(e.target.value as Department)}
+                        className="rounded-lg border border-amber-400 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                      >
+                        {DEPARTMENTS.map((d) => (
+                          <option key={d} value={d}>
+                            {DEPT_LABELS[d] ?? d}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          setSubmitting(true);
+                          setActionError(null);
+                          void apiClient
+                            .overrideEnterpriseTicket(detail.complaint_id, {
+                              new_department: overrideDept,
+                              new_priority_level: overridePrio,
+                              reason: overrideReason.trim() || `Promoted from OOD quarantine to ${overrideDept}`,
+                            })
+                            .then((res) => {
+                              pushToast('success', 'Assigned to Department', `Moved to ${DEPT_LABELS[overrideDept] ?? overrideDept} (SOP: ${res.data.sop_id ?? 'assigned'})`);
+                              onTicketUpdated();
+                              void loadTicket(detail.complaint_id);
+                            })
+                            .catch((err) => handleActionError(err, 'Failed to promote ticket.'))
+                            .finally(() => setSubmitting(false));
+                        }}
+                        className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+                      >
+                        Assign to Department
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => setDeleteConfirmOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Dismiss / Delete Junk
+                      </button>
+                    </div>
+                  )}
+                </section>
+              )}
+              <section className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 {senderInfo?.escalatedBy && senderInfo.suggestedDepartment && (
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
                     <span>
@@ -695,7 +873,7 @@ export function TicketDetailDrawer({
                     sim={detail.max_centroid_sim.toFixed(3)} • {detail.routing_status}
                   </span>
                 </div>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">
+                <p className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-slate-800">
                   {detail.masked_body}
                 </p>
               </section>
@@ -775,10 +953,10 @@ export function TicketDetailDrawer({
                         detail.v2_intelligence.s_scores &&
                         detail.v2_intelligence.r_scores && (
                           <svg
-                            viewBox="0 0 240 66"
+                            viewBox="0 0 240 132"
                             role="img"
                             aria-label="P, S, and R component scores per department"
-                            className="mt-2.5 h-16 w-full"
+                            className="mt-2.5 h-32 w-full"
                           >
                             {DEPARTMENTS.map((d, idx) => {
                               const y = idx * 21 + 4;
@@ -961,7 +1139,7 @@ export function TicketDetailDrawer({
                   )}
 
                   {!editMode ? (
-                    <pre className="whitespace-pre-wrap rounded-lg border border-slate-200 bg-slate-50 p-3 font-sans text-sm text-slate-800">
+                    <pre className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-slate-200 bg-slate-50 p-3 font-sans text-sm text-slate-800">
                       {detail.draft.draft_text}
                     </pre>
                   ) : (

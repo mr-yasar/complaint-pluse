@@ -1,0 +1,20 @@
+{
+  "P_only_classifier": {
+    "accuracy": 0.9217,
+    "macro_f1": 0.9206,
+    "ece": 0.0284
+  },
+  "S_only_subclusters": {
+    "accuracy": 0.8783,
+    "macro_f1": 0.8763
+  },
+  "R_only_soft_rules": {
+    "accuracy": 0.5913,
+    "macro_f1": 0.5851
+  },
+  "CRS_full_0.60_0.28_0.12": {
+    "accuracy": 0.9242,
+    "macro_f1": 0.9231,
+    "ece": 0.1701
+  }
+}

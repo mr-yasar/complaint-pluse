@@ -31,6 +31,7 @@ export const DEPT_LABELS: Record<string, string> = {
   SECURITY: 'Security & InfoSec',
   PAYMENT: 'Payment & Billing',
   NON_IT: 'Non-IT (HR & Facilities)',
+  UNASSIGNED: 'Needs Review (Out-of-Domain)',
 };
 
 export const DEPT_SHORT: Record<string, string> = {
@@ -40,15 +41,17 @@ export const DEPT_SHORT: Record<string, string> = {
   SECURITY: 'Security',
   PAYMENT: 'Payment',
   NON_IT: 'Non-IT',
+  UNASSIGNED: 'Out-of-Domain',
 };
 
 export const DEPT_BADGE_CLASSES: Record<string, string> = {
-  IT_ACCESS: 'bg-sky-50 text-sky-800 border-sky-200',
-  NETWORK: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  IT_ACCESS: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  NETWORK: 'bg-cyan-50 text-cyan-800 border-cyan-200',
   APPLICATION: 'bg-violet-50 text-violet-800 border-violet-200',
   SECURITY: 'bg-rose-50 text-rose-800 border-rose-200',
   PAYMENT: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   NON_IT: 'bg-amber-50 text-amber-800 border-amber-200',
+  UNASSIGNED: 'bg-amber-100 text-amber-900 border-amber-400',
 };
 
 export const PRIORITY_BADGE_CLASSES: Record<string, string> = {
@@ -113,6 +116,10 @@ export interface EnterpriseTicket {
   escalation_note?: string | null;
   suggested_department?: string | null;
   delivery_status?: string | null;
+  quarantine_category?: string;
+  quarantine_reason?: string;
+  in_domain_prob?: number;
+  ood_signals?: Record<string, unknown>;
 }
 
 export interface SopPlaybook {
@@ -155,6 +162,21 @@ export interface OutboundDlqResponse {
   items: OutboundDlqItem[];
 }
 
+export interface FeedbackMemoryItem {
+  id: string;
+  preview: string;
+  target_department: Department;
+  approved_by: string;
+  source_ticket_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeedbackMemoryListResponse {
+  items: FeedbackMemoryItem[];
+  count: number;
+}
+
 export interface RevealSenderResponse {
   ticket_id: string;
   complaint_id: number;
@@ -168,6 +190,7 @@ export interface EnterpriseQueueKPIs {
   total_live_emails: number;
   active_issue_clusters: number;
   needs_review_or_escalated: number;
+  quarantined_count?: number;
   active_spike_alerts: number;
   resolved_or_approved_today: number;
 }
@@ -202,6 +225,9 @@ export interface ClusterCardItem {
   department_short: string;
   label: string;
   summary: string;
+  lexrank_summary?: string;
+  cohesion_score?: number;
+  top_keywords?: string[];
   dominant_priority: PriorityLevel;
   keywords: string[];
   ticket_count: number;

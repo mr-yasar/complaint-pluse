@@ -1,0 +1,49 @@
+{
+  "version": "v3.6.1_stress_benchmark",
+  "thresholds": {
+    "tau_low": 0.22,
+    "tau_high": 0.5,
+    "subcluster_floor": 0.3342
+  },
+  "slice_1_real_locked_test": {
+    "count": 805,
+    "in_domain_pass_through": 0.9988,
+    "macro_f1": 0.9206,
+    "per_dept_f1": {
+      "IT_ACCESS": 0.8982,
+      "NETWORK": 0.9145,
+      "APPLICATION": 0.8745,
+      "SECURITY": 0.9541,
+      "PAYMENT": 0.9606,
+      "NON_IT": 0.922
+    },
+    "pass": true
+  },
+  "slice_2_ood_locked_test": {
+    "count": 413,
+    "auroc": 0.9999,
+    "auprc": 0.9999,
+    "ood_rejection_rate": 0.9564,
+    "pass": true
+  },
+  "slice_3_promo_spam_hard_neg": {
+    "promo_count": 10,
+    "promo_rejection_rate": 1.0,
+    "personal_no_ask_count": 11,
+    "personal_no_ask_rejection_rate": 1.0,
+    "pass": true
+  },
+  "slice_4_contrastive_hard_pos": {
+    "count": 36,
+    "pass_through_rate": 1.0,
+    "passed": 36,
+    "pass": true
+  },
+  "slice_5_tech_stack_traces": {
+    "count": 8,
+    "not_gibberish_count": 8,
+    "pass_rate": 1.0,
+    "pass": true
+  },
+  "all_5_slices_pass": true
+}

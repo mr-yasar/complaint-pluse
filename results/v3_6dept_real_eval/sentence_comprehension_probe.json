@@ -1,0 +1,246 @@
+{
+  "score": 27,
+  "total": 30,
+  "items": [
+    {
+      "index": 1,
+      "expected": "IT_ACCESS",
+      "predicted": "IT_ACCESS",
+      "correct": true,
+      "confidence": 0.7953,
+      "sentence": "My office badge opens the door fine but the morning sign-in screen rejects my phone code"
+    },
+    {
+      "index": 2,
+      "expected": "IT_ACCESS",
+      "predicted": "IT_ACCESS",
+      "correct": true,
+      "confidence": 0.6992,
+      "sentence": "Ever since I replaced my mobile handset I cannot approve the login prompt on my laptop"
+    },
+    {
+      "index": 3,
+      "expected": "IT_ACCESS",
+      "predicted": "IT_ACCESS",
+      "correct": true,
+      "confidence": 0.7254,
+      "sentence": "Please unlock my Windows work profile because it says too many wrong attempts were entered"
+    },
+    {
+      "index": 4,
+      "expected": "IT_ACCESS",
+      "predicted": "APPLICATION",
+      "correct": false,
+      "confidence": 0.3091,
+      "sentence": "My manager approved letting me read the shared legal inbox starting this Thursday"
+    },
+    {
+      "index": 5,
+      "expected": "IT_ACCESS",
+      "predicted": "IT_ACCESS",
+      "correct": true,
+      "confidence": 0.5361,
+      "sentence": "After restarting for updates my laptop asks for a long numeric BitLocker key"
+    },
+    {
+      "index": 6,
+      "expected": "NETWORK",
+      "predicted": "NETWORK",
+      "correct": true,
+      "confidence": 0.924,
+      "sentence": "Every time I switch to home broadband the corporate tunnel drops after two minutes"
+    },
+    {
+      "index": 7,
+      "expected": "NETWORK",
+      "predicted": "NETWORK",
+      "correct": true,
+      "confidence": 0.7632,
+      "sentence": "My VPN keeps disconnecting whenever I try to check my salary slip"
+    },
+    {
+      "index": 8,
+      "expected": "NETWORK",
+      "predicted": "NETWORK",
+      "correct": true,
+      "confidence": 0.7204,
+      "sentence": "On the fourth floor laptops lose wireless signal every ten minutes during calls"
+    },
+    {
+      "index": 9,
+      "expected": "NETWORK",
+      "predicted": "NETWORK",
+      "correct": true,
+      "confidence": 0.7028,
+      "sentence": "Internal company hostnames stopped resolving on our office wired desks this morning"
+    },
+    {
+      "index": 10,
+      "expected": "NETWORK",
+      "predicted": "NETWORK",
+      "correct": true,
+      "confidence": 0.596,
+      "sentence": "Build traffic going out to the partner endpoint port 8443 is being silently dropped"
+    },
+    {
+      "index": 11,
+      "expected": "APPLICATION",
+      "predicted": "APPLICATION",
+      "correct": true,
+      "confidence": 0.8575,
+      "sentence": "Clicking export on the quarterly dashboard freezes the browser tab into a blank white screen"
+    },
+    {
+      "index": 12,
+      "expected": "APPLICATION",
+      "predicted": "APPLICATION",
+      "correct": true,
+      "confidence": 0.7864,
+      "sentence": "Whenever I open a spreadsheet attached to an email Outlook just closes by itself"
+    },
+    {
+      "index": 13,
+      "expected": "APPLICATION",
+      "predicted": "APPLICATION",
+      "correct": true,
+      "confidence": 0.4216,
+      "sentence": "Our internal ordering website has been showing bad gateway pages since 10 AM"
+    },
+    {
+      "index": 14,
+      "expected": "APPLICATION",
+      "predicted": "APPLICATION",
+      "correct": true,
+      "confidence": 0.641,
+      "sentence": "The nightly reporting job broke after the database restart with an invalid login exception"
+    },
+    {
+      "index": 15,
+      "expected": "APPLICATION",
+      "predicted": "NON_IT",
+      "correct": false,
+      "confidence": 0.4728,
+      "sentence": "After yesterday's release the save button on the customer form stopped doing anything"
+    },
+    {
+      "index": 16,
+      "expected": "SECURITY",
+      "predicted": "SECURITY",
+      "correct": true,
+      "confidence": 0.8494,
+      "sentence": "Someone sent a weird message pretending to be our director asking to confirm login details"
+    },
+    {
+      "index": 17,
+      "expected": "SECURITY",
+      "predicted": "SECURITY",
+      "correct": true,
+      "confidence": 0.7277,
+      "sentence": "Got a suspicious link claiming my reimbursement failed and asking for my password"
+    },
+    {
+      "index": 18,
+      "expected": "SECURITY",
+      "predicted": "SECURITY",
+      "correct": true,
+      "confidence": 0.7579,
+      "sentence": "All files inside my documents folder suddenly gained a strange extension with a ransom note"
+    },
+    {
+      "index": 19,
+      "expected": "SECURITY",
+      "predicted": "SECURITY",
+      "correct": true,
+      "confidence": 0.6611,
+      "sentence": "Clients say I emailed them asking to wire funds to a new bank but I never wrote those"
+    },
+    {
+      "index": 20,
+      "expected": "SECURITY",
+      "predicted": "NON_IT",
+      "correct": false,
+      "confidence": 0.4752,
+      "sentence": "I noticed repeated approval prompts hitting my phone at 3 AM from another country"
+    },
+    {
+      "index": 21,
+      "expected": "PAYMENT",
+      "predicted": "PAYMENT",
+      "correct": true,
+      "confidence": 0.7628,
+      "sentence": "Money left my bank account twice after clicking confirm and the order still failed"
+    },
+    {
+      "index": 22,
+      "expected": "PAYMENT",
+      "predicted": "PAYMENT",
+      "correct": true,
+      "confidence": 0.7027,
+      "sentence": "My monthly take-home was short by four thousand this cycle with an unexplained cut"
+    },
+    {
+      "index": 23,
+      "expected": "PAYMENT",
+      "predicted": "PAYMENT",
+      "correct": true,
+      "confidence": 0.7126,
+      "sentence": "The customer card was billed twice for the same subscription and still awaits reversal"
+    },
+    {
+      "index": 24,
+      "expected": "PAYMENT",
+      "predicted": "PAYMENT",
+      "correct": true,
+      "confidence": 0.7517,
+      "sentence": "Finance has not credited my approved flight claim even after three full weeks"
+    },
+    {
+      "index": 25,
+      "expected": "PAYMENT",
+      "predicted": "PAYMENT",
+      "correct": true,
+      "confidence": 0.7491,
+      "sentence": "The supplier bill total disagrees with our purchase order so settlement is blocked"
+    },
+    {
+      "index": 26,
+      "expected": "NON_IT",
+      "predicted": "NON_IT",
+      "correct": true,
+      "confidence": 0.7811,
+      "sentence": "The third floor meeting room is freezing and water is dripping from the ceiling vent"
+    },
+    {
+      "index": 27,
+      "expected": "NON_IT",
+      "predicted": "NON_IT",
+      "correct": true,
+      "confidence": 0.3929,
+      "sentence": "My desk chair armrest cracked off this morning and the seat lever will not stay up"
+    },
+    {
+      "index": 28,
+      "expected": "NON_IT",
+      "predicted": "NON_IT",
+      "correct": true,
+      "confidence": 0.6904,
+      "sentence": "I would like to take two days off next week to attend my cousin's wedding"
+    },
+    {
+      "index": 29,
+      "expected": "NON_IT",
+      "predicted": "NON_IT",
+      "correct": true,
+      "confidence": 0.64,
+      "sentence": "Could someone prepare an employment confirmation letter on company letterhead for my landlord"
+    },
+    {
+      "index": 30,
+      "expected": "NON_IT",
+      "predicted": "NON_IT",
+      "correct": true,
+      "confidence": 0.7981,
+      "sentence": "The evening shuttle bus from our east gate left early and skipped waiting staff"
+    }
+  ]
+}

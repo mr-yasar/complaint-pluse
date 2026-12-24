@@ -346,17 +346,17 @@
       "sop_id": "SOP-NONIT-01",
       "version": "v3.1",
       "department": "NON_IT",
-      "title": "HR Leave, PTO & Attendance Policy Guidance",
+      "title": "HR Leave, PTO, Parental & Attendance Policy Guidance",
       "sla_minutes": 480,
       "security_hold": false,
-      "keywords": ["leave", "pto", "vacation", "sick", "casual", "holiday", "hybrid", "attendance"],
+      "keywords": ["leave", "pto", "vacation", "sick", "casual", "holiday", "hybrid", "attendance", "maternity", "paternity", "parental", "marriage", "fever", "emergency", "medical leave", "newborn", "dependent", "insurance"],
       "steps": [
-        ["1.1", "Direct employee to submit formal dates in the HR portal with backup coverage noted."],
-        ["1.2", "Verify remaining leave balance or applicable hybrid-attendance policy section."],
-        ["1.3", "Forward policy clarification and confirm manager approval workflow."]
+        ["1.1", "Direct employee to submit formal leave dates (maternity, paternity, marriage, sick, or casual) in the HR portal with backup coverage noted."],
+        ["1.2", "Verify leave eligibility, medical/event documentation, or newborn/dependent medical insurance enrollment steps in HRMS."],
+        ["1.3", "Forward written approval workflow, insurance nominee update link, and leave calendar confirmation."]
       ],
       "preconditions": ["No IT outage or access failure involved"],
-      "verification": ["Employee confirms leave record visible in HR calendar"],
+      "verification": ["Employee confirms leave record visible in HR calendar", "Dependent/insurance ticket queued if newborn added"],
       "rollback": ["Cancel pending leave request if employee withdraws dates"]
     },
     {
@@ -400,7 +400,7 @@
       "title": "HR Letters, Physical ID Badge & General Admin",
       "sla_minutes": 480,
       "security_hold": false,
-      "keywords": ["badge", "id card", "letter", "experience", "verification", "offer letter", "onboarding", "insurance", "nomination"],
+      "keywords": ["badge", "id card", "letter", "experience", "verification", "offer letter", "onboarding", "insurance", "medical insurance", "health insurance", "newborn", "dependent", "nomination", "nominee", "pf"],
       "steps": [
         ["4.1", "Confirm identity for physical badge reprint (deactivate lost card barcode) or official letter."],
         ["4.2", "Prepare authorized HR letterhead PDF or print replacement access badge at reception."],

@@ -64,6 +64,15 @@ class LiveIntakeResponse(BaseModel):
     received_at: str
     timings_ms: StageTimingsMs
     injection_flagged: bool = False
+    quarantine_category: str = ""
+    quarantine_reason: str = ""
+    in_domain_prob: float = 1.0
+    zone: str = ""
+    normalizer_corrections: list[dict[str, str]] = Field(default_factory=list)
+    winning_clause: str | None = None
+    feedback_memory_match: bool = False
+    feedback_memory_sim: float | None = None
+    feedback_memory_dept: str | None = None
     ticket_ref: str | None = None
     email_id: int | None = None
     is_it: bool = True

@@ -1,0 +1,241 @@
+{
+  "model_version": "v3.5_real_6dept",
+  "winner_model": "C2_Fused_CalibLinearSVC",
+  "cv_bakeoff_5fold": {
+    "C1_Fused_CalibLR": {
+      "cv_macro_f1_mean": 0.9154,
+      "cv_macro_f1_std": 0.0049,
+      "cv_log_loss": 0.2903,
+      "infer_ms_per_sample": 0.022
+    },
+    "C2_Fused_CalibLinearSVC": {
+      "cv_macro_f1_mean": 0.9265,
+      "cv_macro_f1_std": 0.0046,
+      "cv_log_loss": 0.2326,
+      "infer_ms_per_sample": 0.0217
+    },
+    "C3_Dense_MiniLM_MLP": {
+      "cv_macro_f1_mean": 0.8933,
+      "cv_macro_f1_std": 0.0057,
+      "cv_log_loss": 0.3215,
+      "infer_ms_per_sample": 0.0024
+    },
+    "C4_Hybrid_Ensemble": {
+      "cv_macro_f1_mean": 0.918,
+      "cv_macro_f1_std": 0.0045,
+      "cv_log_loss": 0.2396,
+      "infer_ms_per_sample": 0.0241
+    }
+  },
+  "locked_test_samples": 805,
+  "locked_test_accuracy": 0.9217,
+  "locked_test_macro_f1": 0.9206,
+  "locked_test_weighted_f1": 0.9215,
+  "expected_calibration_error_ece": 0.0284,
+  "multiclass_brier_score": 0.1194,
+  "per_dept_f1": {
+    "IT_ACCESS": 0.8982,
+    "NETWORK": 0.9145,
+    "APPLICATION": 0.8745,
+    "SECURITY": 0.9541,
+    "PAYMENT": 0.9606,
+    "NON_IT": 0.922
+  },
+  "confusion_matrix_6x6": [
+    [
+      128,
+      0,
+      5,
+      2,
+      2,
+      3
+    ],
+    [
+      3,
+      107,
+      3,
+      3,
+      0,
+      1
+    ],
+    [
+      11,
+      3,
+      108,
+      1,
+      0,
+      5
+    ],
+    [
+      0,
+      3,
+      1,
+      135,
+      1,
+      0
+    ],
+    [
+      1,
+      1,
+      1,
+      0,
+      134,
+      3
+    ],
+    [
+      2,
+      3,
+      1,
+      2,
+      2,
+      130
+    ]
+  ],
+  "departments": [
+    "IT_ACCESS",
+    "NETWORK",
+    "APPLICATION",
+    "SECURITY",
+    "PAYMENT",
+    "NON_IT"
+  ],
+  "sklearn_report": {
+    "IT_ACCESS": {
+      "precision": 0.8827586206896552,
+      "recall": 0.9142857142857143,
+      "f1-score": 0.8982456140350877,
+      "support": 140.0
+    },
+    "NETWORK": {
+      "precision": 0.9145299145299145,
+      "recall": 0.9145299145299145,
+      "f1-score": 0.9145299145299145,
+      "support": 117.0
+    },
+    "APPLICATION": {
+      "precision": 0.907563025210084,
+      "recall": 0.84375,
+      "f1-score": 0.8744939271255061,
+      "support": 128.0
+    },
+    "SECURITY": {
+      "precision": 0.9440559440559441,
+      "recall": 0.9642857142857143,
+      "f1-score": 0.9540636042402827,
+      "support": 140.0
+    },
+    "PAYMENT": {
+      "precision": 0.9640287769784173,
+      "recall": 0.9571428571428572,
+      "f1-score": 0.9605734767025089,
+      "support": 140.0
+    },
+    "NON_IT": {
+      "precision": 0.9154929577464789,
+      "recall": 0.9285714285714286,
+      "f1-score": 0.9219858156028369,
+      "support": 140.0
+    },
+    "accuracy": 0.9217391304347826,
+    "macro avg": {
+      "precision": 0.921404873201749,
+      "recall": 0.9204276048026049,
+      "f1-score": 0.9206487253726895,
+      "support": 805.0
+    },
+    "weighted avg": {
+      "precision": 0.9218076386990808,
+      "recall": 0.9217391304347826,
+      "f1-score": 0.9215115703768509,
+      "support": 805.0
+    }
+  },
+  "top_10_errors": [
+    {
+      "id": "lt35_0678",
+      "source": "local_train",
+      "true_dept": "NETWORK",
+      "pred_dept": "APPLICATION",
+      "confidence": 0.9258,
+      "excerpt": "Reported Failure in Data Integration. We have encountered a critical failure in data integration while exporting investment analysis reports through JIRA Softwa"
+    },
+    {
+      "id": "lt35_0438",
+      "source": "tobi_bueck",
+      "true_dept": "NETWORK",
+      "pred_dept": "SECURITY",
+      "confidence": 0.9192,
+      "excerpt": "Reported Data Security Concern. Compiling a report regarding a data security concern within the healthcare provider's system. Despite deploying fundamental anti"
+    },
+    {
+      "id": "lt35_0358",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "confidence": 0.9186,
+      "excerpt": "can access one drive sent thursday july can access one drive hi unfortunately can access one drive using credentials could you help use ad thanks software devel"
+    },
+    {
+      "id": "lt35_0571",
+      "source": "local_train",
+      "true_dept": "NETWORK",
+      "pred_dept": "IT_ACCESS",
+      "confidence": 0.8682,
+      "excerpt": "configure permissions project permissions hello please help configuration since changed these wallet environment testing host name host intern host proxy host p"
+    },
+    {
+      "id": "lt35_0318",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "NON_IT",
+      "confidence": 0.8606,
+      "excerpt": "and change change hello assistance change contracts effective date starting july st avoid going process once again contract type contract sow sow july sow sow s"
+    },
+    {
+      "id": "lt35_0158",
+      "source": "tobi_bueck",
+      "true_dept": "NON_IT",
+      "pred_dept": "NETWORK",
+      "confidence": 0.8427,
+      "excerpt": "Urgent Update Needed for Digital Marketing Plans. Dear Customer Support, I am writing to request an update on the digital marketing strategies, as they impact m"
+    },
+    {
+      "id": "lt35_0005",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "confidence": 0.8382,
+      "excerpt": "re outlook issues date wednesday issues hello hoping enlist your help with troubleshooting some stability issues we have with ex users any assistance you can pr"
+    },
+    {
+      "id": "lt35_0272",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "confidence": 0.8324,
+      "excerpt": "full mailbox sent monday undeliverable access card leaver failed these or groups recipient mailbox full can accept please try message later or contact recipient"
+    },
+    {
+      "id": "lt35_0435",
+      "source": "tobi_bueck",
+      "true_dept": "APPLICATION",
+      "pred_dept": "NETWORK",
+      "confidence": 0.823,
+      "excerpt": "Problems with Syncing Project Data Across Multiple Devices. Facing synchronization issues with project data across devices. This may be due to network instabili"
+    },
+    {
+      "id": "lt35_0065",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "confidence": 0.8208,
+      "excerpt": "create list friday re create conf mobile hi please find attached setup form note owner few organizer perfect create add these four existing br date thursday re "
+    }
+  ],
+  "gate_a_pass": {
+    "macro_f1_ge_0.88": true,
+    "all_dept_f1_ge_0.85": true,
+    "ece_le_0.08": true,
+    "probe_ge_27_of_30": true
+  }
+}

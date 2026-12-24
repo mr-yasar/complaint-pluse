@@ -1,0 +1,106 @@
+{
+  "version": "v3.6.1_contrastive_3zone",
+  "ood_train_samples": 1788,
+  "ood_locked_test_samples": 413,
+  "in_domain_train_samples": 6787,
+  "in_domain_locked_test_samples": 805,
+  "hard_positives_total": 186,
+  "hard_negatives_total": 106,
+  "calibrated_threshold_tau": 0.5,
+  "threshold_high": 0.5,
+  "threshold_low": 0.22,
+  "subcluster_sim_floor": 0.3342,
+  "ood_auroc": 0.9999,
+  "ood_auprc": 0.9999,
+  "ood_rejection_rate": 0.9564,
+  "in_domain_pass_through_rate": 0.9988,
+  "false_quarantine_rate": 0.0012,
+  "per_category_ood_rejection": {
+    "classifieds": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "fitness_health": {
+      "total": 3,
+      "rejected": 2,
+      "rejection_rate": 0.6667
+    },
+    "food_recipes": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "homework_trivia": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "jokes_quotes": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "movie_reviews": {
+      "total": 121,
+      "rejected": 118,
+      "rejection_rate": 0.9752
+    },
+    "movies_music": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "news_world_sports": {
+      "total": 137,
+      "rejected": 136,
+      "rejection_rate": 0.9927
+    },
+    "personal_milestones": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "promo_spam": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "sms_casual_personal": {
+      "total": 70,
+      "rejected": 69,
+      "rejection_rate": 0.9857
+    },
+    "sms_promo_spam": {
+      "total": 49,
+      "rejected": 38,
+      "rejection_rate": 0.7755
+    },
+    "sports_gaming": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "tanglish_banter": {
+      "total": 3,
+      "rejected": 2,
+      "rejection_rate": 0.6667
+    },
+    "weather_travel": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    },
+    "wishes_greetings": {
+      "total": 3,
+      "rejected": 3,
+      "rejection_rate": 1.0
+    }
+  },
+  "train_wall_seconds": 248.94,
+  "gate_pass": {
+    "auroc_ge_0.96": true,
+    "ood_rejection_ge_0.95": true,
+    "in_domain_pass_ge_0.975": true
+  }
+}

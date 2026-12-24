@@ -40,7 +40,8 @@ DEPT_LABELS = {
     "APPLICATION": "Application & Software",
     "SECURITY": "Security & InfoSec",
     "PAYMENT": "Payment & Billing",
-    "NON_IT": "Non-IT (HR & Facilities)",
+    "NON_IT": "Non-IT • HR & Facilities",
+    "UNASSIGNED": "Needs Review • OOD",
 }
 
 
@@ -77,6 +78,7 @@ def init_db() -> None:
                     priority TEXT DEFAULT '',
                     status TEXT DEFAULT 'ROUTED',
                     resolution_note TEXT DEFAULT '',
+                    quarantine_reason TEXT DEFAULT '',
                     sent_at TEXT NOT NULL,
                     updated_at TEXT DEFAULT ''
                 );
@@ -105,6 +107,9 @@ def init_db() -> None:
                 );
                 """
             )
+            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(sent_mails);").fetchall()}
+            if "quarantine_reason" not in cols:
+                conn.execute("ALTER TABLE sent_mails ADD COLUMN quarantine_reason TEXT DEFAULT '';")
             conn.commit()
         finally:
             conn.close()
@@ -252,29 +257,43 @@ HTML_PAGE = r"""<!DOCTYPE html>
   .btn-ghost { background: #fff; border: 1px solid #cbd5e1; color: #334155; border-radius: 9px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .receipt { padding: 14px 16px; border-radius: 10px; background: #ecfdf5; border: 1px solid #86efac; color: #065f46; font-size: 12px; }
   .receipt-err { padding: 12px 16px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; font-size: 12px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .receipt-warn { padding: 14px 16px; border-radius: 10px; background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; font-size: 12px; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
   th { text-align: left; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; color: #64748b; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
-  td { padding: 11px 14px; border-bottom: 1px solid #f1f5f9; }
+  td { padding: 11px 14px; border-bottom: 1px solid #f1f5f9; min-width: 0; overflow-wrap: anywhere; word-break: break-word; vertical-align: top; }
   tr.clickable:hover { background: #f0f9ff; cursor: pointer; }
-  .dept-tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 700; border: 1px solid #cbd5e1; background: #f1f5f9; color: #0f172a; }
-  .dept-IT_ACCESS { background: #e0f2fe; color: #075985; border-color: #7dd3fc; }
-  .dept-NETWORK { background: #e0e7ff; color: #3730a3; border-color: #a5b4fc; }
-  .dept-APPLICATION { background: #ccfbf1; color: #115e59; border-color: #5eead4; }
-  .dept-SECURITY { background: #ffe4e6; color: #9f1239; border-color: #fda4af; }
-  .dept-PAYMENT { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
-  .dept-NON_IT { background: #f3e8ff; color: #6b21a8; border-color: #d8b4fe; }
+  .dept-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1.2; white-space: nowrap; border: 1px solid #cbd5e1; background: #f1f5f9; color: #0f172a; }
+  table.sent-tbl { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+  table.sent-tbl th:nth-child(1), table.sent-tbl td:nth-child(1) { width: 92px; }
+  table.sent-tbl th:nth-child(2), table.sent-tbl td:nth-child(2) { width: 185px; }
+  table.sent-tbl th:nth-child(3), table.sent-tbl td:nth-child(3) { width: 68px; }
+  table.sent-tbl th:nth-child(5), table.sent-tbl td:nth-child(5) { width: 130px; }
+  table.sent-tbl th:nth-child(6), table.sent-tbl td:nth-child(6) { width: 136px; }
+  table.sent-tbl th:nth-child(7), table.sent-tbl td:nth-child(7) { width: 150px; }
+  table.sent-tbl td { vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn-amber { background: #b45309; color: #fff; border: none; border-radius: 8px; padding: 7px 14px; font-size: 12px; font-weight: 700; cursor: pointer; margin-top: 8px; }
+  .btn-amber:hover { background: #92400e; }
+  .dept-IT_ACCESS { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+  .dept-NETWORK { background: #ecfeff; color: #155e75; border-color: #a5f3fc; }
+  .dept-APPLICATION { background: #f5f3ff; color: #5b21b6; border-color: #ddd6fe; }
+  .dept-SECURITY { background: #fff1f2; color: #9f1239; border-color: #fecdd3; }
+  .dept-PAYMENT { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+  .dept-NON_IT { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+  .dept-UNASSIGNED { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
   .st-RESOLVED { background: #d1fae5; color: #065f46; border-color: #6ee7b7; }
   .st-REPLIED { background: #dbeafe; color: #1e40af; border-color: #93c5fd; }
-  .inbox-item { padding: 16px 20px; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+  .st-HELD, .st-DISMISSED { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+  .inbox-item { padding: 16px 20px; border-bottom: 1px solid #f1f5f9; cursor: pointer; min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
   .inbox-item.unread { background: #f0f9ff; border-left: 3px solid #0284c7; }
   .inbox-item:hover { background: #f8fafc; }
   .drawer-bg { position: fixed; inset: 0; background: rgba(15,23,42,0.45); display: flex; justify-content: flex-end; z-index: 40; }
-  .drawer { width: 100%; max-width: 600px; background: #fff; height: 100%; display: flex; flex-direction: column; box-shadow: -8px 0 32px rgba(15,23,42,0.2); }
-  .drawer-hd { background: #0f172a; color: #fff; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; }
-  .drawer-bd { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
-  .timeline-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; font-size: 12px; background: #fff; }
+  .drawer { width: 100%; max-width: 600px; background: #fff; height: 100%; display: flex; flex-direction: column; box-shadow: -8px 0 32px rgba(15,23,42,0.2); overflow-x: hidden; }
+  .drawer-hd { background: #0f172a; color: #fff; padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; }
+  .drawer-bd { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .timeline-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; font-size: 12px; background: #fff; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
   .timeline-card.reply { border-color: #93c5fd; background: #f8fafc; }
   .timeline-card.resolved { border-color: #6ee7b7; background: #ecfdf5; }
+  .timeline-card.quarantined { border-color: #f59e0b; background: #fffbeb; color: #92400e; }
   .cit { display: inline-block; font-family: Consolas, monospace; font-size: 10px; background: #ecfdf5; color: #065f46; border: 1px solid #6ee7b7; padding: 1px 6px; border-radius: 4px; margin: 2px 4px 2px 0; }
   .hidden { display: none !important; }
 </style>
@@ -355,7 +374,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         <button class="btn-ghost" onclick="loadSent()">Refresh</button>
       </div>
       <div style="overflow-x:auto;">
-        <table>
+        <table class="sent-tbl">
           <thead><tr><th>Ticket ID</th><th>Routed Department</th><th>Priority</th><th>Subject</th><th>Attachment</th><th>Status</th><th>Sent (IST)</th></tr></thead>
           <tbody id="sentRows"></tbody>
         </table>
@@ -475,11 +494,15 @@ async function sendMail() {
     const d = await r.json();
     if (!r.ok) {
       box.className = "receipt-err"; box.textContent = "Delivery failed: " + (d.error || JSON.stringify(d));
+    } else if (d.department === "UNASSIGNED" || d.routing_mode === "OOD_QUARANTINED") {
+      clearCompose();
+      box.className = "receipt-warn";
+      box.innerHTML = `<strong>Held for Admin Review (Not Auto-Routed)</strong> &bull; <strong>${esc(d.ticket_id)}</strong> &bull; <span class="dept-tag dept-UNASSIGNED">Needs Review (Out-of-Domain)</span><div style="margin-top:6px;">${esc(d.quarantine_reason || 'This message appeared unrelated to enterprise support or contained unreadable text and was quarantined for manual review.')}</div>`;
+      loadCounts();
     } else {
-      box.className = "receipt";
-      box.innerHTML = `<strong>Ticket Created &amp; Routed!</strong> &bull; <strong>${esc(d.ticket_id)}</strong> &bull; Routed to <span class="dept-tag dept-${esc(d.department)}">${esc(d.department_label || d.department)}</span> &bull; Priority: <strong>${esc(d.priority)}</strong> &bull; SOP: <strong>${esc(d.sop_id || 'Grounded')}</strong>`;
       clearCompose();
       box.className = "receipt";
+      box.innerHTML = `<strong>Ticket Created &amp; Routed!</strong> &bull; <strong>${esc(d.ticket_id)}</strong> &bull; Routed to <span class="dept-tag dept-${esc(d.department)}">${esc(d.department_label || d.department)}</span> &bull; Priority: <strong>${esc(d.priority)}</strong> &bull; SOP: <strong>${esc(d.sop_id || 'Grounded')}</strong>`;
       loadCounts();
     }
   } catch (e) {
@@ -506,16 +529,19 @@ async function loadSent() {
   document.getElementById("sentCnt").textContent = rows.length;
   const tb = document.getElementById("sentRows");
   if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8;padding:28px;">No complaints sent yet.</td></tr>'; return; }
-  tb.innerHTML = rows.map(m => `
+  tb.innerHTML = rows.map(m => {
+    const stCls = m.status === "HELD FOR REVIEW" ? "st-HELD" : (m.status === "DISMISSED" ? "st-DISMISSED" : ("st-" + m.status));
+    return `
     <tr class="clickable" onclick="openThread('${esc(m.ticket_id)}')">
       <td><strong style="color:#0369a1;font-family:Consolas,monospace;">${esc(m.ticket_id)}</strong></td>
       <td><span class="dept-tag dept-${esc(m.routed_department)}">${esc(m.department_label || m.routed_department)}</span></td>
       <td><strong>${esc(m.priority)}</strong></td>
-      <td>${esc(m.subject)}</td>
-      <td>${m.attachment_name ? '📎 ' + esc(m.attachment_name) : '<span style="color:#94a3b8;">—</span>'}</td>
-      <td><span class="dept-tag st-${esc(m.status)}">${esc(m.status)}</span></td>
-      <td style="color:#64748b;font-size:11px;">${fmtIst(m.sent_at)}</td>
-    </tr>`).join("");
+      <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(m.subject)}">${esc(m.subject)}</td>
+      <td style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${m.attachment_name ? '📎 ' + esc(m.attachment_name) : '<span style="color:#94a3b8;">—</span>'}</td>
+      <td><span class="dept-tag ${esc(stCls)}">${esc(m.status)}</span></td>
+      <td style="color:#64748b;font-size:11px;white-space:nowrap;">${fmtIst(m.sent_at)}</td>
+    </tr>`;
+  }).join("");
 }
 
 async function loadInbox() {
@@ -553,21 +579,41 @@ async function markRead(id, ticketId) {
   if (ticketId) openThread(ticketId);
 }
 
+let lastThreadSent = null;
 async function openThread(ticketId) {
   const d = await fetch("/api/mail/thread/" + encodeURIComponent(ticketId)).then(x=>x.json());
+  lastThreadSent = d.sent || null;
   document.getElementById("threadTitle").textContent = "Thread " + ticketId;
   document.getElementById("threadSub").textContent = d.sent ? `${d.sent.department_label} • Status: ${d.sent.status}` : "";
   const cards = [];
   if (d.sent) {
-    cards.push(`<div class="timeline-card"><div style="font-weight:700;margin-bottom:4px;">Original Complaint • ${fmtIst(d.sent.sent_at)}</div><div style="font-size:11px;color:#64748b;margin-bottom:6px;">From: ${esc(d.sent.sender_name)} (${esc(d.sent.sender_email)})</div><div style="font-weight:700;margin-bottom:4px;">${esc(d.sent.subject)}</div><div style="white-space:pre-wrap;">${esc(d.sent.body)}</div>${d.sent.attachment_name ? `<div style="margin-top:8px;font-size:11px;color:#4338ca;">📎 ${esc(d.sent.attachment_name)} ${d.sent.attachment_notes ? '— ' + esc(d.sent.attachment_notes) : ''}</div>` : ''}</div>`);
+    if (d.sent.routed_department === "UNASSIGNED" || d.sent.status === "HELD FOR REVIEW" || d.sent.status === "DISMISSED") {
+      const resendBtn = d.sent.status === "HELD FOR REVIEW" ? `<div><button class="btn-amber" onclick="editAndResend()">Edit &amp; Resend with More Details</button></div>` : "";
+      cards.push(`<div class="timeline-card quarantined"><div style="font-weight:700;margin-bottom:4px;">${esc(d.sent.status === "DISMISSED" ? "Dismissed by System Admin" : "Held for Admin Review (Out-of-Domain)")}</div><div>${esc(d.sent.quarantine_reason || "This email did not enter an automated department queue.")}</div>${resendBtn}</div>`);
+    }
+    cards.push(`<div class="timeline-card"><div style="font-weight:700;margin-bottom:4px;">Original Complaint • ${fmtIst(d.sent.sent_at)}</div><div style="font-size:11px;color:#64748b;margin-bottom:6px;">From: ${esc(d.sent.sender_name)} (${esc(d.sent.sender_email)})</div><div style="font-weight:700;margin-bottom:4px;overflow-wrap:anywhere;word-break:break-word;">${esc(d.sent.subject)}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;">${esc(d.sent.body)}</div>${d.sent.attachment_name ? `<div style="margin-top:8px;font-size:11px;color:#4338ca;">📎 ${esc(d.sent.attachment_name)} ${d.sent.attachment_notes ? '— ' + esc(d.sent.attachment_notes) : ''}</div>` : ''}</div>`);
   }
   (d.replies || []).forEach(r => {
-    const cls = r.status === "RESOLVED" ? "timeline-card resolved" : "timeline-card reply";
+    const cls = r.status === "RESOLVED" ? "timeline-card resolved" : (r.status === "ROUTED" ? "timeline-card" : "timeline-card reply");
     const cits = (r.sop_citations || []).map(c => `<span class="cit">[CIT: ${esc(c)}]</span>`).join("");
-    cards.push(`<div class="${cls}"><div style="font-weight:700;margin-bottom:4px;">${esc(r.status)} • ${esc(r.officer_name)} (${esc(r.department_label)}) • ${fmtIst(r.received_at)}</div><div style="white-space:pre-wrap;">${esc(r.reply_body)}</div>${cits ? `<div style="margin-top:6px;">${cits}</div>` : ''}</div>`);
+    cards.push(`<div class="${cls}"><div style="font-weight:700;margin-bottom:4px;">${esc(r.status)} • ${esc(r.officer_name)} (${esc(r.department_label)}) • ${fmtIst(r.received_at)}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;">${esc(r.reply_body)}</div>${cits ? `<div style="margin-top:6px;">${cits}</div>` : ''}</div>`);
   });
   document.getElementById("threadBody").innerHTML = cards.join("") || '<div style="color:#94a3b8;">No thread history found.</div>';
   document.getElementById("threadModal").classList.remove("hidden");
+}
+
+function editAndResend() {
+  if (!lastThreadSent) return;
+  closeThread();
+  showTab("compose");
+  document.getElementById("senderName").value = lastThreadSent.sender_name || "";
+  document.getElementById("senderEmail").value = lastThreadSent.sender_email || "";
+  document.getElementById("subject").value = lastThreadSent.subject || "";
+  document.getElementById("body").value = lastThreadSent.body || "";
+  document.getElementById("receiptBox").className = "hidden";
+  const b = document.getElementById("body");
+  b.focus();
+  b.setSelectionRange(b.value.length, b.value.length);
 }
 
 function closeThread() { document.getElementById("threadModal").classList.add("hidden"); }
@@ -690,7 +736,14 @@ class Handler(BaseHTTPRequestHandler):
             delivery_id = str(p.get("delivery_id") or "")
             ticket_id = str(p.get("ticket_id") or "")
             event_kind = str(p.get("event_kind") or "REPLY").upper()
-            new_st = "RESOLVED" if event_kind == "RESOLVED" or str(p.get("status", "")).upper() == "RESOLVED" else "REPLIED"
+            if event_kind == "DISMISSED":
+                new_st = "DISMISSED"
+            elif event_kind == "ROUTED_OVERRIDE":
+                new_st = "ROUTED"
+            elif event_kind == "RESOLVED" or str(p.get("status", "")).upper() == "RESOLVED":
+                new_st = "RESOLVED"
+            else:
+                new_st = "REPLIED"
             with _DB_LOCK:
                 conn = get_conn()
                 try:
@@ -719,7 +772,19 @@ class Handler(BaseHTTPRequestHandler):
                         ),
                     )
                     inserted = cur.rowcount > 0
-                    if event_kind == "RESOLVED":
+                    if event_kind == "DISMISSED":
+                        conn.execute(
+                            "UPDATE sent_mails SET status = 'DISMISSED', resolution_note = ?, updated_at = ? WHERE ticket_id = ?;",
+                            (str(p.get("reply_body") or ""), now_iso, ticket_id),
+                        )
+                    elif event_kind == "ROUTED_OVERRIDE":
+                        new_dept = str(p.get("from_department") or "")
+                        new_lbl = DEPT_LABELS.get(new_dept, str(p.get("department_label") or new_dept))
+                        conn.execute(
+                            "UPDATE sent_mails SET routed_department = ?, department_label = ?, status = 'ROUTED', quarantine_reason = '', updated_at = ? WHERE ticket_id = ?;",
+                            (new_dept, new_lbl, now_iso, ticket_id),
+                        )
+                    elif event_kind == "RESOLVED":
                         conn.execute(
                             "UPDATE sent_mails SET status = 'RESOLVED', resolution_note = ?, updated_at = ? WHERE ticket_id = ?;",
                             (str(p.get("reply_body") or ""), now_iso, ticket_id),
@@ -747,6 +812,58 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     conn.close()
             self._send_json(200, {"id": mid, "is_read": True})
+            return
+
+        # 2b. Signed Admin Reset (:8000 -> :8080) to mirror Clean 6-Dept Starter set
+        if path == "/api/mail/admin-reset":
+            ok, reason = verify_incoming_hmac_nonce(
+                raw_body,
+                self.headers.get("X-Nexora-Timestamp"),
+                self.headers.get("X-Nexora-Nonce"),
+                self.headers.get("X-Nexora-Signature"),
+            )
+            if not ok:
+                self._send_json(401, {"code": reason})
+                return
+            try:
+                p = json.loads(raw_body.decode("utf-8"))
+            except Exception:
+                self._send_json(400, {"code": "INVALID_JSON"})
+                return
+            now_iso = utc_now_iso()
+            tickets = p.get("tickets") or []
+            with _DB_LOCK:
+                conn = get_conn()
+                try:
+                    conn.execute("DELETE FROM sent_mails;")
+                    conn.execute("DELETE FROM inbox_replies;")
+                    for t in tickets:
+                        conn.execute(
+                            """
+                            INSERT INTO sent_mails (
+                                sender_name, sender_email, subject, body, attachment_name, attachment_notes,
+                                ticket_id, routed_department, department_label, priority, status, sent_at, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ROUTED', ?, ?);
+                            """,
+                            (
+                                str(t.get("sender") or "employee").split("@")[0].replace(".", " ").title(),
+                                str(t.get("sender") or ""),
+                                str(t.get("subject") or ""),
+                                str(t.get("body") or ""),
+                                sanitize_attachment_name(t.get("attachment_name")),
+                                str(t.get("attachment_notes") or ""),
+                                str(t.get("ticket_code") or ""),
+                                str(t.get("department") or ""),
+                                str(t.get("department_label") or DEPT_LABELS.get(str(t.get("department") or ""), "")),
+                                str(t.get("priority") or "P3"),
+                                now_iso,
+                                now_iso,
+                            ),
+                        )
+                    conn.commit()
+                finally:
+                    conn.close()
+            self._send_json(200, {"reset": True, "seeded": len(tickets)})
             return
 
         # 3. Send outgoing complaint email (:8080 -> :8000)
@@ -781,8 +898,14 @@ class Handler(BaseHTTPRequestHandler):
 
             tcode = str(res.get("ticket_id") or "")
             dept = str(res.get("routed_to") or res.get("department") or "APPLICATION")
+            rmode = str(res.get("routing_mode") or "")
+            is_q = (dept == "UNASSIGNED") or (rmode == "OOD_QUARANTINED")
             dlabel = str(res.get("department_label") or DEPT_LABELS.get(dept, dept))
             prio = str(res.get("priority") or res.get("priority_level") or "P3")
+            q_reason = str(res.get("quarantine_reason") or "")
+            q_cat = str(res.get("quarantine_category") or "")
+            in_dom_p = float(res.get("in_domain_prob", 1.0))
+            mail_status = "HELD FOR REVIEW" if is_q else "ROUTED"
             now_iso = utc_now_iso()
 
             with _DB_LOCK:
@@ -792,10 +915,10 @@ class Handler(BaseHTTPRequestHandler):
                         """
                         INSERT INTO sent_mails (
                             sender_name, sender_email, subject, body, attachment_name, attachment_notes,
-                            ticket_id, routed_department, department_label, priority, status, sent_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ROUTED', ?, ?);
+                            ticket_id, routed_department, department_label, priority, status, quarantine_reason, sent_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                         """,
-                        (sender_name, sender_email, subject, body, att_name, att_notes, tcode, dept, dlabel, prio, now_iso, now_iso),
+                        (sender_name, sender_email, subject, body, att_name, att_notes, tcode, dept, dlabel, prio, mail_status, q_reason, now_iso, now_iso),
                     )
                     conn.commit()
                 finally:
@@ -815,8 +938,18 @@ class Handler(BaseHTTPRequestHandler):
                 "sop_id": res.get("sop_id"),
                 "attachment_name": att_name,
                 "timings_ms": res.get("timings_ms"),
-                "routing_mode": res.get("routing_mode"),
+                "routing_mode": rmode,
                 "injection_flagged": bool(res.get("injection_flagged", False)),
+                "quarantine_category": q_cat,
+                "quarantine_reason": q_reason,
+                "in_domain_prob": in_dom_p,
+                "zone": str(res.get("zone") or ""),
+                "normalizer_corrections": list(res.get("normalizer_corrections") or []),
+                "winning_clause": res.get("winning_clause"),
+                "feedback_memory_match": bool(res.get("feedback_memory_match", False)),
+                "feedback_memory_sim": res.get("feedback_memory_sim"),
+                "feedback_memory_dept": res.get("feedback_memory_dept"),
+                "status": mail_status,
             }
             self._send_json(200, out)
             return

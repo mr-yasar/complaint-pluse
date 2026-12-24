@@ -46,6 +46,7 @@ DEPT_DISPLAY_NAMES: dict[str, str] = {
     "SECURITY": "Security & InfoSec",
     "PAYMENT": "Payment & Billing",
     "NON_IT": "Non-IT (HR & Facilities)",
+    "UNASSIGNED": "Needs Review (Out-of-Domain)",
 }
 
 DEPT_SHORT_NAMES: dict[str, str] = {
@@ -55,6 +56,7 @@ DEPT_SHORT_NAMES: dict[str, str] = {
     "SECURITY": "Security",
     "PAYMENT": "Payment",
     "NON_IT": "Non-IT",
+    "UNASSIGNED": "Out-of-Domain",
 }
 
 ROLE_DISPLAY_NAMES: dict[str, str] = {
@@ -75,6 +77,7 @@ LEGACY_DEPT_MAP: dict[str, str] = {
     "SECURITY": "IT_ACCESS",
     "PAYMENT": "APPLICATION",
     "NON_IT": "APPLICATION",
+    "UNASSIGNED": "UNASSIGNED",
 }
 
 PRIORITY_RANK: dict[str, int] = {"P1": 1, "P2": 2, "P3": 3, "P4": 4}
@@ -714,11 +717,12 @@ def mask_sender_display(sender_raw: str | None) -> tuple[str, str]:
 
 
 def ensure_enterprise_tables(conn: sqlite3.Connection) -> None:
-    """Safely create all Phase 1 upgrade tables + security tables (non-destructive, idempotent)."""
+    """Safely create all Phase 1 upgrade tables + security tables + native 6-dept schema migration."""
     for ddl in _ENTERPRISE_DDL:
         conn.execute(ddl)
     ensure_security_tables(conn)
     backfill_missing_audit_hashes(conn)
+    migrate_to_native_6dept_schema(conn)
 
 
 def record_audit_event(
@@ -960,6 +964,10 @@ def analyze_enterprise_email(
             "r_scores": v3_out["r_scores"],
             "crs_scores": v3_out["crs_scores"],
             "ood_score": v3_out["ood_score"],
+            "in_domain_prob": float(v3_out.get("in_domain_prob", 1.0)),
+            "quarantine_category": str(v3_out.get("quarantine_category", "")),
+            "quarantine_reason": str(v3_out.get("quarantine_reason", "")),
+            "ood_signals": dict(v3_out.get("ood_signals") or {}),
             "nearest_centroid_cos": v3_out["nearest_centroid_cos"],
             "keywords": v3_out["keywords"],
             "embedding": v3_out["embedding"],
@@ -1107,6 +1115,10 @@ def analyze_enterprise_email(
         "r_scores": r_scores,
         "crs_scores": crs_norm,
         "ood_score": round(ood_score, 4),
+        "in_domain_prob": 1.0,
+        "quarantine_category": "",
+        "quarantine_reason": "",
+        "ood_signals": {},
         "nearest_centroid_cos": round(float(raw_sem[top_dept]), 4),
         "keywords": keywords,
         "embedding": vec,
@@ -1271,19 +1283,30 @@ def persist_enterprise_ticket(
     if existing is not None:
         return {"complaint_id": int(complaint_id), "ticket_code": tcode, "already_synced": True}
 
-    t_cl0 = time.perf_counter()
-    from api.ml_v3.clustering import IncrementalSemanticClusterer
-    _clusterer = IncrementalSemanticClusterer(threshold=0.62)
-    c_key, c_label, c_kws, c_count, _c_sim = _clusterer.assign(
-        conn,
-        department=dept,
-        subject=str(analysis["masked_subject"]),
-        body=str(analysis["masked_body"]),
-        embedding=analysis["embedding"],
-        priority_level=str(analysis["priority_level"]),
-        now_iso=now_iso,
-    )
-    cluster_ms = round((time.perf_counter() - t_cl0) * 1000.0, 2)
+    is_quarantined = (dept == "UNASSIGNED") or (str(analysis.get("routing_mode")) == "OOD_QUARANTINED")
+    if is_quarantined:
+        c_key = None
+        c_label = "Quarantined • Out-of-Domain"
+        c_kws: list[str] = []
+        c_count = 0
+        cluster_ms = 0.0
+        t_status = "Needs Review"
+    else:
+        t_cl0 = time.perf_counter()
+        from api.ml_v3.clustering import IncrementalSemanticClusterer
+        _clusterer = IncrementalSemanticClusterer(threshold=0.62)
+        c_key, c_label, c_kws, c_count, _c_sim = _clusterer.assign(
+            conn,
+            department=dept,
+            subject=str(analysis["masked_subject"]),
+            body=str(analysis["masked_body"]),
+            embedding=analysis["embedding"],
+            priority_level=str(analysis["priority_level"]),
+            now_iso=now_iso,
+        )
+        cluster_ms = round((time.perf_counter() - t_cl0) * 1000.0, 2)
+        t_status = "Security Hold" if sop["security_hold"] else ("Draft Ready" if sop.get("sop_id") else "Clustered")
+
     if isinstance(analysis.get("timings_ms"), dict):
         analysis["timings_ms"]["cluster_ms"] = cluster_ms
         analysis["timings_ms"]["total_ms"] = round(
@@ -1294,8 +1317,6 @@ def persist_enterprise_ticket(
             + float(analysis["timings_ms"]["sop_ms"]),
             2,
         )
-
-    t_status = "Security Hold" if sop["security_hold"] else ("Draft Ready" if sop.get("sop_id") else "Clustered")
 
     conn.execute(
         """
@@ -1308,8 +1329,9 @@ def persist_enterprise_ticket(
             sop_id, sop_version, sop_decision, sop_citations_json,
             sop_preconditions_json, sop_verification_json, sop_rollback_json,
             sla_target_minutes, received_at, updated_at, is_deleted, latency_ms, source_channel,
-            attachment_name, attachment_notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?);
+            attachment_name, attachment_notes,
+            quarantine_category, quarantine_reason, in_domain_prob, ood_signals_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         (
             int(complaint_id),
@@ -1349,6 +1371,10 @@ def persist_enterprise_ticket(
             str(source_channel),
             analysis.get("attachment_name"),
             analysis.get("attachment_notes"),
+            str(analysis.get("quarantine_category") or ""),
+            str(analysis.get("quarantine_reason") or ""),
+            float(analysis.get("in_domain_prob", 1.0)),
+            json.dumps(analysis.get("ood_signals") or {}, separators=(",", ":")),
         ),
     )
 
@@ -1382,6 +1408,46 @@ def persist_enterprise_ticket(
             int(complaint_id),
         ),
     )
+    if is_quarantined:
+        q_note = str(analysis.get("quarantine_reason") or "Quarantined pending admin review.")
+        conn.execute(
+            """
+            UPDATE reply_drafts
+            SET sop_id = NULL, draft_mode = 'ABSTAINED_SAFE', draft_text = ?, similarity_score = ?
+            WHERE complaint_id = ? AND officer_approved = 0;
+            """,
+            (
+                f"[OOD_QUARANTINED] Auto-reply abstained. {q_note}",
+                float(analysis["nearest_centroid_cos"]),
+                int(complaint_id),
+            ),
+        )
+        record_audit_event(
+            conn,
+            actor_name="OOD Firewall",
+            actor_role="System",
+            event_type="OOD_QUARANTINED",
+            target_id=tcode,
+            target_dept="UNASSIGNED",
+            outcome="BLOCKED",
+            summary=f"Quarantined {tcode} ({analysis.get('quarantine_category') or 'OUT_OF_DOMAIN'}): {q_note[:160]}",
+            metadata={
+                "complaint_id": int(complaint_id),
+                "quarantine_category": str(analysis.get("quarantine_category") or ""),
+                "in_domain_prob": float(analysis.get("in_domain_prob", 0.0)),
+            },
+            timestamp=now_iso,
+        )
+        return {
+            "complaint_id": int(complaint_id),
+            "ticket_code": tcode,
+            "department": "UNASSIGNED",
+            "cluster_key": None,
+            "cluster_label": c_label,
+            "cluster_count": 0,
+            "quarantined": True,
+        }
+
     draft_text_out = str(sop["draft_text"])
     if sop["security_hold"] and "SECURITY_HOLD_ESCALATION" not in draft_text_out:
         draft_text_out = f"[SECURITY_HOLD_ESCALATION]\n{draft_text_out}"
@@ -1460,7 +1526,10 @@ def evaluate_enterprise_spikes(
         """
         SELECT complaint_id, final_dept, cluster_key, cluster_label, priority_level, received_at
         FROM ticket_enterprise_meta
-        WHERE is_deleted = 0 AND received_at >= ?
+        WHERE is_deleted = 0
+          AND final_dept != 'UNASSIGNED'
+          AND routing_mode != 'OOD_QUARANTINED'
+          AND received_at >= ?
         ORDER BY received_at ASC;
         """,
         (win_start,),
@@ -1667,10 +1736,19 @@ def apply_ticket_override_db(
     actor_name: str,
     actor_role: str,
     db_officer_id: int,
+    embedder: MiniLMEmbedder | None = None,
 ) -> dict[str, Any]:
-    """Override ticket across all 6 departments, log reversible audit_events row, update clusters & spikes."""
+    """Override ticket across all 6 departments, log reversible audit_events row, update clusters & spikes.
+    When promoting a quarantined UNASSIGNED ticket into a valid department, automatically runs
+    bypass_ood=True sub-clustering and grounded SOP lookup so it enters the officer queue cleanly.
+    """
     row = conn.execute(
-        "SELECT * FROM ticket_enterprise_meta WHERE complaint_id = ? AND is_deleted = 0;",
+        """
+        SELECT m.*, c.masked_subject, c.masked_body
+        FROM ticket_enterprise_meta m
+        JOIN complaints c ON c.complaint_id = m.complaint_id
+        WHERE m.complaint_id = ? AND m.is_deleted = 0;
+        """,
         (int(complaint_id),),
     ).fetchone()
     if row is None:
@@ -1690,24 +1768,123 @@ def apply_ticket_override_db(
     now_iso = utc_now_iso()
     tcode = str(row["ticket_code"])
     old_cluster_key = row["cluster_key"]
+    was_quarantined = (old_dept == "UNASSIGNED") or (str(row["routing_mode"]) == "OOD_QUARANTINED")
 
-    conn.execute(
-        """
-        UPDATE ticket_enterprise_meta
-        SET final_dept = ?, priority_level = ?, routing_status = 'OVERRIDDEN',
-            routing_mode = 'Override', updated_at = ?
-        WHERE complaint_id = ?;
-        """,
-        (target_dept, target_prio, now_iso, int(complaint_id)),
-    )
-    conn.execute(
-        """
-        UPDATE complaints
-        SET final_dept = ?, priority_level = ?, updated_at = ?
-        WHERE complaint_id = ?;
-        """,
-        (LEGACY_DEPT_MAP[target_dept], target_prio, now_iso, int(complaint_id)),
-    )
+    assigned_sop_id = row["sop_id"]
+    assigned_cluster_label = str(row["cluster_label"] or "")
+    assigned_sop_grounded = bool(row["sop_id"])
+
+    if was_quarantined:
+        new_c_key = old_cluster_key
+        new_c_label = f"{DEPT_SHORT_NAMES.get(target_dept, target_dept)} Issue"
+        new_c_kws: list[str] = []
+        new_sop: dict[str, Any] = select_enterprise_sop(
+            target_dept,
+            f"{row['masked_subject']} {row['masked_body']}",
+            security_hold=(target_dept == "SECURITY"),
+            priority_level=target_prio,
+        )
+        new_cos = float(row["nearest_centroid_cos"] or 0.0)
+        if embedder is not None:
+            from api.ml_v3.engine import load_v3_engine
+            from api.ml_v3.clustering import IncrementalSemanticClusterer
+
+            v3_eng = load_v3_engine(embedder)
+            if v3_eng is not None:
+                v3_res = v3_eng.predict_department_and_sop(
+                    str(row["masked_subject"]),
+                    str(row["masked_body"]),
+                    bypass_ood=True,
+                )
+                new_sop = v3_eng.select_sop(
+                    target_dept,
+                    f"{row['masked_subject']} {row['masked_body']}",
+                    v3_res["embedding"],
+                    security_hold=(target_dept == "SECURITY" and bool(v3_res.get("security_hold"))),
+                    priority_level=target_prio,
+                )
+                new_cos = float(v3_res["nearest_centroid_cos"])
+                _cl = IncrementalSemanticClusterer(threshold=0.62)
+                new_c_key, new_c_label, new_c_kws, _cc, _cs = _cl.assign(
+                    conn,
+                    department=target_dept,
+                    subject=str(row["masked_subject"]),
+                    body=str(row["masked_body"]),
+                    embedding=v3_res["embedding"],
+                    priority_level=target_prio,
+                    now_iso=now_iso,
+                )
+        new_t_status = "Security Hold" if new_sop.get("security_hold") else "ROUTED"
+        conn.execute(
+            """
+            UPDATE ticket_enterprise_meta
+            SET final_dept = ?, priority_level = ?, routing_status = 'AUTO_ROUTED',
+                routing_mode = 'ADMIN_OVERRIDDEN', ticket_status = ?,
+                cluster_key = ?, cluster_label = ?, cluster_keywords_json = ?,
+                sop_id = ?, sop_version = ?, sop_decision = ?, sop_citations_json = ?,
+                sop_preconditions_json = ?, sop_verification_json = ?, sop_rollback_json = ?,
+                sla_target_minutes = ?, security_hold = ?, nearest_centroid_cos = ?,
+                quarantine_category = '', quarantine_reason = '', updated_at = ?
+            WHERE complaint_id = ?;
+            """,
+            (
+                target_dept,
+                target_prio,
+                new_t_status,
+                new_c_key,
+                new_c_label,
+                json.dumps(new_c_kws),
+                new_sop["sop_id"],
+                new_sop["sop_version"],
+                new_sop["sop_decision"],
+                json.dumps(new_sop["sop_citations"]),
+                json.dumps(new_sop["sop_preconditions"]),
+                json.dumps(new_sop["sop_verification_steps"]),
+                json.dumps(new_sop["sop_rollback_steps"]),
+                int(new_sop["sla_target_minutes"]),
+                1 if new_sop.get("security_hold") else 0,
+                new_cos,
+                now_iso,
+                int(complaint_id),
+            ),
+        )
+        conn.execute(
+            """
+            UPDATE reply_drafts
+            SET draft_mode = 'TEMPLATE_GROUNDED', draft_text = ?, similarity_score = ?
+            WHERE complaint_id = ? AND officer_approved = 0;
+            """,
+            (str(new_sop["draft_text"]), new_cos, int(complaint_id)),
+        )
+        conn.execute(
+            """
+            UPDATE complaints
+            SET final_dept = ?, priority_level = ?, routing_status = 'AUTO_ROUTED', updated_at = ?
+            WHERE complaint_id = ?;
+            """,
+            (LEGACY_DEPT_MAP[target_dept], target_prio, now_iso, int(complaint_id)),
+        )
+        assigned_sop_id = new_sop["sop_id"]
+        assigned_cluster_label = new_c_label
+        assigned_sop_grounded = bool(new_sop["sop_id"])
+    else:
+        conn.execute(
+            """
+            UPDATE ticket_enterprise_meta
+            SET final_dept = ?, priority_level = ?, routing_status = 'OVERRIDDEN',
+                routing_mode = 'Override', updated_at = ?
+            WHERE complaint_id = ?;
+            """,
+            (target_dept, target_prio, now_iso, int(complaint_id)),
+        )
+        conn.execute(
+            """
+            UPDATE complaints
+            SET final_dept = ?, priority_level = ?, updated_at = ?
+            WHERE complaint_id = ?;
+            """,
+            (LEGACY_DEPT_MAP[target_dept], target_prio, now_iso, int(complaint_id)),
+        )
     conn.execute(
         """
         INSERT INTO audit_logs (complaint_id, officer_id, action_type, old_value, new_value, reason, timestamp)
@@ -1750,10 +1927,59 @@ def apply_ticket_override_db(
             "previous_cluster_key": old_cluster_key,
             "previous_routing_status": str(row["routing_status"]),
             "previous_routing_mode": str(row["routing_mode"]),
+            "promoted_from_quarantine": was_quarantined,
         },
         reversible=True,
         timestamp=now_iso,
     )
+
+    # Phase 2.1: Conflict-safe Admin Feedback Memory learning (strictly post-Stage 1 & Stage 2!)
+    learned_memory: dict[str, Any] | None = None
+    row_ood_sig = {}
+    try:
+        row_ood_sig = json.loads(str(row["ood_signals_json"] or "{}"))
+    except Exception:
+        row_ood_sig = {}
+    was_gray_zone = str(row_ood_sig.get("zone") or "") == "ZONE_2_GRAY_REVIEW"
+    stage2_blocked = str(row["quarantine_category"] or "") in (
+        "EMPTY_OR_NON_TEXT", "REPEATED_CHAR_SPAM", "REPEATED_WORD_SPAM",
+        "KEYBOARD_SMASH", "MIXED_GIBBERISH_BODY", "TRIVIAL_NOISE", "PROMO_SPAM",
+    )
+    stage1_security = bool(row["security_hold"]) or str(row_ood_sig.get("stage1_security") or "") == "HOLD"
+    was_mem_matched = bool(row_ood_sig.get("feedback_memory_match"))
+    if (was_quarantined or was_gray_zone or was_mem_matched) and (not stage1_security) and (not stage2_blocked) and embedder is not None:
+        from api.ml_v3.feedback_memory import get_feedback_memory
+        from api.ml_v3.normalizer import normalize_for_ml
+
+        nm = normalize_for_ml(str(row["masked_subject"]), str(row["masked_body"]))
+        mem_text = nm["normalized_text"] or f"{row['masked_subject']} {row['masked_body']}"
+        mem_vec = np.asarray(embedder.encode([mem_text])[0], dtype=np.float32)
+        learned_memory = get_feedback_memory().learn(
+            embedding=mem_vec,
+            preview_text=f"{row['masked_subject']} — {row['masked_body']}",
+            target_department=target_dept,
+            approved_by=actor_name,
+            source_ticket_id=tcode,
+        )
+        record_audit_event(
+            conn,
+            actor_name=actor_name,
+            actor_role=actor_role,
+            event_type="FEEDBACK_MEMORY_LEARNED",
+            target_id=str(learned_memory["id"]),
+            target_dept=target_dept,
+            outcome="SUCCESS",
+            summary=f"{actor_name} {learned_memory['action'].lower()} feedback memory {learned_memory['id']} -> {DEPT_SHORT_NAMES.get(target_dept, target_dept)} from {tcode}",
+            metadata={
+                "memory_id": learned_memory["id"],
+                "action": learned_memory["action"],
+                "previous_department": learned_memory.get("previous_department"),
+                "source_ticket_id": tcode,
+            },
+            reversible=False,
+            timestamp=now_iso,
+        )
+
     recompute_cluster_counts(conn)
     evaluate_enterprise_spikes(conn, now_iso=now_iso)
     return {
@@ -1764,7 +1990,14 @@ def apply_ticket_override_db(
         "new_department": target_dept,
         "old_priority_level": old_prio,
         "new_priority_level": target_prio,
-        "routing_mode": "Override",
+        "routing_mode": "ADMIN_OVERRIDDEN" if was_quarantined else "Override",
+        "sop_id": assigned_sop_id,
+        "sop_grounded": assigned_sop_grounded,
+        "cluster_label": assigned_cluster_label,
+        "promoted_from_quarantine": was_quarantined,
+        "sender_original": str(row["sender_original"]),
+        "masked_subject": str(row["masked_subject"]),
+        "learned_memory": learned_memory,
     }
 
 
@@ -1865,13 +2098,14 @@ def soft_delete_enterprise_ticket(
 ) -> dict[str, Any]:
     """Safely remove ticket from active queue, clusters & spikes while preserving immutable audit_logs FK."""
     row = conn.execute(
-        "SELECT ticket_code, final_dept, cluster_key FROM ticket_enterprise_meta WHERE complaint_id = ? AND is_deleted = 0;",
+        "SELECT m.ticket_code, m.final_dept, m.cluster_key, m.routing_mode, m.sender_original, c.masked_subject FROM ticket_enterprise_meta m JOIN complaints c ON c.complaint_id = m.complaint_id WHERE m.complaint_id = ? AND m.is_deleted = 0;",
         (int(complaint_id),),
     ).fetchone()
     if row is None:
         raise KeyError("Ticket not found.")
     tcode = str(row["ticket_code"])
     dept = str(row["final_dept"])
+    was_ood = (dept == "UNASSIGNED") or (str(row["routing_mode"]) == "OOD_QUARANTINED")
     now_iso = utc_now_iso()
 
     conn.execute(
@@ -1880,16 +2114,17 @@ def soft_delete_enterprise_ticket(
     )
     recompute_cluster_counts(conn)
     evaluate_enterprise_spikes(conn, now_iso=now_iso)
+    ev_type = "OOD_DISMISSED" if was_ood else "TICKET_DELETED"
     record_audit_event(
         conn,
         actor_name=actor_name,
         actor_role=actor_role,
-        event_type="TICKET_DELETED",
+        event_type=ev_type,
         target_id=tcode,
         target_dept=dept,
         outcome="SUCCESS",
-        summary=f"{actor_name} deleted {tcode} ({DEPT_SHORT_NAMES.get(dept, dept)}) — {reason}",
-        metadata={"complaint_id": int(complaint_id), "department": dept},
+        summary=f"{actor_name} {'dismissed quarantined junk' if was_ood else 'deleted'} {tcode} ({DEPT_SHORT_NAMES.get(dept, dept)}) — {reason}",
+        metadata={"complaint_id": int(complaint_id), "department": dept, "was_ood": was_ood},
         reversible=False,
         timestamp=now_iso,
     )
@@ -1898,14 +2133,290 @@ def soft_delete_enterprise_ticket(
     )
     return {
         "deleted": True,
+        "dismissed_ood": was_ood,
         "complaint_id": int(complaint_id),
         "ticket_code": tcode,
+        "department": dept,
+        "sender_original": str(row["sender_original"]),
+        "masked_subject": str(row["masked_subject"]),
         "total_active_tickets": total_active,
     }
 
 
 def safe_run_enterprise_write(pool_writer: sqlite3.Connection, fn: Any, ops_config: Any, tracker: Any) -> Any:
     return execute_write_with_retry(pool_writer, fn, config=ops_config, tracker=tracker)
+
+
+CLEAN_STARTER_6_TICKETS: tuple[tuple[str, str, str, str, str], ...] = (
+    (
+        "daniel.joseph@nexora.example",
+        "Okta MFA authenticator reset after phone upgrade",
+        "Hi IT Support, I replaced my mobile device over the weekend and my Okta 2FA authenticator codes did not transfer. Please help reset my MFA enrollment so I can complete morning sign-in.",
+        "okta_mfa_screen.png",
+        "Shows 6-digit MFA code rejection prompt on corporate login",
+    ),
+    (
+        "arvind.rao@nexora.example",
+        "AnyConnect VPN tunnel dropping on remote broadband",
+        "Hi Network Team, every time I connect from home broadband my corporate AnyConnect VPN tunnel disconnects after two minutes with gateway timeout error 800. Remote engineering cannot reach internal repos.",
+        "vpn_disconnect_trace.log",
+        "IPSec handshake drops after 120 seconds on gateway pool",
+    ),
+    (
+        "meera.krishnan@nexora.example",
+        "Quarterly dashboard export freezes ERP with HTTP 502",
+        "Hi Application Team, clicking export on the quarterly finance dashboard freezes the browser tab and our ERP returns HTTP 502 Bad Gateway errors since 10:15 AM.",
+        "erp_502_screenshot.png",
+        "Bad Gateway error captured during quarterly PO export",
+    ),
+    (
+        "priya.raman@nexora.example",
+        "Suspicious director impersonation phishing email received",
+        "Hi Security Team, someone sent an urgent spoofed email pretending to be our director asking me to confirm corporate login details and approve a wire transfer via a suspicious link. I did not click it.",
+        "phishing_headers.txt",
+        "Preserved raw sender headers showing spoofed external domain",
+    ),
+    (
+        "deepa.nair@nexora.example",
+        "Double-charged card checkout awaiting refund settlement",
+        "Hi Billing Team, money left the customer bank account twice after clicking confirm during checkout and the order still shows failed. Please verify the duplicate charge and issue a refund settlement.",
+        "checkout_receipt_dup.pdf",
+        "Duplicate transaction charge IDs on customer billing statement",
+    ),
+    (
+        "nisha.george@nexora.example",
+        "Third floor meeting room AC leaking & chair armrest broken",
+        "Hi Facilities Team, the third floor meeting room air conditioning is freezing with water dripping from the ceiling vent, and the ergonomic chair armrest at seat 2A-09 is cracked. Please inspect when convenient.",
+        "meeting_room_vent.jpg",
+        "Water droplets near ceiling AC diffuser in Bay 3C",
+    ),
+)
+
+
+def migrate_to_native_6dept_schema(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Safely migrate SQLite `officers` and `complaints` CHECK constraints to native 6 departments."""
+    migrated: list[str] = []
+    # Check officers DDL
+    off_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='officers';").fetchone()
+    if off_row and off_row[0] and "'PAYMENT'" not in str(off_row[0]):
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            conn.execute("DROP TABLE IF EXISTS officers_v3_new;")
+            conn.execute(
+                """
+                CREATE TABLE officers_v3_new (
+                    officer_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username        TEXT NOT NULL UNIQUE,
+                    password_hash   TEXT NOT NULL,
+                    full_name       TEXT NOT NULL,
+                    role            TEXT NOT NULL CHECK (role IN ('OFFICER', 'ADMIN')),
+                    department      TEXT CHECK (department IN ('IT_ACCESS', 'NETWORK', 'APPLICATION', 'SECURITY', 'PAYMENT', 'NON_IT', 'ALL', 'ALL_DEPTS')),
+                    is_active       INTEGER NOT NULL DEFAULT 1,
+                    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO officers_v3_new (officer_id, username, password_hash, full_name, role, department, is_active, created_at)
+                SELECT officer_id, username, password_hash, full_name, role, department, is_active, created_at FROM officers;
+                """
+            )
+            conn.execute("DROP TABLE officers;")
+            conn.execute("ALTER TABLE officers_v3_new RENAME TO officers;")
+            conn.execute("COMMIT;")
+            migrated.append("officers")
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON;")
+
+    # Backfill native 6-dept values inside officers
+    for uname, dept in (("sec_officer", "SECURITY"), ("pay_officer", "PAYMENT"), ("nonit_officer", "NON_IT")):
+        conn.execute("UPDATE officers SET department = ? WHERE username = ? AND department != ?;", (dept, uname, dept))
+
+    # Check complaints DDL (upgrade to native 6 departments + UNASSIGNED + OOD_QUARANTINED + SECURITY_HOLD_ESCALATION)
+    cmp_row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='complaints';").fetchone()
+    if cmp_row and cmp_row[0] and (
+        "'PAYMENT'" not in str(cmp_row[0])
+        or "'UNASSIGNED'" not in str(cmp_row[0])
+        or "'OOD_QUARANTINED'" not in str(cmp_row[0])
+    ):
+        old_sql = str(cmp_row[0])
+        new_sql = old_sql
+        if "'PAYMENT'" not in new_sql:
+            new_sql = new_sql.replace(
+                "('IT_ACCESS', 'NETWORK', 'APPLICATION')",
+                "('IT_ACCESS', 'NETWORK', 'APPLICATION', 'SECURITY', 'PAYMENT', 'NON_IT', 'UNASSIGNED')",
+            )
+        elif "'UNASSIGNED'" not in new_sql:
+            new_sql = new_sql.replace(
+                "'SECURITY', 'PAYMENT', 'NON_IT'",
+                "'SECURITY', 'PAYMENT', 'NON_IT', 'UNASSIGNED'",
+            )
+        new_sql = re.sub(
+            r'CREATE\s+TABLE\s+"?complaints"?',
+            'CREATE TABLE complaints_v3_new',
+            new_sql,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+        if "'SECURITY_HOLD_ESCALATION'" not in new_sql:
+            new_sql = new_sql.replace(
+                "'MULTI_ISSUE', 'EMERGING_CANDIDATE'",
+                "'MULTI_ISSUE', 'EMERGING_CANDIDATE', 'SECURITY_HOLD_ESCALATION', 'OOD_QUARANTINED'",
+            )
+        elif "'OOD_QUARANTINED'" not in new_sql:
+            new_sql = new_sql.replace(
+                "'SECURITY_HOLD_ESCALATION'",
+                "'SECURITY_HOLD_ESCALATION', 'OOD_QUARANTINED'",
+            )
+        # Preserve any existing indexes on complaints
+        idx_rows = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='complaints' AND sql IS NOT NULL;"
+        ).fetchall()
+        cols = [str(r[1]) for r in conn.execute("PRAGMA table_info(complaints);").fetchall()]
+        col_list = ", ".join(cols)
+
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        try:
+            conn.execute("BEGIN IMMEDIATE;")
+            conn.execute("DROP TABLE IF EXISTS complaints_v3_new;")
+            conn.execute(new_sql)
+            conn.execute(f"INSERT INTO complaints_v3_new ({col_list}) SELECT {col_list} FROM complaints;")
+            conn.execute("DROP TABLE complaints;")
+            conn.execute("ALTER TABLE complaints_v3_new RENAME TO complaints;")
+            for ir in idx_rows:
+                try:
+                    conn.execute(str(ir[0]))
+                except Exception:
+                    pass
+            conn.execute("COMMIT;")
+            migrated.append("complaints")
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys = ON;")
+
+    # Backfill native 6-dept values inside complaints from ticket_enterprise_meta
+    try:
+        conn.execute(
+            """
+            UPDATE complaints
+            SET predicted_dept = (SELECT m.predicted_dept FROM ticket_enterprise_meta m WHERE m.complaint_id = complaints.complaint_id),
+                final_dept = (SELECT m.final_dept FROM ticket_enterprise_meta m WHERE m.complaint_id = complaints.complaint_id)
+            WHERE EXISTS (SELECT 1 FROM ticket_enterprise_meta m WHERE m.complaint_id = complaints.complaint_id);
+            """
+        )
+    except Exception:
+        pass
+
+    # Verify zero FK violations
+    fk_issues = conn.execute("PRAGMA foreign_key_check;").fetchall()
+    conn.commit()
+    return {"migrated_tables": migrated, "fk_violations": len(fk_issues)}
+
+
+def compute_6dept_drift_report(conn: sqlite3.Connection, embedder: MiniLMEmbedder) -> dict[str, Any]:
+    """Compute all 7 drift signals natively across all 6 departments using drift_baseline.json."""
+    from pathlib import Path
+
+    bp = Path(__file__).resolve().parent.parent / "results" / "models" / "v3_6dept" / "drift_baseline.json"
+    if not bp.is_file():
+        return {"status": "NO_BASELINE", "signals": {}}
+    base = json.loads(bp.read_text(encoding="utf-8"))
+
+    quarantined_ood_count = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM ticket_enterprise_meta WHERE is_deleted = 0 AND (routing_mode = 'OOD_QUARANTINED' OR final_dept = 'UNASSIGNED');"
+        ).fetchone()[0]
+    )
+    rows = conn.execute(
+        """
+        SELECT m.final_dept, m.routing_confidence, m.routing_mode, m.cluster_key, c.masked_subject, c.masked_body
+        FROM ticket_enterprise_meta m
+        JOIN complaints c ON c.complaint_id = m.complaint_id
+        WHERE m.is_deleted = 0
+          AND m.routing_mode != 'OOD_QUARANTINED'
+          AND m.final_dept != 'UNASSIGNED';
+        """
+    ).fetchall()
+    n = len(rows)
+    if n == 0:
+        return {"status": "INSUFFICIENT_DATA", "sample_size": 0, "quarantined_ood_count": quarantined_ood_count, "departments": list(ENTERPRISE_DEPTS), "signals": {}}
+
+    # Signal 1: 6-Dept Class Share PSI / JS-Divergence
+    base_shares = base["signal_1_dept_shares"]
+    cur_shares = {d: sum(1 for r in rows if str(r["final_dept"]) == d) / n for d in ENTERPRISE_DEPTS}
+    eps = 1e-4
+    p_vec = np.array([max(eps, float(base_shares.get(d, eps))) for d in ENTERPRISE_DEPTS])
+    q_vec = np.array([max(eps, float(cur_shares.get(d, eps))) for d in ENTERPRISE_DEPTS])
+    p_vec /= p_vec.sum()
+    q_vec /= q_vec.sum()
+    m_vec = 0.5 * (p_vec + q_vec)
+    jsd = float(0.5 * np.sum(p_vec * np.log(p_vec / m_vec)) + 0.5 * np.sum(q_vec * np.log(q_vec / m_vec)))
+    psi = float(np.sum((q_vec - p_vec) * np.log(q_vec / p_vec)))
+
+    # Signal 2: Embedding centroid cosine distance
+    texts = [f"{r['masked_subject']} {r['masked_body']}" for r in rows]
+    vecs = np.asarray(embedder.encode(texts), dtype=np.float32)
+    vn = np.linalg.norm(vecs, axis=1, keepdims=True)
+    vecs = vecs / np.where(vn > 1e-8, vn, 1.0)
+    b_cent = np.asarray(base["signal_2_embedding_centroid"], dtype=np.float32)
+    cos_dists = 1.0 - (vecs @ b_cent)
+    ood_rate = float(np.mean(cos_dists > float(base["signal_2_cos_dist_quantiles"]["p95"])))
+
+    # Signal 3: Confidence drift
+    confs = np.array([float(r["routing_confidence"]) for r in rows], dtype=np.float64)
+    conf_mean = float(np.mean(confs))
+    conf_shift = abs(conf_mean - float(base["signal_3_confidence_hist"]["mean"]))
+
+    # Signal 4: Token length drift
+    tok_lens = np.array([len(t.split()) for t in texts], dtype=np.float64)
+    len_mean = float(np.mean(tok_lens))
+    len_z = abs(len_mean - float(base["signal_4_token_length"]["mean"])) / max(1.0, float(base["signal_4_token_length"]["std"]))
+
+    # Signal 5: Lexical proxy (unique word ratio vs baseline vocab)
+    uniq_words = len({w.lower() for t in texts for w in _WORD_RE.findall(t)})
+    lex_ratio = uniq_words / max(1, int(base["signal_5_vocab_size"]))
+
+    # Signal 6: Cluster entropy drift
+    cl_cnt = Counter(str(r["cluster_key"] or "misc") for r in rows)
+    cp = np.array(list(cl_cnt.values()), dtype=np.float64) / n
+    cl_ent = float(-np.sum(cp * np.log(np.maximum(cp, 1e-12))))
+    ent_delta = abs(cl_ent - float(base["signal_6_cluster_entropy"]))
+
+    # Signal 7: Review / Uncertainty rate drift
+    rev_rate = float(np.mean([str(r["routing_mode"]) in ("Review", "NEEDS_REVIEW", "SECURITY_HOLD_ESCALATION") for r in rows]))
+    rev_delta = rev_rate - float(base["signal_7_review_baseline_rate"])
+
+    overall = "HEALTHY"
+    if psi > 0.25 or ood_rate > 0.25 or conf_shift > 0.20:
+        overall = "WARN"
+    if psi > 0.50 or ood_rate > 0.45:
+        overall = "DRIFT_DETECTED"
+
+    return {
+        "version": "v3.6_6dept_ood",
+        "overall_status": overall,
+        "sample_size": n,
+        "quarantined_ood_count": quarantined_ood_count,
+        "departments": list(ENTERPRISE_DEPTS),
+        "signals": {
+            "1_dept_share_psi_jsd": {"psi": round(psi, 4), "jsd": round(jsd, 4), "shares": {d: round(cur_shares[d], 4) for d in ENTERPRISE_DEPTS}, "status": "OK" if psi < 0.25 else "WARN"},
+            "2_embedding_ood": {"mean_cos_dist": round(float(np.mean(cos_dists)), 4), "ood_rate_above_p95": round(ood_rate, 4), "status": "OK" if ood_rate < 0.25 else "WARN"},
+            "3_confidence_drift": {"mean_conf": round(conf_mean, 4), "baseline_mean": base["signal_3_confidence_hist"]["mean"], "shift": round(conf_shift, 4), "status": "OK" if conf_shift < 0.20 else "WARN"},
+            "4_length_drift": {"mean_tokens": round(len_mean, 2), "baseline_mean": base["signal_4_token_length"]["mean"], "z_shift": round(len_z, 2), "status": "OK" if len_z < 2.5 else "WARN"},
+            "5_lexical_coverage": {"unique_terms": uniq_words, "baseline_vocab": base["signal_5_vocab_size"], "ratio": round(lex_ratio, 4), "status": "OK"},
+            "6_cluster_entropy": {"entropy": round(cl_ent, 4), "baseline_entropy": base["signal_6_cluster_entropy"], "delta": round(ent_delta, 4), "status": "OK" if ent_delta < 1.8 else "WARN"},
+            "7_uncertainty_rate": {"review_rate": round(rev_rate, 4), "baseline_rate": base["signal_7_review_baseline_rate"], "delta": round(rev_delta, 4), "status": "OK" if rev_delta < 0.25 else "WARN"},
+        },
+    }
 
 
 def dispatch_nexoramail_event(

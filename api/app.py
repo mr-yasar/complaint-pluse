@@ -614,7 +614,7 @@ def create_app(
         auth_hdr = request.headers.get("Authorization", "")
         if auth_hdr.startswith("Bearer ") or request.cookies.get("cp_access_token"):
             try:
-                caller = await get_current_officer(request)
+                caller = get_current_officer(request)
                 if caller.role != ROLE_TRIAGE_ADMIN:
                     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin role required for intake.")
                 auth_actor_name = caller.full_name
@@ -725,12 +725,21 @@ def create_app(
                 attachment_name=payload.attachment_name,
                 attachment_notes=payload.attachment_notes,
             )
-            _legacy_rs_ok = {"AUTO_ROUTED", "HUMAN_REVIEW", "CONFLICT_FLAGGED", "MULTI_ISSUE", "EMERGING_CANDIDATE"}
+            _legacy_rs_ok = {
+                "AUTO_ROUTED", "HUMAN_REVIEW", "CONFLICT_FLAGGED",
+                "MULTI_ISSUE", "EMERGING_CANDIDATE",
+                "SECURITY_HOLD_ESCALATION", "OOD_QUARANTINED",
+            }
             legacy_rs = (
                 str(analysis["routing_status"])
                 if str(analysis["routing_status"]) in _legacy_rs_ok
                 else "HUMAN_REVIEW"
             )
+            is_quarantined = (
+                str(analysis["department"]) == "UNASSIGNED"
+                or str(analysis["routing_mode"]) == "OOD_QUARANTINED"
+            )
+            sop_obj_pre = analysis["sop"]
             res = PipelineTicketResult(
                 **{
                     **{f: getattr(res, f) for f in res.__dataclass_fields__},
@@ -743,9 +752,9 @@ def create_app(
                     "masked_body": str(analysis["masked_body"]),
                     "pii_counts": {"PII_TOTAL": int(analysis["pii_redaction_count"])} if analysis["pii_redaction_count"] else {},
                     "security_hold_applied": bool(analysis["security_hold"]),
-                    "draft_outcome": str(analysis["sop"]["sop_decision"]),
-                    "grounded_sop_id": str(analysis["sop"]["sop_id"]),
-                    "is_grounded": True,
+                    "draft_outcome": str(sop_obj_pre["sop_decision"]),
+                    "grounded_sop_id": sop_obj_pre.get("sop_id"),
+                    "is_grounded": bool(not is_quarantined and sop_obj_pre.get("sop_id")),
                 }
             )
             pers = persist_pipeline_result_atomically(
@@ -783,7 +792,7 @@ def create_app(
                             "sop_verification_steps": analysis["sop"]["sop_verification_steps"],
                             "sop_rollback_steps": analysis["sop"]["sop_rollback_steps"],
                             "sop_citations": analysis["sop"]["sop_citations"],
-                            "sop_grounding_verified": True,
+                            "sop_grounding_verified": bool(not is_quarantined and analysis["sop"].get("sop_id")),
                         }
                     )
                     persist_v2_intelligence(writer, cid_val, v2_payload)
@@ -808,6 +817,12 @@ def create_app(
             dept_val = str(analysis["department"])
             sop_obj = analysis["sop"]
             tcode = str(ent_info.get("ticket_code") or format_ticket_code(cid_val or 0))
+            is_q = (dept_val == "UNASSIGNED") or (str(analysis["routing_mode"]) == "OOD_QUARANTINED")
+            ticket_st = (
+                "Needs Review"
+                if is_q
+                else ("Security Hold" if sop_obj.get("security_hold") else "Draft Ready")
+            )
             return LiveIntakeResponse(
                 ticket_id=tcode,
                 complaint_id=cid_val,
@@ -820,8 +835,8 @@ def create_app(
                 routing_mode=str(analysis["routing_mode"]),
                 routing_status=str(analysis["routing_status"]),
                 cluster_id=ent_info.get("cluster_key"),
-                cluster_label=str(ent_info.get("cluster_label") or "General Issue"),
-                sop_grounded=bool(sop_obj.get("sop_id")),
+                cluster_label=str(ent_info.get("cluster_label") or ("Quarantined • Out-of-Domain" if is_q else "General Issue")),
+                sop_grounded=bool(not is_q and sop_obj.get("sop_id")),
                 sop_id=sop_obj.get("sop_id"),
                 sop_citations=list(sop_obj.get("sop_citations") or []),
                 pii_spans_masked=int(analysis["pii_redaction_count"]),
@@ -829,7 +844,7 @@ def create_app(
                 sender_masked=str(analysis["sender_masked"]),
                 attachment_name=analysis.get("attachment_name"),
                 attachment_notes=analysis.get("attachment_notes"),
-                status="Security Hold" if sop_obj.get("security_hold") else "Draft Ready",
+                status=ticket_st,
                 received_at=now_iso,
                 timings_ms=StageTimingsMs(
                     pii_ms=float(t_dict["pii_ms"]),
@@ -840,9 +855,18 @@ def create_app(
                     total_ms=float(t_dict["total_ms"]),
                 ),
                 injection_flagged=bool(analysis.get("injection_flagged", False)),
+                quarantine_category=str(analysis.get("quarantine_category") or ""),
+                quarantine_reason=str(analysis.get("quarantine_reason") or ""),
+                in_domain_prob=float(analysis.get("in_domain_prob", 1.0)),
+                zone=str((analysis.get("ood_signals") or {}).get("zone") or ""),
+                normalizer_corrections=list((analysis.get("ood_signals") or {}).get("normalizer_corrections") or []),
+                winning_clause=(analysis.get("ood_signals") or {}).get("winning_clause"),
+                feedback_memory_match=bool((analysis.get("ood_signals") or {}).get("feedback_memory_match", False)),
+                feedback_memory_sim=(analysis.get("ood_signals") or {}).get("feedback_memory_sim"),
+                feedback_memory_dept=(analysis.get("ood_signals") or {}).get("feedback_memory_dept"),
                 ticket_ref=tref,
                 email_id=int(pers.get("email_id") or 0),
-                is_it=True,
+                is_it=not is_q,
                 deduplicated=bool(pers.get("deduplicated", False)),
                 grounded_sop_id=sop_obj.get("sop_id"),
                 draft_outcome=str(sop_obj.get("sop_decision") or ""),

@@ -1,0 +1,44 @@
+[
+  {
+    "threshold": 0.5,
+    "coverage_pct": 97.14,
+    "selective_accuracy_pct": 93.48,
+    "auto_routed_n": 782,
+    "review_n": 23
+  },
+  {
+    "threshold": 0.55,
+    "coverage_pct": 94.53,
+    "selective_accuracy_pct": 94.48,
+    "auto_routed_n": 761,
+    "review_n": 44
+  },
+  {
+    "threshold": 0.6,
+    "coverage_pct": 93.29,
+    "selective_accuracy_pct": 95.07,
+    "auto_routed_n": 751,
+    "review_n": 54
+  },
+  {
+    "threshold": 0.65,
+    "coverage_pct": 90.31,
+    "selective_accuracy_pct": 96.15,
+    "auto_routed_n": 727,
+    "review_n": 78
+  },
+  {
+    "threshold": 0.7,
+    "coverage_pct": 88.32,
+    "selective_accuracy_pct": 96.62,
+    "auto_routed_n": 711,
+    "review_n": 94
+  },
+  {
+    "threshold": 0.75,
+    "coverage_pct": 85.59,
+    "selective_accuracy_pct": 97.53,
+    "auto_routed_n": 689,
+    "review_n": 116
+  }
+]

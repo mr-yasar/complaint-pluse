@@ -204,11 +204,20 @@ export function SpikesPage({ refreshSignal, onViewAffectedTickets }: SpikesPageP
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <h3 className="text-sm font-bold text-slate-900">{cl.label}</h3>
-                          <span className="shrink-0 rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-white">
-                            {cl.ticket_count}
-                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {typeof cl.cohesion_score === 'number' && (
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-800">
+                                coh {cl.cohesion_score.toFixed(2)}
+                              </span>
+                            )}
+                            <span className="rounded-full bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-white">
+                              {cl.ticket_count}
+                            </span>
+                          </div>
                         </div>
-                        <p className="mt-2 text-xs leading-relaxed text-slate-600">{cl.summary}</p>
+                        <blockquote className="mt-2 rounded-lg border-l-2 border-sky-400 bg-slate-50 px-2.5 py-2 text-xs leading-relaxed text-slate-700">
+                          {cl.lexrank_summary || cl.summary}
+                        </blockquote>
                         {cl.keywords.length > 0 && (
                           <div className="mt-2.5 flex flex-wrap gap-1">
                             {cl.keywords.map((kw) => (

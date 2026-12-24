@@ -70,6 +70,8 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
 
   // Structured Audit Trail state
   const [auditEvents, setAuditEvents] = useState<StructuredAuditEvent[]>([]);
+  const [feedbackMem, setFeedbackMem] = useState<Array<{ id: string; preview: string; target_department: string; approved_by: string; source_ticket_id: string; created_at: string; updated_at: string }>>([]);
+  const [memRevokeBusy, setMemRevokeBusy] = useState<string | null>(null);
   const [eventFilter, setEventFilter] = useState('ALL');
   const [outcomeFilter, setOutcomeFilter] = useState('ALL');
   const [auditSearch, setAuditSearch] = useState('');
@@ -106,6 +108,28 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
       if (err instanceof ApiError) setErrorMsg(`${err.errorCode}: ${err.message}`);
     }
   }, []);
+
+  const loadFeedbackMemory = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await apiClient.getFeedbackMemory(signal);
+      setFeedbackMem(Array.isArray(res.data?.items) ? res.data.items : []);
+    } catch {
+      // Non-blocking
+    }
+  }, []);
+
+  const handleRevokeMemory = async (memoryId: string) => {
+    setMemRevokeBusy(memoryId);
+    try {
+      await apiClient.revokeFeedbackMemory(memoryId);
+      pushToast('success', 'Memory Revoked', `Removed pattern ${memoryId} immediately.`);
+      await Promise.all([loadFeedbackMemory(), loadAuditEvents()]);
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+    } finally {
+      setMemRevokeBusy(null);
+    }
+  };
 
   const loadAuditEvents = useCallback(
     async (signal?: AbortSignal) => {
@@ -211,8 +235,9 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
     void verifyChain(false, ctrl.signal);
     void loadRegistry(ctrl.signal);
     void loadDlq(ctrl.signal);
+    void loadFeedbackMemory(ctrl.signal);
     return () => ctrl.abort();
-  }, [refreshSignal, loadOverview, loadAuditEvents, verifyChain, loadRegistry, loadDlq]);
+  }, [refreshSignal, loadOverview, loadAuditEvents, verifyChain, loadRegistry, loadDlq, loadFeedbackMemory]);
 
   useEffect(() => {
     if (autoDriftRan) return;
@@ -574,6 +599,79 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
                           ) : (
                             <span className="text-slate-300">—</span>
                           )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Phase 3.2: Active-Learning Feedback Memory Governance Card */}
+          <div className="overflow-hidden rounded-xl border border-indigo-200 bg-white shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/70 px-4 py-3">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wide text-indigo-950">
+                  Active-Learning Feedback Memory ({feedbackMem.length} learned patterns)
+                </h3>
+                <p className="text-[11px] text-indigo-800">
+                  Deduplicated, conflict-safe patterns learned from Admin overrides of quarantined / gray-zone tickets.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadFeedbackMemory()}
+                className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-50"
+              >
+                Refresh
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="px-3.5 py-2">Learned Pattern Preview</th>
+                    <th className="px-3.5 py-2">Target Dept</th>
+                    <th className="px-3.5 py-2">Approved By</th>
+                    <th className="px-3.5 py-2">Source Ticket</th>
+                    <th className="px-3.5 py-2">Learned At (IST)</th>
+                    <th className="px-3.5 py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {feedbackMem.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-6 text-center text-xs text-slate-500">
+                        No learned patterns stored yet. Override a quarantined/gray-zone ticket to teach the router.
+                      </td>
+                    </tr>
+                  ) : (
+                    feedbackMem.map((m) => (
+                      <tr key={m.id} className="hover:bg-slate-50">
+                        <td className="max-w-md min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-2.5 text-slate-800">
+                          {m.preview}
+                        </td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${DEPT_BADGE_CLASSES[m.target_department] ?? 'bg-slate-100 text-slate-700'}`}>
+                            {DEPT_SHORT[m.target_department] ?? m.target_department}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-700">{m.approved_by}</td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-sky-700">{m.source_ticket_id || '—'}</td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
+                          {formatIstTimestamp(m.updated_at || m.created_at)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={memRevokeBusy === m.id}
+                            onClick={() => void handleRevokeMemory(m.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            {memRevokeBusy === m.id ? 'Revoking…' : 'Revoke'}
+                          </button>
                         </td>
                       </tr>
                     ))

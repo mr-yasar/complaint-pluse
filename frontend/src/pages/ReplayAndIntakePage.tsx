@@ -37,6 +37,8 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
   const [attachmentNotes, setAttachmentNotes] = useState('');
   const [sendingIntake, setSendingIntake] = useState(false);
   const [intakeResult, setIntakeResult] = useState<IntakeEmailResponse | null>(null);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
 
   const loadStatus = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -115,14 +117,23 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
             Real-time NexoraMail webhook feed monitor, embedding pipeline telemetry &amp; QA simulator
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadStatus()}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh Feed Status
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setResetModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+          >
+            Reset to Clean 6-Dept Starter (6 Tickets)
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadStatus()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh Feed Status
+          </button>
+        </div>
       </div>
 
       {/* Top Section: Real-Time Feed Monitor */}
@@ -392,6 +403,52 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
           </div>
         )}
       </section>
+
+      {resetModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-900">Reset to Clean 6-Dept Starter?</h3>
+            <p className="text-xs text-slate-600">
+              Clears accumulated smoke-test tickets, stale clusters, spikes, and old DLQ entries, then seeds exactly <strong>6 clean starter tickets</strong> (1 per department) synced to NexoraMail. Audit hash chain remains intact.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetModalOpen(false)}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => {
+                  setResetBusy(true);
+                  void apiClient
+                    .resetCleanStarter(true)
+                    .then((r) => {
+                      pushToast(
+                        'success',
+                        'Workspace Reset Complete',
+                        `Seeded ${r.data.ticket_count} clean starter tickets (NexoraMail synced: ${r.data.webmail_synced ? 'yes' : 'no'})`,
+                      );
+                      setResetModalOpen(false);
+                      void loadStatus();
+                      onDataMutated?.();
+                    })
+                    .catch((err) => {
+                      pushToast('error', 'Reset Failed', err instanceof ApiError ? err.message : 'Unable to reset workspace');
+                    })
+                    .finally(() => setResetBusy(false));
+                }}
+                className="rounded-lg bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                {resetBusy ? 'Resetting…' : 'Confirm Reset (6 Tickets)'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

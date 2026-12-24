@@ -35,11 +35,12 @@ interface QueuePageProps {
 }
 
 const PRIORITIES: PriorityLevel[] = ['P1', 'P2', 'P3', 'P4'];
-const STATUSES = ['New', 'Clustered', 'Draft Ready', 'Approved', 'Resolved', 'Security Hold'];
+const STATUSES = ['New', 'Needs Review', 'Clustered', 'Draft Ready', 'Approved', 'Resolved', 'Security Hold'];
 
 function statusBadge(st: string): string {
   const low = st.toLowerCase();
   if (low.includes('security')) return 'bg-rose-100 text-rose-800 border-rose-300';
+  if (low.includes('needs review')) return 'bg-amber-100 text-amber-900 border-amber-400';
   if (low.includes('approved') || low.includes('resolved')) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
   if (low.includes('draft')) return 'bg-sky-50 text-sky-700 border-sky-200';
   if (low.includes('cluster')) return 'bg-indigo-50 text-indigo-700 border-indigo-200';
@@ -47,7 +48,8 @@ function statusBadge(st: string): string {
 }
 
 function modeBadge(mode: string): string {
-  if (mode === 'Override') return 'bg-purple-50 text-purple-700 border-purple-200';
+  if (mode === 'OOD_QUARANTINED') return 'bg-amber-100 text-amber-900 border-amber-400';
+  if (mode === 'Override' || mode === 'ADMIN_OVERRIDDEN') return 'bg-purple-50 text-purple-700 border-purple-200';
   if (mode === 'Review') return 'bg-amber-50 text-amber-800 border-amber-200';
   return 'bg-emerald-50 text-emerald-700 border-emerald-200';
 }
@@ -85,6 +87,8 @@ export function QueuePage({
   const [reassignReason, setReassignReason] = useState<string>('');
   const [deleteTarget, setDeleteTarget] = useState<EnterpriseTicket | null>(null);
   const [mutating, setMutating] = useState<boolean>(false);
+  const seenIdsRef = useRef<Set<number> | null>(null);
+  const [highlightIds, setHighlightIds] = useState<Set<number>>(() => new Set());
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -105,7 +109,21 @@ export function QueuePage({
           },
           signal,
         );
-        setTickets(res.data.items);
+        const nextItems = res.data.items;
+        // Detect newly arrived tickets on live polls -> toast + 4s highlight pulse
+        const nextIds = new Set(nextItems.map((it) => it.complaint_id));
+        if (seenIdsRef.current !== null && seenIdsRef.current.size > 0) {
+          const fresh = nextItems.filter((it) => !seenIdsRef.current!.has(it.complaint_id));
+          if (fresh.length > 0 && fresh.length <= 5) {
+            fresh.forEach((ft) => {
+              pushToast('info', `New ${ft.department_short} ticket ${ft.ticket_code} arrived`, ft.masked_subject.slice(0, 70));
+            });
+            setHighlightIds(new Set(fresh.map((ft) => ft.complaint_id)));
+            window.setTimeout(() => setHighlightIds(new Set()), 4000);
+          }
+        }
+        seenIdsRef.current = nextIds;
+        setTickets(nextItems);
         setKpis(res.data.kpis);
         setByDept(res.data.by_department);
         setQueryMs(res.data.query_ms);
@@ -273,6 +291,17 @@ export function QueuePage({
                 {DEPT_SHORT[d]} ({byDept[d] ?? 0})
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setDeptFilter('UNASSIGNED')}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                deptFilter === 'UNASSIGNED'
+                  ? 'border-amber-600 bg-amber-600 text-white'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              Quarantined / OOD ({kpis.quarantined_count ?? 0})
+            </button>
           </div>
         )}
 
@@ -396,7 +425,9 @@ export function QueuePage({
                 tickets.map((t) => (
                   <tr
                     key={t.complaint_id}
-                    className="transition-colors hover:bg-sky-50/50"
+                    className={`transition-colors hover:bg-sky-50/50 ${
+                      highlightIds.has(t.complaint_id) ? 'bg-emerald-50/90 animate-pulse' : ''
+                    }`}
                   >
                     <td className="px-3.5 py-3">
                       <button
@@ -418,7 +449,7 @@ export function QueuePage({
                         {t.department_short}
                       </span>
                     </td>
-                    <td className="max-w-[240px] truncate px-3.5 py-3 font-medium text-slate-900" title={t.masked_subject}>
+                    <td className="max-w-[240px] min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-3 font-medium text-slate-900" title={t.masked_subject}>
                       {t.masked_subject}
                     </td>
                     <td className="px-3.5 py-3">
