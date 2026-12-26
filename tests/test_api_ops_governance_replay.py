@@ -546,8 +546,8 @@ def test_governance_rollback_requires_confirm_true_422_missing_bundle_404_no_par
         app.state.app_state.registry = reg
         adm = _login(client, "triage_admin")
         assert client.post("/api/v1/governance/registry/single_bundle/rollback", headers=_hdr(adm), json={"reason": "nope", "confirm_rollback": False}).status_code == 422
-        assert client.post("/api/v1/governance/registry/missing_bundle/rollback", headers=_hdr(adm), json={"reason": "missing"}).status_code == 404
-        assert client.post("/api/v1/governance/registry/single_bundle/rollback", headers=_hdr(adm), json={"reason": "no parent"}).status_code == 409
+        assert client.post("/api/v1/governance/registry/missing_bundle/rollback", headers=_hdr(adm), json={"reason": "missing", "confirm_rollback": True}).status_code == 404
+        assert client.post("/api/v1/governance/registry/single_bundle/rollback", headers=_hdr(adm), json={"reason": "no parent", "confirm_rollback": True}).status_code == 409
 
 
 def test_governance_mutation_mutex_blocks_concurrent_retrain_or_rollback_with_409(tmp_path: Path, shared_engine: ComplaintPulseEngine) -> None:
@@ -558,7 +558,7 @@ def test_governance_mutation_mutex_blocks_concurrent_retrain_or_rollback_with_40
         assert lk.acquire(blocking=False)
         try:
             assert client.post("/api/v1/governance/retrain/trigger", headers=_hdr(adm), json={"dry_run": True}).status_code == 409
-            assert client.post("/api/v1/governance/registry/priority_bundle/rollback", headers=_hdr(adm), json={"reason": "concurrent"}).status_code == 409
+            assert client.post("/api/v1/governance/registry/priority_bundle/rollback", headers=_hdr(adm), json={"reason": "concurrent", "confirm_rollback": True}).status_code == 409
         finally:
             lk.release()
 

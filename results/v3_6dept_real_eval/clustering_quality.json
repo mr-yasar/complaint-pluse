@@ -1,0 +1,511 @@
+{
+  "IT_ACCESS": {
+    "optimal_k": 6,
+    "silhouette_cosine": 0.173,
+    "davies_bouldin": 2.7757,
+    "cohesion_purity": 0.9622,
+    "sample_count": 1190,
+    "subclusters": [
+      {
+        "id": "IT_ACCESS_SC1",
+        "label": "Login After Server",
+        "size": 188,
+        "keywords": [
+          "login",
+          "after",
+          "server",
+          "support",
+          "sso",
+          "saml"
+        ]
+      },
+      {
+        "id": "IT_ACCESS_SC2",
+        "label": "Account Account Type Account Category",
+        "size": 128,
+        "keywords": [
+          "account",
+          "account type",
+          "account category",
+          "type account",
+          "category",
+          "category account"
+        ]
+      },
+      {
+        "id": "IT_ACCESS_SC3",
+        "label": "Card Access Card Access",
+        "size": 77,
+        "keywords": [
+          "card",
+          "access card",
+          "access",
+          "cards",
+          "lost",
+          "lost access"
+        ]
+      },
+      {
+        "id": "IT_ACCESS_SC4",
+        "label": "Repository User Accounts",
+        "size": 324,
+        "keywords": [
+          "repository",
+          "user",
+          "accounts",
+          "users",
+          "access",
+          "create"
+        ]
+      },
+      {
+        "id": "IT_ACCESS_SC5",
+        "label": "Confluence Access Access Confluence",
+        "size": 139,
+        "keywords": [
+          "confluence",
+          "access",
+          "access confluence",
+          "confluence confluence",
+          "confluence access",
+          "user"
+        ]
+      },
+      {
+        "id": "IT_ACCESS_SC6",
+        "label": "Password Expire Expire Days",
+        "size": 334,
+        "keywords": [
+          "password",
+          "expire",
+          "expire days",
+          "change",
+          "reset",
+          "locked"
+        ]
+      }
+    ]
+  },
+  "NETWORK": {
+    "optimal_k": 6,
+    "silhouette_cosine": 0.1692,
+    "davies_bouldin": 2.8714,
+    "cohesion_purity": 0.9832,
+    "sample_count": 950,
+    "subclusters": [
+      {
+        "id": "NETWORK_SC1",
+        "label": "Corporate Internal Vpn",
+        "size": 130,
+        "keywords": [
+          "corporate",
+          "internal",
+          "vpn",
+          "corporate vpn",
+          "nxdomain",
+          "wan"
+        ]
+      },
+      {
+        "id": "NETWORK_SC2",
+        "label": "Switch Change Engineer",
+        "size": 135,
+        "keywords": [
+          "switch",
+          "change",
+          "engineer",
+          "connect",
+          "integration",
+          "saas"
+        ]
+      },
+      {
+        "id": "NETWORK_SC3",
+        "label": "Network Connectivity Problem",
+        "size": 381,
+        "keywords": [
+          "network",
+          "connectivity",
+          "problem",
+          "problems",
+          "devices",
+          "resolve"
+        ]
+      },
+      {
+        "id": "NETWORK_SC4",
+        "label": "Medical Security Medical Data",
+        "size": 154,
+        "keywords": [
+          "medical",
+          "security",
+          "medical data",
+          "data",
+          "hospital",
+          "access"
+        ]
+      },
+      {
+        "id": "NETWORK_SC5",
+        "label": "Digital Brand Strategies",
+        "size": 47,
+        "keywords": [
+          "digital",
+          "brand",
+          "strategies",
+          "marketing",
+          "plan",
+          "strategy"
+        ]
+      },
+      {
+        "id": "NETWORK_SC6",
+        "label": "Data Analytics Data Analytics",
+        "size": 103,
+        "keywords": [
+          "data",
+          "analytics",
+          "data analytics",
+          "investment",
+          "network",
+          "problem"
+        ]
+      }
+    ]
+  },
+  "APPLICATION": {
+    "optimal_k": 7,
+    "silhouette_cosine": 0.1457,
+    "davies_bouldin": 3.0574,
+    "cohesion_purity": 0.9903,
+    "sample_count": 927,
+    "subclusters": [
+      {
+        "id": "APPLICATION_SC1",
+        "label": "Integration Database Support",
+        "size": 78,
+        "keywords": [
+          "integration",
+          "database",
+          "support",
+          "data",
+          "step",
+          "instructions"
+        ]
+      },
+      {
+        "id": "APPLICATION_SC2",
+        "label": "Crashes System Crash",
+        "size": 208,
+        "keywords": [
+          "crashes",
+          "system",
+          "crash",
+          "software",
+          "problem",
+          "data"
+        ]
+      },
+      {
+        "id": "APPLICATION_SC3",
+        "label": "Campaign Marketing Digital",
+        "size": 64,
+        "keywords": [
+          "campaign",
+          "marketing",
+          "digital",
+          "campaigns",
+          "integration",
+          "problems"
+        ]
+      },
+      {
+        "id": "APPLICATION_SC4",
+        "label": "Investment Data Analytics",
+        "size": 147,
+        "keywords": [
+          "investment",
+          "data",
+          "analytics",
+          "software",
+          "problem",
+          "data analytics"
+        ]
+      },
+      {
+        "id": "APPLICATION_SC5",
+        "label": "Sent Wednesday Thursday",
+        "size": 87,
+        "keywords": [
+          "sent",
+          "wednesday",
+          "thursday",
+          "november",
+          "expense",
+          "upgrade"
+        ]
+      },
+      {
+        "id": "APPLICATION_SC6",
+        "label": "Project Database Saas",
+        "size": 194,
+        "keywords": [
+          "project",
+          "database",
+          "saas",
+          "server",
+          "performance",
+          "queries"
+        ]
+      },
+      {
+        "id": "APPLICATION_SC7",
+        "label": "Http Api Export",
+        "size": 149,
+        "keywords": [
+          "http",
+          "api",
+          "export",
+          "integration",
+          "browser",
+          "json"
+        ]
+      }
+    ]
+  },
+  "SECURITY": {
+    "optimal_k": 4,
+    "silhouette_cosine": 0.2543,
+    "davies_bouldin": 3.2287,
+    "cohesion_purity": 0.9815,
+    "sample_count": 1190,
+    "subclusters": [
+      {
+        "id": "SECURITY_SC1",
+        "label": "Security Data Medical Data",
+        "size": 441,
+        "keywords": [
+          "security",
+          "data",
+          "medical data",
+          "breach",
+          "medical",
+          "hospital"
+        ]
+      },
+      {
+        "id": "SECURITY_SC2",
+        "label": "Phishing Reported Suspicious Phishing Reported",
+        "size": 431,
+        "keywords": [
+          "phishing reported",
+          "suspicious phishing",
+          "reported",
+          "suspicious",
+          "phishing",
+          "click"
+        ]
+      },
+      {
+        "id": "SECURITY_SC3",
+        "label": "Suspicious Phishing Phishing Reported Reported",
+        "size": 203,
+        "keywords": [
+          "suspicious phishing",
+          "phishing reported",
+          "reported",
+          "suspicious",
+          "phishing",
+          "pills"
+        ]
+      },
+      {
+        "id": "SECURITY_SC4",
+        "label": "Asking Link Suspicious Link",
+        "size": 115,
+        "keywords": [
+          "asking",
+          "link",
+          "suspicious link",
+          "claiming reimbursement",
+          "claiming",
+          "link claiming"
+        ]
+      }
+    ]
+  },
+  "PAYMENT": {
+    "optimal_k": 7,
+    "silhouette_cosine": 0.2756,
+    "davies_bouldin": 2.349,
+    "cohesion_purity": 0.9966,
+    "sample_count": 1190,
+    "subclusters": [
+      {
+        "id": "PAYMENT_SC1",
+        "label": "Stuck Payroll Person Name",
+        "size": 114,
+        "keywords": [
+          "stuck",
+          "payroll",
+          "person name",
+          "person",
+          "payment",
+          "bill"
+        ]
+      },
+      {
+        "id": "PAYMENT_SC2",
+        "label": "Payment Transaction Payment Transaction",
+        "size": 342,
+        "keywords": [
+          "payment transaction",
+          "payment",
+          "transaction",
+          "why",
+          "transfer",
+          "money"
+        ]
+      },
+      {
+        "id": "PAYMENT_SC3",
+        "label": "Billing Discrepancies Due",
+        "size": 176,
+        "keywords": [
+          "billing",
+          "discrepancies",
+          "due",
+          "payment",
+          "system",
+          "support"
+        ]
+      },
+      {
+        "id": "PAYMENT_SC4",
+        "label": "Purchase Log Kind Administrator",
+        "size": 225,
+        "keywords": [
+          "purchase",
+          "log",
+          "kind administrator",
+          "receive item",
+          "administrator",
+          "purchase purchased"
+        ]
+      },
+      {
+        "id": "PAYMENT_SC5",
+        "label": "Refund Reimbursement Refund Pending",
+        "size": 124,
+        "keywords": [
+          "refund",
+          "reimbursement",
+          "refund pending",
+          "pending",
+          "short",
+          "salary"
+        ]
+      },
+      {
+        "id": "PAYMENT_SC6",
+        "label": "Billing Information Saas",
+        "size": 167,
+        "keywords": [
+          "billing",
+          "information",
+          "saas",
+          "analytics",
+          "pricing",
+          "investment"
+        ]
+      },
+      {
+        "id": "PAYMENT_SC7",
+        "label": "Security Data Medical",
+        "size": 42,
+        "keywords": [
+          "security",
+          "data",
+          "medical",
+          "medical data",
+          "hospital",
+          "information"
+        ]
+      }
+    ]
+  },
+  "NON_IT": {
+    "optimal_k": 5,
+    "silhouette_cosine": 0.1456,
+    "davies_bouldin": 3.1186,
+    "cohesion_purity": 0.9664,
+    "sample_count": 1190,
+    "subclusters": [
+      {
+        "id": "NON_IT_SC1",
+        "label": "Security Floor Medical",
+        "size": 237,
+        "keywords": [
+          "security",
+          "floor",
+          "medical",
+          "data",
+          "secure",
+          "bonafide"
+        ]
+      },
+      {
+        "id": "NON_IT_SC2",
+        "label": "Starter New Starter Form",
+        "size": 213,
+        "keywords": [
+          "starter",
+          "new starter",
+          "form",
+          "starter form",
+          "new",
+          "attached"
+        ]
+      },
+      {
+        "id": "NON_IT_SC3",
+        "label": "Leaver Approver Leave",
+        "size": 301,
+        "keywords": [
+          "leaver",
+          "approver",
+          "leave",
+          "leaver leaver",
+          "approver approver",
+          "date"
+        ]
+      },
+      {
+        "id": "NON_IT_SC4",
+        "label": "Digital Investment Brand",
+        "size": 105,
+        "keywords": [
+          "digital",
+          "investment",
+          "brand",
+          "analytics",
+          "strategies",
+          "engagement"
+        ]
+      },
+      {
+        "id": "NON_IT_SC5",
+        "label": "Error Submit Cards",
+        "size": 334,
+        "keywords": [
+          "error",
+          "submit",
+          "cards",
+          "sent",
+          "card",
+          "timecard"
+        ]
+      }
+    ]
+  }
+}

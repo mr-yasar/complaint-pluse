@@ -42,18 +42,21 @@ class APISettings:
     registry_dir: Path = PROJECT_ROOT / "results" / "models" / "registry"
     jwt_secret_key: str = ""
     jwt_issuer: str = "complaint-pulse"
-    jwt_audience: str = "nexora-officers"
-    jwt_ttl_minutes: int = 480
+    jwt_audience: str = "complaint-pulse-api"
+    jwt_ttl_minutes: int = 240
+    idle_timeout_minutes: int = 30
     jwt_clock_skew_seconds: int = 5
     max_failed_logins: int = 5
     lockout_seconds: int = 300
     cors_allow_origins: tuple[str, ...] = (
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1:8080",
+        "http://localhost:8080",
     )
-    max_request_body_bytes: int = 100 * 1024
+    max_request_body_bytes: int = 1024 * 1024
     max_batch_items: int = 64
-    rate_limit_requests: int = 120
+    rate_limit_requests: int = 240
     rate_limit_window_seconds: int = 60
     enable_rate_limit: bool = True
     inference_workers: int = 4
@@ -65,22 +68,43 @@ class APISettings:
     enable_demo_replay: bool = True
     allow_live_retrain_promote: bool = False
     enforce_offline_env: bool = True
+    hardened: bool = False
     frontend_dist_dir: Path | None = PROJECT_ROOT / "frontend" / "dist"
     serve_frontend: bool = True
-    allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "testserver")
+    allowed_hosts: tuple[str, ...] = (
+        "127.0.0.1",
+        "localhost",
+        "testserver",
+        "complaint-pulse",
+        "nexoramail",
+        "nginx",
+    )
     api_version: str = "1.0.0"
+    engine_version: str = "v1"
+    v2_models_dir: Path | None = None
+    v2_manifest_path: Path | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "db_path", Path(self.db_path))
-        object.__setattr__(self, "log_path", Path(self.log_path))
-        object.__setattr__(self, "registry_dir", Path(self.registry_dir))
+        object.__setattr__(self, "db_path", Path(self.db_path).resolve())
+        object.__setattr__(self, "log_path", Path(self.log_path).resolve())
+        object.__setattr__(self, "registry_dir", Path(self.registry_dir).resolve())
+        if self.v2_models_dir is not None:
+            object.__setattr__(self, "v2_models_dir", Path(self.v2_models_dir))
+        if self.v2_manifest_path is not None:
+            object.__setattr__(self, "v2_manifest_path", Path(self.v2_manifest_path))
+        ev = str(self.engine_version).strip().lower()
+        if ev not in ("v1", "v2"):
+            raise ValueError(f"APISettings.engine_version must be 'v1' or 'v2', got {self.engine_version!r}")
+        object.__setattr__(self, "engine_version", ev)
         if self.frontend_dist_dir is not None:
             object.__setattr__(self, "frontend_dist_dir", Path(self.frontend_dist_dir))
         if not self.allowed_hosts or any(not str(h).strip() for h in self.allowed_hosts):
             raise ValueError("APISettings.allowed_hosts must be a non-empty tuple of hostnames.")
         object.__setattr__(self, "allowed_hosts", tuple(str(h).strip().lower() for h in self.allowed_hosts))
         if self.jwt_secret_key == "":
-            object.__setattr__(self, "jwt_secret_key", secrets.token_hex(32))
+            from api.crypto_vault import get_jwt_secret
+
+            object.__setattr__(self, "jwt_secret_key", get_jwt_secret())
         elif not isinstance(self.jwt_secret_key, str) or len(self.jwt_secret_key) < 32:
             raise ValueError("APISettings.jwt_secret_key must be a string with length >= 32 chars.")
         if not self.jwt_issuer.strip() or not self.jwt_audience.strip():
@@ -106,9 +130,15 @@ class APISettings:
     @classmethod
     def from_env(cls) -> APISettings:
         env_secret = os.environ.get("CP_JWT_SECRET", "")
-        raw_origins = os.environ.get("CP_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
+        raw_origins = os.environ.get(
+            "CP_CORS_ORIGINS",
+            "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://localhost:8080",
+        )
         origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip())
-        raw_hosts = os.environ.get("CP_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver")
+        raw_hosts = os.environ.get(
+            "CP_ALLOWED_HOSTS",
+            "127.0.0.1,localhost,testserver,complaint-pulse,nexoramail,nginx",
+        )
         hosts = tuple(h.strip().lower() for h in raw_hosts.split(",") if h.strip())
         return cls(
             db_path=Path(os.environ.get("CP_API_DB_PATH", str(PROJECT_ROOT / "data" / "complaint_pulse_live.db"))),
@@ -122,4 +152,6 @@ class APISettings:
             enable_demo_replay=os.environ.get("CP_ENABLE_DEMO_REPLAY", "1").strip() not in ("0", "false", "False"),
             allow_live_retrain_promote=os.environ.get("CP_ALLOW_LIVE_RETRAIN_PROMOTE", "0").strip() in ("1", "true", "True"),
             enable_rate_limit=os.environ.get("CP_ENABLE_RATE_LIMIT", "1").strip() not in ("0", "false", "False"),
+            hardened=os.environ.get("CP_HARDENED", "0").strip() in ("1", "true", "True"),
+            engine_version=os.environ.get("CP_ENGINE_VERSION", "v1").strip().lower(),
         )

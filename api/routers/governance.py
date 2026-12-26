@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -187,64 +189,61 @@ async def trigger_retrain(
             detail="Another governance model mutation is already in progress.",
         )
     try:
-        reader = state.pool.get_reader()
-        harvest = state.retrainer.harvest_verified_overrides_from_sqlite(
-            reader,
-            target="department" if payload.target_component == "department_classifier" else "priority",
-        )
-        if not payload.force_ignore_drift_scope:
-            end_dt = datetime.now(timezone.utc)
-            start_dt = end_dt - timedelta(hours=48)
-            rep = evaluate_drift_from_sqlite(
+        def _run_retrain() -> dict[str, Any]:
+            reader = state.pool.get_reader()
+            harvest = state.retrainer.harvest_verified_overrides_from_sqlite(
                 reader,
-                state.drift_monitor,
-                start_utc=start_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                end_utc=end_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                include_active_spikes=True,
+                target="department" if payload.target_component == "department_classifier" else "priority",
             )
-            if rep.overall_status in ("HEALTHY", "TRANSIENT_OUTAGE_SKEW", "INSUFFICIENT_SAMPLE"):
-                out = {
-                    "status": "SKIPPED_NO_RETRAIN_REQUIRED",
-                    "drift_status": rep.overall_status,
-                    "retrain_scope": rep.retrain_scope,
+            if not payload.force_ignore_drift_scope:
+                end_dt = datetime.now(timezone.utc)
+                start_dt = end_dt - timedelta(hours=48)
+                rep = evaluate_drift_from_sqlite(
+                    reader,
+                    state.drift_monitor,
+                    start_utc=start_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                    end_utc=end_dt.strftime("%Y-%m-%d %H:%M:%S"),
+                    include_active_spikes=True,
+                )
+                if rep.overall_status in ("HEALTHY", "TRANSIENT_OUTAGE_SKEW", "INSUFFICIENT_SAMPLE"):
+                    return {
+                        "status": "SKIPPED_NO_RETRAIN_REQUIRED",
+                        "drift_status": rep.overall_status,
+                        "retrain_scope": rep.retrain_scope,
+                        "promoted": False,
+                        "harvest": harvest.to_dict(),
+                        "request_id": rid,
+                    }
+
+            if not harvest.poisoning_guard_passed:
+                state.record_security_audit(
+                    action_type="RETRAIN_BLOCKED_POISONING",
+                    officer_id=admin.officer_id,
+                    db_officer_id=admin.db_officer_id,
+                    complaint_id=None,
+                    reason=";".join(harvest.rejection_reasons)[:400],
+                    request_id=rid,
+                )
+                return {
+                    "status": "BLOCKED_POISONING_GUARD",
                     "promoted": False,
+                    "rejection_reasons": list(harvest.rejection_reasons),
                     "harvest": harvest.to_dict(),
                     "request_id": rid,
                 }
-                if idem_k is not None:
-                    state.store_idempotency(key=idem_k, officer_id=admin.officer_id, endpoint=endpoint, request_sha256=req_sha, status_code=200, response_payload=out)
-                return out
 
-        if not harvest.poisoning_guard_passed:
-            state.record_security_audit(
-                action_type="RETRAIN_BLOCKED_POISONING",
-                officer_id=admin.officer_id,
-                db_officer_id=admin.db_officer_id,
-                complaint_id=None,
-                reason=";".join(harvest.rejection_reasons)[:400],
-                request_id=rid,
-            )
-            out = {
-                "status": "BLOCKED_POISONING_GUARD",
+            live_promo_allowed = bool((not payload.dry_run) and state.settings.allow_live_retrain_promote)
+            return {
+                "status": "SHADOW_READY_DRY_RUN" if not live_promo_allowed else "SHADOW_EVALUATED_NO_PROMOTION",
+                "target_component": payload.target_component,
+                "dry_run": bool(payload.dry_run),
+                "allow_live_retrain_promote": bool(state.settings.allow_live_retrain_promote),
                 "promoted": False,
-                "rejection_reasons": list(harvest.rejection_reasons),
                 "harvest": harvest.to_dict(),
                 "request_id": rid,
             }
-            if idem_k is not None:
-                state.store_idempotency(key=idem_k, officer_id=admin.officer_id, endpoint=endpoint, request_sha256=req_sha, status_code=200, response_payload=out)
-            return out
 
-        live_promo_allowed = bool((not payload.dry_run) and state.settings.allow_live_retrain_promote)
-        out = {
-            "status": "SHADOW_READY_DRY_RUN" if not live_promo_allowed else "SHADOW_EVALUATED_NO_PROMOTION",
-            "target_component": payload.target_component,
-            "dry_run": bool(payload.dry_run),
-            "allow_live_retrain_promote": bool(state.settings.allow_live_retrain_promote),
-            "promoted": False,
-            "harvest": harvest.to_dict(),
-            "request_id": rid,
-        }
+        out = await asyncio.to_thread(_run_retrain)
         if idem_k is not None:
             state.store_idempotency(key=idem_k, officer_id=admin.officer_id, endpoint=endpoint, request_sha256=req_sha, status_code=200, response_payload=out)
         return out
@@ -282,43 +281,51 @@ async def rollback_registry_bundle(
             detail="Another governance model mutation is already in progress.",
         )
     try:
-        active = state.registry.get_active_bundle(bundle_name)
-        if active is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Bundle '{bundle_name}' not found.")
-        try:
-            rb_rec = state.registry.rollback_bundle(
-                bundle_name,
-                target_bundle_id=payload.target_bundle_id,
-                rolled_back_by=admin.officer_id,
-                reason=clean_reason,
-                sqlite_db_path=state.settings.db_path,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        def _run_rollback() -> dict[str, Any]:
+            active = state.registry.get_active_bundle(bundle_name)
+            if active is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Bundle '{bundle_name}' not found.")
+            try:
+                rb_rec = state.registry.rollback_bundle(
+                    bundle_name,
+                    target_bundle_id=payload.target_bundle_id,
+                    rolled_back_by=admin.officer_id,
+                    reason=clean_reason,
+                    sqlite_db_path=state.settings.db_path,
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
-        reload_res = state.engine.reload_from_registry(state.registry)
-        eng_ready = state.engine.get_health_report()["status"] == "READY"
-        reg_integ = state.registry.verify_registry_integrity()
-        state.record_security_audit(
-            action_type="MODEL_ROLLBACK",
-            officer_id=admin.officer_id,
-            db_officer_id=admin.db_officer_id,
-            complaint_id=None,
-            old_value=rb_rec.rolled_back_from_id,
-            new_value=rb_rec.restored_to_id,
-            reason=clean_reason,
-            request_id=rid,
-        )
-        out = {
-            "bundle_name": bundle_name,
-            "rolled_back_bundle_id": rb_rec.rolled_back_from_id,
-            "restored_bundle_id": rb_rec.restored_to_id,
-            "db_backup_path": rb_rec.db_backup["backup_path"] if rb_rec.db_backup else None,
-            "engine_reload_count": int(reload_res["reload_count"]),
-            "engine_ready_post_rollback": bool(eng_ready),
-            "registry_integrity_ok": bool(reg_integ["integrity_ok"]),
-            "request_id": rid,
-        }
+            reload_res = state.engine.reload_from_registry(state.registry)
+            eng_ready = state.engine.get_health_report()["status"] == "READY"
+            reg_integ = state.registry.verify_registry_integrity()
+            state.record_security_audit(
+                action_type="MODEL_ROLLBACK",
+                officer_id=admin.officer_id,
+                db_officer_id=admin.db_officer_id,
+                complaint_id=None,
+                old_value=rb_rec.rolled_back_from_id,
+                new_value=rb_rec.restored_to_id,
+                reason=clean_reason,
+                request_id=rid,
+            )
+            backup_name = (
+                Path(str(rb_rec.db_backup["backup_path"])).name
+                if (rb_rec.db_backup and rb_rec.db_backup.get("backup_path"))
+                else None
+            )
+            return {
+                "bundle_name": bundle_name,
+                "rolled_back_bundle_id": rb_rec.rolled_back_from_id,
+                "restored_bundle_id": rb_rec.restored_to_id,
+                "db_backup_filename": backup_name,
+                "engine_reload_count": int(reload_res["reload_count"]),
+                "engine_ready_post_rollback": bool(eng_ready),
+                "registry_integrity_ok": bool(reg_integ["integrity_ok"]),
+                "request_id": rid,
+            }
+
+        out = await asyncio.to_thread(_run_rollback)
         if idem_k is not None:
             state.store_idempotency(key=idem_k, officer_id=admin.officer_id, endpoint=endpoint, request_sha256=req_sha, status_code=200, response_payload=out)
         return out

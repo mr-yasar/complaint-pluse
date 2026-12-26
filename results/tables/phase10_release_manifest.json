@@ -1,0 +1,325 @@
+{
+  "release_version": "2.0.0",
+  "generated_at_utc": "2026-12-23T14:34:03.606228+00:00",
+  "offline_mode": true,
+  "smoke_skipped": false,
+  "gates_passed": 14,
+  "gates_total": 14,
+  "all_14_gates_passed": true,
+  "release_bundle_sha256": "ae5d202e3f9752c3522a9abcbad852a6050705a3929dfc3c7338bae4db38190e",
+  "gates": [
+    {
+      "gate": "model_manifests_intact",
+      "passed": true,
+      "phase1_to_5_verified": 11,
+      "phase1_to_5_expected": 11,
+      "phase6_figures_verified": 3,
+      "v2_verified": 4,
+      "v2_expected": 4,
+      "errors": []
+    },
+    {
+      "gate": "locked_test_and_leakage_6_of_6",
+      "passed": true,
+      "locked_verified_count": 3,
+      "locked_files": [
+        "pii_final_100.csv",
+        "test_balanced.csv",
+        "test_skewed.csv"
+      ],
+      "leakage_status": "PASS",
+      "errors": []
+    },
+    {
+      "gate": "phase7_8_9_master_seals_green",
+      "passed": true,
+      "phase7_status": "PASS",
+      "phase8_all_gates_passed": true,
+      "phase9_all_gates_passed": true,
+      "errors": []
+    },
+    {
+      "gate": "all_figures_valid_high_res_png",
+      "passed": true,
+      "figure_count": 31,
+      "errors": [],
+      "figures": [
+        {
+          "filename": "e10_v2_vs_v1_val_upgrade.png",
+          "width": 4260,
+          "height": 2820,
+          "size_kb": 381.6
+        },
+        {
+          "filename": "e11_v2_vs_v1_locked_test_head_to_head.png",
+          "width": 4320,
+          "height": 2880,
+          "size_kb": 369.25
+        },
+        {
+          "filename": "e2_reliability_diagram_val.png",
+          "width": 2078,
+          "height": 2206,
+          "size_kb": 289.6
+        },
+        {
+          "filename": "e3_ablation_comparison_val.png",
+          "width": 3931,
+          "height": 1482,
+          "size_kb": 178.55
+        },
+        {
+          "filename": "e3_simplex_stability_val.png",
+          "width": 2463,
+          "height": 1948,
+          "size_kb": 191.09
+        },
+        {
+          "filename": "e4_cost_coverage_pareto_val.png",
+          "width": 2453,
+          "height": 1589,
+          "size_kb": 213.73
+        },
+        {
+          "filename": "e4_gate_waterfall_val.png",
+          "width": 2797,
+          "height": 1589,
+          "size_kb": 164.31
+        },
+        {
+          "filename": "e4_risk_coverage_val.png",
+          "width": 2567,
+          "height": 1650,
+          "size_kb": 359.31
+        },
+        {
+          "filename": "e5_k_sweep_stability_val.png",
+          "width": 3630,
+          "height": 1545,
+          "size_kb": 315.14
+        },
+        {
+          "filename": "e5_novelty_similarity_hist_val.png",
+          "width": 2550,
+          "height": 1530,
+          "size_kb": 190.73
+        },
+        {
+          "filename": "e6_atc_real_slice_calibration_val.png",
+          "width": 3031,
+          "height": 1525,
+          "size_kb": 142.39
+        },
+        {
+          "filename": "e6_drift_7regime_and_page_hinkley_val.png",
+          "width": 3892,
+          "height": 1601,
+          "size_kb": 309.01
+        },
+        {
+          "filename": "e6_priority_ablation_confusion_val.png",
+          "width": 3411,
+          "height": 1537,
+          "size_kb": 215.82
+        },
+        {
+          "filename": "e6_sop_hybrid_rrf_abstention_val.png",
+          "width": 3691,
+          "height": 1540,
+          "size_kb": 207.23
+        },
+        {
+          "filename": "e6_spike_3signal_timeline_val.png",
+          "width": 3332,
+          "height": 2248,
+          "size_kb": 389.95
+        },
+        {
+          "filename": "e6_summarizer_4way_ablation_val.png",
+          "width": 3030,
+          "height": 1531,
+          "size_kb": 153.79
+        },
+        {
+          "filename": "e7_gatekeeper_5way_overfitting_val.png",
+          "width": 3925,
+          "height": 1596,
+          "size_kb": 269.23
+        },
+        {
+          "filename": "e7_gatekeeper_cost_and_oob_val.png",
+          "width": 3744,
+          "height": 1537,
+          "size_kb": 215.31
+        },
+        {
+          "filename": "e7_pii_hardening_and_redos_val.png",
+          "width": 3810,
+          "height": 1543,
+          "size_kb": 176.22
+        },
+        {
+          "filename": "e7_priority_ordinal_regularization_val.png",
+          "width": 3931,
+          "height": 1593,
+          "size_kb": 263.99
+        },
+        {
+          "filename": "e7_shadow_retrain_security_val.png",
+          "width": 3930,
+          "height": 1542,
+          "size_kb": 200.21
+        },
+        {
+          "filename": "e7_step63_engine_perf_val.png",
+          "width": 3989,
+          "height": 1601,
+          "size_kb": 253.67
+        },
+        {
+          "filename": "e7_step64_sqlite_scale_keyset_val.png",
+          "width": 3989,
+          "height": 1601,
+          "size_kb": 211.76
+        },
+        {
+          "filename": "e7_step64_wal_contention_batch_val.png",
+          "width": 3989,
+          "height": 1600,
+          "size_kb": 203.48
+        },
+        {
+          "filename": "e8_chaos_8drill_and_fuzzer120_val.png",
+          "width": 4200,
+          "height": 2760,
+          "size_kb": 515.53
+        },
+        {
+          "filename": "e8_load_50vu_latency_and_soak_val.png",
+          "width": 4200,
+          "height": 2760,
+          "size_kb": 551.33
+        },
+        {
+          "filename": "e9_locked_test_calibration_and_risk_coverage.png",
+          "width": 4080,
+          "height": 2820,
+          "size_kb": 437.59
+        },
+        {
+          "filename": "e9_locked_test_confusion_and_ablation.png",
+          "width": 4080,
+          "height": 2880,
+          "size_kb": 404.85
+        },
+        {
+          "filename": "e9_step92_iaa_kappa_and_ceiling.png",
+          "width": 4200,
+          "height": 2820,
+          "size_kb": 450.68
+        },
+        {
+          "filename": "e9_step93_baselines_slices_and_tco.png",
+          "width": 4260,
+          "height": 2820,
+          "size_kb": 432.34
+        },
+        {
+          "filename": "e9_val_vs_locked_test_generalization.png",
+          "width": 4140,
+          "height": 1740,
+          "size_kb": 244.52
+        }
+      ]
+    },
+    {
+      "gate": "frontend_offline_zero_cdn_and_hygiene",
+      "passed": true,
+      "asset_count": 2,
+      "assets_gzip_kb": 76.02,
+      "cdn_hits": [],
+      "src_hygiene_hits": [],
+      "errors": []
+    },
+    {
+      "gate": "zero_broken_links_and_balanced_fences",
+      "passed": true,
+      "docs_checked": 17,
+      "broken_links": [],
+      "unbalanced_fences": [],
+      "cdn_urls": [],
+      "errors": []
+    },
+    {
+      "gate": "cross_doc_json_parity_and_structure",
+      "passed": true,
+      "parity_tokens_checked": 27,
+      "latex_tables_present": 4,
+      "latex_tables_expected": 4,
+      "errors": []
+    },
+    {
+      "gate": "zero_raw_pii_across_all_docs_and_tables",
+      "passed": true,
+      "raw_tokens_scanned": 339,
+      "files_scanned": 138,
+      "match_count": 0,
+      "matched_files": [],
+      "errors": []
+    },
+    {
+      "gate": "machine_portability_zero_absolute_paths",
+      "passed": true,
+      "files_scanned": 21,
+      "hit_count": 0,
+      "hits": [],
+      "errors": []
+    },
+    {
+      "gate": "secret_scan_large_file_and_repo_hygiene",
+      "passed": true,
+      "placeholder_hits": [],
+      "stray_files": [],
+      "credential_hits": [],
+      "dist_password_hits": [],
+      "large_files": [],
+      "errors": []
+    },
+    {
+      "gate": "launcher_offline_preflight_and_hardened_smoke",
+      "passed": true,
+      "preflight_ok": true,
+      "smoke_skipped": false,
+      "smoke_v1_ok": true,
+      "smoke_v2_ok": true,
+      "smoke_ok": true,
+      "errors": []
+    },
+    {
+      "gate": "static_ast_and_requirements_coverage_clean",
+      "passed": true,
+      "files_scanned": 128,
+      "ast_violation_count": 0,
+      "undeclared_deps": [],
+      "pil_imports": [],
+      "errors": []
+    },
+    {
+      "gate": "changelog_v1_0_0_present_and_consistent",
+      "passed": true,
+      "line_count": 117,
+      "appsec_fixes_verified": 4,
+      "has_v2_0_0": true,
+      "has_v1_0_0": true,
+      "errors": []
+    },
+    {
+      "gate": "canonical_deterministic_release_bundle_sha256",
+      "passed": true,
+      "release_bundle_sha256": "ae5d202e3f9752c3522a9abcbad852a6050705a3929dfc3c7338bae4db38190e",
+      "file_count": 21,
+      "idempotent_match": true,
+      "errors": []
+    }
+  ]
+}

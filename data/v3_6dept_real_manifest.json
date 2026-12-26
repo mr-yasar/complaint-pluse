@@ -1,0 +1,86 @@
+{
+  "version": "v3.5_real_6dept",
+  "seed": 42,
+  "sources": {
+    "kaggle_it_tickets": {
+      "file": "data/raw/all_tickets_processed_improved_v3.csv",
+      "url": "https://www.kaggle.com/datasets/adisongoh/it-service-ticket-classification-dataset",
+      "raw_rows": 47837
+    },
+    "tobi_bueck_en": {
+      "file": "data/raw/tobi_bueck_tickets.csv",
+      "url": "https://huggingface.co/datasets/Tobi-Bueck/customer-support-tickets",
+      "raw_rows": 16338
+    },
+    "banking77": {
+      "file": "data/raw/v3_sources/banking77/data/train-00000-of-00001.parquet",
+      "url": "https://huggingface.co/datasets/PolyAI/banking77",
+      "raw_rows": 10003
+    },
+    "phishing_email_dataset": {
+      "file": "data/raw/v3_sources/phishing/Phishing_Email.csv",
+      "url": "https://huggingface.co/datasets/zefang-liu/phishing-email-dataset",
+      "raw_rows": 18650
+    },
+    "bitext_support": {
+      "file": "data/raw/v3_sources/bitext/Bitext_Sample_Customer_Support_Training_Dataset_27K_responses-v11.csv",
+      "url": "https://huggingface.co/datasets/bitext/Bitext-customer-support-llm-chatbot-training-dataset",
+      "raw_rows": 26872
+    },
+    "local_splits_train": {
+      "file": "data/splits/train.csv",
+      "url": "local://data/splits/train.csv",
+      "raw_rows": 1400
+    }
+  },
+  "train_total": 6637,
+  "locked_test_total": 805,
+  "train_real_share_overall": 0.9201,
+  "train_real_share_by_dept": {
+    "IT_ACCESS": 0.9244,
+    "NETWORK": 0.9095,
+    "APPLICATION": 0.9094,
+    "SECURITY": 0.9244,
+    "PAYMENT": 0.9244,
+    "NON_IT": 0.9244
+  },
+  "locked_test_real_share": 1.0,
+  "train_counts_by_dept": {
+    "IT_ACCESS": 1190,
+    "NETWORK": 950,
+    "APPLICATION": 927,
+    "SECURITY": 1190,
+    "PAYMENT": 1190,
+    "NON_IT": 1190
+  },
+  "locked_test_counts_by_dept": {
+    "IT_ACCESS": 140,
+    "NETWORK": 117,
+    "APPLICATION": 128,
+    "SECURITY": 140,
+    "PAYMENT": 140,
+    "NON_IT": 140
+  },
+  "cross_split_near_dup_threshold": 0.9195,
+  "cross_split_near_dups_purged": 379,
+  "cross_split_max_retained_cos": 0.919,
+  "cross_split_near_dups_remaining": 0,
+  "source_breakdown": {
+    "banking77:PAYMENT": 500,
+    "bitext:IT_ACCESS": 200,
+    "bitext:PAYMENT": 250,
+    "kaggle:IT_ACCESS": 900,
+    "kaggle:NON_IT": 1400,
+    "kaggle:PAYMENT": 350,
+    "local_train:APPLICATION": 250,
+    "local_train:IT_ACCESS": 193,
+    "local_train:NETWORK": 249,
+    "phishing_ds:SECURITY": 900,
+    "tobi_bueck:APPLICATION": 813,
+    "tobi_bueck:IT_ACCESS": 132,
+    "tobi_bueck:NETWORK": 835,
+    "tobi_bueck:NON_IT": 233,
+    "tobi_bueck:PAYMENT": 550,
+    "tobi_bueck:SECURITY": 650
+  }
+}

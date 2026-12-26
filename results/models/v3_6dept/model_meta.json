@@ -1,0 +1,32 @@
+{
+  "model_version": "v3.5_real_6dept",
+  "winner_model": "C2_Fused_CalibLinearSVC",
+  "uses_dense_only": false,
+  "dense_scale": 1.7,
+  "sparse_scale": 0.65,
+  "crs_weights": {
+    "alpha": 0.6,
+    "beta": 0.28,
+    "gamma": 0.12
+  },
+  "departments": [
+    "IT_ACCESS",
+    "NETWORK",
+    "APPLICATION",
+    "SECURITY",
+    "PAYMENT",
+    "NON_IT"
+  ],
+  "priorities": [
+    "P1",
+    "P2",
+    "P3",
+    "P4"
+  ],
+  "train_samples": 6637,
+  "locked_test_samples": 805,
+  "locked_test_macro_f1": 0.9206,
+  "locked_test_ece": 0.0284,
+  "probe_score": "27/30",
+  "train_wall_seconds": 199.44
+}

@@ -16,6 +16,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from api.config import APISettings
+from api.resilience import runtime_metrics
+from api.security import check_mass_assignment, extract_real_client_ip, validate_json_structure
 from core.observability import correlation_context, scrub_pii_recursive
 
 _SAFE_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -26,13 +28,20 @@ _COMMON_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"referrer-policy", b"no-referrer"),
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
-    (b"permissions-policy", b"geolocation=(), microphone=(), camera=()"),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+    (b"server", b"nexora-gateway"),
 )
 
 API_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     *_COMMON_SECURITY_HEADERS,
-    (b"cache-control", b"no-store"),
-    (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"),
+    (b"cache-control", b"no-store, no-cache, must-revalidate, max-age=0"),
+    (b"pragma", b"no-cache"),
+    (
+        b"content-security-policy",
+        b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        b"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+        b"object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    ),
 )
 
 SPA_HTML_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
@@ -41,14 +50,23 @@ SPA_HTML_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (
         b"content-security-policy",
         b"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        b"img-src 'self' data:; connect-src 'self'; font-src 'self'; "
-        b"object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        b"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+        b"object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
     ),
 )
 
 SPA_ASSET_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     *_COMMON_SECURITY_HEADERS,
     (b"cache-control", b"public, max-age=31536000, immutable"),
+)
+
+_MASS_ASSIGN_PROTECTED_PREFIXES: tuple[str, ...] = (
+    "/api/auth/login",
+    "/api/v1/auth/login",
+    "/api/intake",
+    "/api/v1/intake",
+    "/api/tickets/",
+    "/api/v1/tickets/",
 )
 
 # Backward-compatible export for existing tests/callers expecting OWASP_SECURITY_HEADERS
@@ -93,18 +111,34 @@ def _select_header_profile(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 class SlidingWindowRateLimiter:
-    """Thread-safe per-client sliding-window rate limiter."""
+    """Thread-safe per-client sliding-window rate limiter with bounded TTL eviction."""
 
-    def __init__(self, max_requests: int = 120, window_seconds: int = 60) -> None:
+    def __init__(self, max_requests: int = 120, window_seconds: int = 60, max_tracked_clients: int = 4096) -> None:
         self.max_requests: int = int(max_requests)
         self.window_seconds: float = float(window_seconds)
+        self.max_tracked_clients: int = max(16, int(max_tracked_clients))
         self._lock = threading.Lock()
         self._buckets: dict[str, deque[float]] = {}
+
+    def _prune_unlocked(self, cutoff: float) -> None:
+        stale = [k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff]
+        for k in stale:
+            self._buckets.pop(k, None)
+        if len(self._buckets) > self.max_tracked_clients:
+            overflow = len(self._buckets) - self.max_tracked_clients
+            oldest = sorted(
+                self._buckets.items(),
+                key=lambda kv: kv[1][-1] if kv[1] else 0.0,
+            )[:overflow]
+            for k, _ in oldest:
+                self._buckets.pop(k, None)
 
     def allow(self, client_key: str) -> tuple[bool, int, int]:
         now = time.monotonic()
         cutoff = now - self.window_seconds
         with self._lock:
+            if len(self._buckets) >= self.max_tracked_clients or client_key not in self._buckets:
+                self._prune_unlocked(cutoff)
             dq = self._buckets.get(client_key)
             if dq is None:
                 dq = deque()
@@ -115,6 +149,8 @@ class SlidingWindowRateLimiter:
                 retry_after = max(1, int(self.window_seconds - (now - dq[0])) + 1)
                 return False, 0, retry_after
             dq.append(now)
+            if len(self._buckets) > self.max_tracked_clients:
+                self._prune_unlocked(cutoff)
             remaining = max(0, self.max_requests - len(dq))
             return True, remaining, 0
 
@@ -122,6 +158,7 @@ class SlidingWindowRateLimiter:
 def _error_json(status_code: int, error_code: str, message: str, request_id: str, extra_headers: dict[str, str] | None = None) -> JSONResponse:
     body = scrub_pii_recursive(
         {
+            "code": str(error_code),
             "error_code": str(error_code),
             "message": str(message),
             "request_id": str(request_id),
@@ -141,6 +178,10 @@ class AppSecASGIMiddleware:
         self.app = app
         self.settings = settings
         self.rate_limiter = rate_limiter
+        self.bridge_rate_limiter = SlidingWindowRateLimiter(
+            max(360, int(settings.rate_limit_requests) * 2),
+            int(settings.rate_limit_window_seconds),
+        )
         self._allowed_hosts: frozenset[str] = frozenset(settings.allowed_hosts)
         self._allow_any_host: bool = "*" in self._allowed_hosts
 
@@ -155,13 +196,14 @@ class AppSecASGIMiddleware:
     ) -> None:
         payload = json.dumps(
             scrub_pii_recursive(
-                {"error_code": error_code, "message": message, "request_id": request_id}
+                {"code": error_code, "error_code": error_code, "message": message, "request_id": request_id}
             ),
             separators=(",", ":"),
         ).encode("utf-8")
         headers: list[tuple[bytes, bytes]] = [
             (b"content-type", b"application/json"),
             (b"x-request-id", request_id.encode("ascii", errors="ignore")),
+            (b"x-correlation-id", request_id.encode("ascii", errors="ignore")),
             *API_SECURITY_HEADERS,
             *(extra_headers or []),
         ]
@@ -236,11 +278,17 @@ class AppSecASGIMiddleware:
             )
             return
 
-        # 2. Rate limiting (skip /health liveness)
+        # 2. Real-IP sliding-window rate limiting (skip /health liveness; higher budget for signed bridge intake)
         rl_remaining: int | None = None
-        if self.settings.enable_rate_limit and path != "/health":
-            client_ip = (scope.get("client") or ("local", 0))[0]
-            allowed, rem, retry_after = self.rate_limiter.allow(str(client_ip))
+        if self.settings.enable_rate_limit and not path.startswith("/health") and not path.startswith("/api/health"):
+            peer_ip = str((scope.get("client") or ("local", 0))[0])
+            hdr_str_map = {k.decode("latin-1"): v for k, v in raw_headers.items()}
+            real_ip = extract_real_client_ip(peer_ip, hdr_str_map)
+            is_bridge_signed = bool(
+                raw_headers.get(b"x-bridge-signature") or raw_headers.get(b"x-nexora-signature")
+            )
+            limiter = self.bridge_rate_limiter if is_bridge_signed else self.rate_limiter
+            allowed, rem, retry_after = limiter.allow(f"{'bridge' if is_bridge_signed else 'ip'}:{real_ip}")
             rl_remaining = rem
             if not allowed:
                 await self._send_json_error(
@@ -276,13 +324,14 @@ class AppSecASGIMiddleware:
                 )
                 return
 
-        # 4. Strict Content-Type guard for mutating API requests
+        # 4. Strict Content-Type CSRF guard for mutating API requests carrying a non-empty body
+        # Empty-body POST routes (logout, reset-clean-starter, cache/flush) are explicitly allowed!
         has_body = (cl_raw is not None and cl_raw.strip() not in ("", "0")) or (
             raw_headers.get(b"transfer-encoding", "").strip() != ""
         )
-        if method in ("POST", "PUT", "PATCH") and path.startswith("/api/v1/") and has_body:
+        if method in ("POST", "PUT", "PATCH") and (path.startswith("/api/v1/") or path.startswith("/api/")) and has_body:
             ct = raw_headers.get(b"content-type", "").split(";", 1)[0].strip().lower()
-            if ct != "application/json":
+            if ct != "application/json" and not ct.startswith("multipart/form-data"):
                 await self._send_json_error(
                     send,
                     status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -315,6 +364,37 @@ class AppSecASGIMiddleware:
                 if not message.get("more_body", False):
                     break
 
+            # 5b. JSON nesting-depth / array-length DoS bomb guard & mass-assignment firewall
+            ct_val = raw_headers.get(b"content-type", "").split(";", 1)[0].strip().lower()
+            full_raw = b"".join(m.get("body", b"") for m in replay_messages)
+            if ct_val == "application/json" and full_raw.strip():
+                try:
+                    parsed_json = json.loads(full_raw.decode("utf-8"))
+                except Exception:
+                    parsed_json = None
+                if parsed_json is not None:
+                    struct_ok, struct_reason = validate_json_structure(parsed_json, max_depth=12, max_array_len=500)
+                    if not struct_ok:
+                        await self._send_json_error(
+                            send,
+                            status.HTTP_400_BAD_REQUEST,
+                            "JSON_STRUCTURE_LIMIT",
+                            struct_reason,
+                            request_id,
+                        )
+                        return
+                    if any(path.startswith(pfx) for pfx in _MASS_ASSIGN_PROTECTED_PREFIXES):
+                        bad_key = check_mass_assignment(parsed_json)
+                        if bad_key is not None:
+                            await self._send_json_error(
+                                send,
+                                status.HTTP_400_BAD_REQUEST,
+                                "MASS_ASSIGNMENT_BLOCKED",
+                                f"Forbidden privilege/integrity field '{bad_key}' rejected.",
+                                request_id,
+                            )
+                            return
+
             msg_idx = 0
 
             async def _replay_receive() -> dict[str, Any]:
@@ -341,6 +421,8 @@ class AppSecASGIMiddleware:
                 existing_keys = {k.lower() for k, _ in hdrs}
                 if b"x-request-id" not in existing_keys:
                     hdrs.append((b"x-request-id", request_id.encode("ascii", errors="ignore")))
+                if b"x-correlation-id" not in existing_keys:
+                    hdrs.append((b"x-correlation-id", request_id.encode("ascii", errors="ignore")))
                 for hk, hv in header_profile:
                     if hk not in existing_keys:
                         hdrs.append((hk, hv))
@@ -352,8 +434,9 @@ class AppSecASGIMiddleware:
         with correlation_context(request_id):
             await self.app(scope, next_receive, _wrapped_send)
 
+        lat_ms = (time.perf_counter() - t0) * 1000.0
+        runtime_metrics.record(captured_status, lat_ms)
         if app_state is not None and path != "/health":
-            lat_ms = (time.perf_counter() - t0) * 1000.0
             app_state.logger.info(
                 "http_access",
                 method=method,

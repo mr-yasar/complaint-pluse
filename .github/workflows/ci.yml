@@ -1,0 +1,117 @@
+name: Complaint Pulse DevSecOps CI
+
+on:
+  push:
+    branches: ["main", "master", "v2-nlp-upgrade"]
+  pull_request:
+    branches: ["main", "master", "v2-nlp-upgrade"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend Typecheck, Build, Vitest & Bundle Hygiene
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript strict check
+        run: npx tsc --noEmit
+
+      - name: Production Vite build
+        run: npm run build
+
+      - name: Run Vitest unit suite
+        run: npm test -- --run
+
+      - name: Audit dist bundle for stale branding & zero external CDNs
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          dist = pathlib.Path("dist")
+          html = (dist / "index.html").read_text(encoding="utf-8")
+          all_text = "\n".join(
+              p.read_text(encoding="utf-8", errors="ignore")
+              for p in dist.rglob("*")
+              if p.is_file() and p.suffix in {".html", ".js", ".css"}
+          )
+
+          stale = [
+              tok
+              for tok in ("OFF-ADM", "WAL • OFFLINE", "v2.1 • 6 Dept", "fonts.googleapis.com")
+              if tok in all_text
+          ]
+          if re.search(r"\bOFFLINE\b", all_text):
+              stale.append("OFFLINE")
+
+          cdn_hits = re.findall(
+              r"""(?:src|href)\s*=\s*["']https?://[^"']+["']|@import\s+url\(["']?https?://""",
+              html + "\n" + "\n".join(
+                  p.read_text(encoding="utf-8", errors="ignore")
+                  for p in dist.rglob("*.css")
+              ),
+              flags=re.IGNORECASE,
+          )
+
+          if stale or cdn_hits:
+              print(f"Bundle hygiene audit FAILED: stale={stale} cdn_hits={cdn_hits}")
+              sys.exit(1)
+          print("Bundle hygiene audit PASSED: 0 stale branding tokens, 0 external CDNs.")
+          PY
+
+  backend-security:
+    name: Backend Compile & Fast Zero-Model Security Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lightweight security & ASGI deps only (skip PyTorch/MiniLM)
+        run: pip install --no-cache-dir cryptography==51.0.1 uvicorn==0.58.0
+
+      - name: Bytecode compile check
+        run: python -m compileall -q api webmail_portal.py
+
+      - name: Run zero-model DevSecOps unit security suite
+        run: python scripts/verify_ci_unit_security.py
+
+  infra-validate:
+    name: Docker Compose & Nginx Config Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml syntax & schema
+        run: docker compose config --quiet
+
+      - name: Validate nginx/nginx.conf via nginx:1.27-alpine
+        run: |
+          docker run --rm \
+            -v "$PWD/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            nginx:1.27-alpine nginx -t

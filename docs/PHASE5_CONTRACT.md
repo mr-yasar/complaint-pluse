@@ -8,7 +8,7 @@ This contract is the authoritative engineering specification connecting **Phases
 
 ## 1. Exact 1-to-1 SQLite Schema Mapping (`schema.sql`)
 
-Verified verbatim against [schema.sql](file:///e:/complaint%20pluse/schema.sql):
+Verified verbatim against [schema.sql](../schema.sql):
 
 | Phase 5 Engine | SQLite Table | Key Columns & Verified `CHECK` / FK Constraints |
 | --- | --- | --- |

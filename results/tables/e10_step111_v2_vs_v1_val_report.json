@@ -1,0 +1,563 @@
+{
+  "phase": "11.1b",
+  "generated_at_utc": "2026-12-23T13:39:06.123317+00:00",
+  "seed": 42,
+  "locked_test_accessed": false,
+  "crs_v2_config": {
+    "alpha": 0.6,
+    "beta": 0.2,
+    "gamma": 0.2,
+    "tau_s": 0.18,
+    "temperature_crs": 0.4835,
+    "tau_conf": 0.9,
+    "tau_margin": 0.05,
+    "tau_nov": 0.4828,
+    "tau_ood": 0.53,
+    "k_per_dept": {
+      "APPLICATION": 7,
+      "IT_ACCESS": 4,
+      "NETWORK": 5
+    }
+  },
+  "train_5fold_oof": {
+    "gatekeeper": {
+      "oof_accuracy": 0.833571,
+      "oof_macro_f1": 0.793454,
+      "oof_it_recall": 0.849524,
+      "oof_non_it_fpr": 0.214286,
+      "oof_pr_auc": 0.960572,
+      "oof_roc_auc": 0.897113,
+      "oof_ece_10": 0.037943,
+      "tau_gate": 0.65,
+      "tau_low": 0.215,
+      "tau_f1": 0.65,
+      "tau_high": 0.79,
+      "oof_auto_pass_fpr": 0.12,
+      "oof_total_it_catch": 0.96,
+      "oof_review_rate": 0.234286
+    },
+    "routing": {
+      "config": {
+        "alpha": 0.6,
+        "beta": 0.2,
+        "gamma": 0.2,
+        "tau_s": 0.18,
+        "temperature_crs": 0.4835,
+        "tau_conf": 0.9,
+        "tau_margin": 0.05,
+        "tau_nov": 0.4828,
+        "tau_ood": 0.53,
+        "k_per_dept": {
+          "APPLICATION": 7,
+          "IT_ACCESS": 4,
+          "NETWORK": 5
+        }
+      },
+      "oof_accuracy": 0.9,
+      "oof_macro_f1": 0.899926,
+      "oof_brier": 0.148992,
+      "oof_ece_10": 0.030763,
+      "oof_log_loss": 0.274831,
+      "oof_ood_auroc": 0.6882,
+      "subclusters": [
+        {
+          "cluster_id": "IT_ACCESS_C0",
+          "department": "IT_ACCESS",
+          "member_count": 112,
+          "trimmed_count": 101,
+          "mean_cos": 0.8034,
+          "std_cos": 0.0805,
+          "adaptive_radius": 0.6827,
+          "purity": 0.7203,
+          "top_keywords": [
+            "security",
+            "data",
+            "medical",
+            "access",
+            "unauthorized"
+          ],
+          "label": "IT_ACCESS_C0: security_data_medical_access"
+        },
+        {
+          "cluster_id": "IT_ACCESS_C1",
+          "department": "IT_ACCESS",
+          "member_count": 130,
+          "trimmed_count": 117,
+          "mean_cos": 0.7272,
+          "std_cos": 0.0895,
+          "adaptive_radius": 0.593,
+          "purity": 0.984,
+          "top_keywords": [
+            "password",
+            "reset",
+            "password_reset",
+            "change",
+            "thanks"
+          ],
+          "label": "IT_ACCESS_C1: password_reset_password_reset_change"
+        },
+        {
+          "cluster_id": "IT_ACCESS_C2",
+          "department": "IT_ACCESS",
+          "member_count": 65,
+          "trimmed_count": 59,
+          "mean_cos": 0.5867,
+          "std_cos": 0.0922,
+          "adaptive_radius": 0.4485,
+          "purity": 0.6225,
+          "top_keywords": [
+            "login",
+            "ref",
+            "working",
+            "browser",
+            "twice"
+          ],
+          "label": "IT_ACCESS_C2: login_ref_working_browser"
+        },
+        {
+          "cluster_id": "IT_ACCESS_C3",
+          "department": "IT_ACCESS",
+          "member_count": 43,
+          "trimmed_count": 39,
+          "mean_cos": 0.5673,
+          "std_cos": 0.122,
+          "adaptive_radius": 0.3842,
+          "purity": 0.6655,
+          "top_keywords": [
+            "confluence",
+            "oracle",
+            "access",
+            "app",
+            "password"
+          ],
+          "label": "IT_ACCESS_C3: confluence_oracle_access_app"
+        },
+        {
+          "cluster_id": "NETWORK_C0",
+          "department": "NETWORK",
+          "member_count": 51,
+          "trimmed_count": 46,
+          "mean_cos": 0.6113,
+          "std_cos": 0.0746,
+          "adaptive_radius": 0.4993,
+          "purity": 0.9709,
+          "top_keywords": [
+            "diagnostic",
+            "diagnostic_tag",
+            "tag",
+            "reporting",
+            "morning"
+          ],
+          "label": "NETWORK_C0: diagnostic_diagnostic_tag_tag_reporting"
+        },
+        {
+          "cluster_id": "NETWORK_C1",
+          "department": "NETWORK",
+          "member_count": 81,
+          "trimmed_count": 73,
+          "mean_cos": 0.546,
+          "std_cos": 0.1239,
+          "adaptive_radius": 0.3601,
+          "purity": 0.5,
+          "top_keywords": [
+            "hello",
+            "switch",
+            "regards",
+            "change",
+            "thank"
+          ],
+          "label": "NETWORK_C1: hello_switch_regards_change"
+        },
+        {
+          "cluster_id": "NETWORK_C2",
+          "department": "NETWORK",
+          "member_count": 45,
+          "trimmed_count": 41,
+          "mean_cos": 0.7998,
+          "std_cos": 0.0908,
+          "adaptive_radius": 0.6636,
+          "purity": 0.5,
+          "top_keywords": [
+            "security",
+            "data",
+            "medical",
+            "hospital",
+            "access"
+          ],
+          "label": "NETWORK_C2: security_data_medical_hospital"
+        },
+        {
+          "cluster_id": "NETWORK_C3",
+          "department": "NETWORK",
+          "member_count": 56,
+          "trimmed_count": 51,
+          "mean_cos": 0.6643,
+          "std_cos": 0.103,
+          "adaptive_radius": 0.5097,
+          "purity": 0.8785,
+          "top_keywords": [
+            "network",
+            "cable",
+            "connect",
+            "sent",
+            "working"
+          ],
+          "label": "NETWORK_C3: network_cable_connect_sent"
+        },
+        {
+          "cluster_id": "NETWORK_C4",
+          "department": "NETWORK",
+          "member_count": 117,
+          "trimmed_count": 106,
+          "mean_cos": 0.6431,
+          "std_cos": 0.1005,
+          "adaptive_radius": 0.4924,
+          "purity": 0.5985,
+          "top_keywords": [
+            "problem",
+            "connectivity",
+            "issue",
+            "network",
+            "problems"
+          ],
+          "label": "NETWORK_C4: problem_connectivity_issue_network"
+        },
+        {
+          "cluster_id": "APPLICATION_C0",
+          "department": "APPLICATION",
+          "member_count": 43,
+          "trimmed_count": 39,
+          "mean_cos": 0.7322,
+          "std_cos": 0.0953,
+          "adaptive_radius": 0.5893,
+          "purity": 0.6667,
+          "top_keywords": [
+            "data",
+            "analytics",
+            "investment",
+            "software",
+            "financial"
+          ],
+          "label": "APPLICATION_C0: data_analytics_investment_software"
+        },
+        {
+          "cluster_id": "APPLICATION_C1",
+          "department": "APPLICATION",
+          "member_count": 39,
+          "trimmed_count": 36,
+          "mean_cos": 0.6837,
+          "std_cos": 0.114,
+          "adaptive_radius": 0.5127,
+          "purity": 0.5,
+          "top_keywords": [
+            "performance",
+            "server",
+            "saas",
+            "load",
+            "platform"
+          ],
+          "label": "APPLICATION_C1: performance_server_saas_load"
+        },
+        {
+          "cluster_id": "APPLICATION_C2",
+          "department": "APPLICATION",
+          "member_count": 45,
+          "trimmed_count": 41,
+          "mean_cos": 0.575,
+          "std_cos": 0.1104,
+          "adaptive_radius": 0.4094,
+          "purity": 0.5,
+          "top_keywords": [
+            "issue",
+            "recent",
+            "problem",
+            "marketing",
+            "software"
+          ],
+          "label": "APPLICATION_C2: issue_recent_problem_marketing"
+        },
+        {
+          "cluster_id": "APPLICATION_C3",
+          "department": "APPLICATION",
+          "member_count": 71,
+          "trimmed_count": 64,
+          "mean_cos": 0.5694,
+          "std_cos": 0.1061,
+          "adaptive_radius": 0.4102,
+          "purity": 0.5,
+          "top_keywords": [
+            "sent",
+            "outlook",
+            "access",
+            "hello",
+            "regards"
+          ],
+          "label": "APPLICATION_C3: sent_outlook_access_hello"
+        },
+        {
+          "cluster_id": "APPLICATION_C4",
+          "department": "APPLICATION",
+          "member_count": 19,
+          "trimmed_count": 18,
+          "mean_cos": 0.6309,
+          "std_cos": 0.1481,
+          "adaptive_radius": 0.4088,
+          "purity": 0.6304,
+          "top_keywords": [
+            "integration",
+            "project_management",
+            "management",
+            "project",
+            "saas"
+          ],
+          "label": "APPLICATION_C4: integration_project_management_management_project"
+        },
+        {
+          "cluster_id": "APPLICATION_C5",
+          "department": "APPLICATION",
+          "member_count": 49,
+          "trimmed_count": 45,
+          "mean_cos": 0.5719,
+          "std_cos": 0.0792,
+          "adaptive_radius": 0.4532,
+          "purity": 0.6222,
+          "top_keywords": [
+            "logged",
+            "build_note",
+            "note",
+            "build",
+            "morning"
+          ],
+          "label": "APPLICATION_C5: logged_build_note_note_build"
+        },
+        {
+          "cluster_id": "APPLICATION_C6",
+          "department": "APPLICATION",
+          "member_count": 84,
+          "trimmed_count": 76,
+          "mean_cos": 0.5267,
+          "std_cos": 0.1076,
+          "adaptive_radius": 0.3652,
+          "purity": 0.5,
+          "top_keywords": [
+            "hello",
+            "thank",
+            "regards",
+            "tuesday",
+            "thursday"
+          ],
+          "label": "APPLICATION_C6: hello_thank_regards_tuesday"
+        }
+      ]
+    },
+    "priority": {
+      "blend_weights": {
+        "ordinal_pav": 0.35,
+        "multiclass": 0.25,
+        "ridge": 0.4,
+        "itil_rule": 0.0
+      },
+      "ordered_cutpoints": [
+        2.2588,
+        2.715,
+        2.9228
+      ],
+      "tau_p1": 0.5014,
+      "oof_pred_dist": {
+        "P1": 215,
+        "P2": 365,
+        "P3": 411,
+        "P4": 59
+      },
+      "exact_accuracy": 0.489524,
+      "macro_f1": 0.394901,
+      "within_1_tier_accuracy": 0.851429,
+      "qwk": 0.331229,
+      "p1_recall": 0.54375,
+      "critical_under_triage_rate": 0.03125,
+      "expected_sla_cost": 1.677143,
+      "majority_p3_cost": 2.446667,
+      "sla_cost_reduction_pct": 31.4519
+    }
+  },
+  "v1_val": {
+    "gatekeeper": {
+      "accuracy": 0.853333,
+      "macro_f1": 0.815395,
+      "it_recall": 0.871111,
+      "non_it_fpr": 0.2,
+      "pr_auc": 0.962974,
+      "ece_10": 0.103347
+    },
+    "routing": {
+      "accuracy": 0.848889,
+      "macro_f1": 0.850464,
+      "brier": 0.23169,
+      "ece_10": 0.114788,
+      "log_loss": 0.440548
+    },
+    "priority": {
+      "exact_accuracy": 0.564444,
+      "macro_f1": 0.42445,
+      "within_1_tier_accuracy": 0.906667,
+      "qwk": 0.470523,
+      "p1_recall": 0.735294,
+      "critical_under_triage_rate": 0.029412,
+      "expected_sla_cost": 1.422222,
+      "majority_p3_cost": 2.368889,
+      "sla_cost_reduction_pct": 39.9625
+    }
+  },
+  "v2_val": {
+    "gatekeeper": {
+      "accuracy": 0.863333,
+      "macro_f1": 0.823151,
+      "it_recall": 0.893333,
+      "non_it_fpr": 0.226667,
+      "pr_auc": 0.970811,
+      "roc_auc": 0.915378,
+      "ece_10": 0.040895,
+      "tau_gate": 0.65,
+      "tau_f1": 0.65,
+      "balanced_f1_op": {
+        "tau_f1": 0.65,
+        "accuracy": 0.863333,
+        "macro_f1": 0.823151,
+        "it_recall": 0.893333,
+        "non_it_fpr": 0.226667
+      },
+      "three_way": {
+        "tau_low": 0.215,
+        "tau_f1": 0.65,
+        "tau_high": 0.79,
+        "auto_pass_non_it_fpr": 0.146667,
+        "total_it_catch_rate": 0.955556,
+        "review_rate": 0.2,
+        "non_it_confident_filter_rate": 0.466667
+      }
+    },
+    "routing_5way_ablation": {
+      "Cluster_Only": {
+        "accuracy": 0.648889,
+        "macro_f1": 0.640417,
+        "brier": 0.460541,
+        "ece_10": 0.149013,
+        "log_loss": 0.801231
+      },
+      "TFIDF_LinearSVC": {
+        "accuracy": 0.84,
+        "macro_f1": 0.839956,
+        "brier": 0.251098,
+        "ece_10": 0.087183,
+        "log_loss": 0.483049
+      },
+      "Classifier_Only": {
+        "accuracy": 0.848889,
+        "macro_f1": 0.849742,
+        "brier": 0.229377,
+        "ece_10": 0.050363,
+        "log_loss": 0.450019
+      },
+      "CRS_v2_beta0": {
+        "accuracy": 0.853333,
+        "macro_f1": 0.854573,
+        "brier": 0.229838,
+        "ece_10": 0.07858,
+        "log_loss": 0.415099
+      },
+      "Full_CRS_v2": {
+        "accuracy": 0.853333,
+        "macro_f1": 0.854622,
+        "brier": 0.212615,
+        "ece_10": 0.082895,
+        "log_loss": 0.36574
+      }
+    },
+    "selective_routing": {
+      "auto_routed_coverage": 0.453333,
+      "auto_routed_accuracy": 0.990196,
+      "aurc": 0.030411,
+      "zero_day_ood_auroc": 0.759823,
+      "unseen_novelty_catch_rate": 0.595238,
+      "total_unseen_catch_rate": 0.880952,
+      "known_routing_accuracy": 0.928962
+    },
+    "priority": {
+      "exact_accuracy": 0.551111,
+      "macro_f1": 0.466845,
+      "within_1_tier_accuracy": 0.875556,
+      "qwk": 0.410528,
+      "p1_recall": 0.647059,
+      "critical_under_triage_rate": 0.058824,
+      "expected_sla_cost": 1.5,
+      "majority_p3_cost": 2.368889,
+      "sla_cost_reduction_pct": 36.6792
+    }
+  },
+  "paired_bootstrap_mcnemar": {
+    "v2_full_crs_vs_v1_crs": {
+      "delta_macro_f1": 0.004158,
+      "ci95_low": -0.033776,
+      "ci95_high": 0.039358,
+      "mcnemar_n10": 10,
+      "mcnemar_n01": 9,
+      "mcnemar_p": 1.0
+    },
+    "v2_full_crs_vs_tfidf_svc": {
+      "delta_macro_f1": 0.014666,
+      "ci95_low": -0.018819,
+      "ci95_high": 0.048901,
+      "mcnemar_n10": 9,
+      "mcnemar_n01": 6,
+      "mcnemar_p": 0.607239
+    },
+    "v2_full_crs_vs_beta0": {
+      "delta_macro_f1": 4.9e-05,
+      "ci95_low": -0.01701,
+      "ci95_high": 0.017221,
+      "mcnemar_n10": 2,
+      "mcnemar_n01": 2,
+      "mcnemar_p": 1.0
+    },
+    "v2_priority_sla_cost_delta": {
+      "delta": 0.077778,
+      "ci95_low": -0.2,
+      "ci95_high": 0.342222
+    }
+  },
+  "sop_rag_v2": {
+    "n_queries_total": 36,
+    "n_active_sops": 24,
+    "n_lifecycle_decoys": 6,
+    "tau_sop": 0.02791,
+    "recall_at_1": 1.0,
+    "recall_at_3": 1.0,
+    "mrr_at_3": 1.0,
+    "abstention_precision": 1.0,
+    "abstention_recall": 1.0,
+    "illegal_leak_count": 0,
+    "illegal_leak_rate": 0.0,
+    "citation_count": 90,
+    "citation_precision": 1.0,
+    "retrieval_p50_ms": 0.119,
+    "retrieval_p95_ms": 0.199
+  },
+  "runtime": {
+    "p50_ms": 21.33,
+    "p95_ms": 37.089,
+    "bit_deterministic_match": true,
+    "replay_sha256": "238fe4eeb8d2436e245adf0153c9d29294af8930cd2ad4d0bfd81a693f42db9d"
+  },
+  "v2_manifest": {
+    "artifact_count": 4,
+    "total_size_mb": 6.3267
+  },
+  "figure": {
+    "path": "results/figures/e10_v2_vs_v1_val_upgrade.png",
+    "valid_png": true,
+    "width_px": 4260,
+    "height_px": 2820,
+    "size_kb": 381.6,
+    "open_figures_after_close": 0
+  }
+}
