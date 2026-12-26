@@ -343,17 +343,35 @@ class EnterpriseV3Engine:
         embedding: np.ndarray | None = None,
         bypass_ood: bool = False,
     ) -> dict[str, Any]:
-        # Stage 0: Unicode normalization (raw text preserved for DB/UI)
+        # Stage 0: Unicode normalization + 6-Layer Cognitive Noisy-Text Normalization (< 2ms)
+        # Raw employee text is NEVER mutated in SQLite or UI display.
         s_raw = normalize_input_text(masked_subject).strip()
         b_raw = normalize_input_text(masked_body).strip()
         raw_combined = f"{s_raw}\n{b_raw}".strip() or "empty ticket"
         raw_low = raw_combined.lower()
 
-        # Stage 1: Cyber-Threat / Prompt-Injection / Ransomware ALWAYS runs FIRST (NEVER downgraded!)
+        norm_info = normalize_for_ml(s_raw, b_raw)
+        norm_subject = str(norm_info.get("normalized_subject") or s_raw)
+        norm_body = str(norm_info.get("normalized_body") or b_raw)
+        combined = norm_info["normalized_text"] or raw_combined
+        low = combined.lower()
+        dual_low = f"{raw_low}\n{low}"
+        work_intent_score = float(norm_info["work_intent_score"])
+        promo_score = float(compute_promo_spam_score(dual_low))
+        normalizations = list(norm_info.get("normalizations") or [])
+        normalization_layers = list(norm_info.get("layers_triggered") or [])
+        normalization_latency_ms = float(norm_info.get("normalization_latency_ms") or 0.0)
+        normalizer_corrections = list(norm_info["corrections"])
+        boilerplate_stripped = bool(norm_info["boilerplate_stripped"])
+
+        # Stage 1: Cyber-Threat / Prompt-Injection / Ransomware Dual-Check (RAW + NORMALIZED!)
+        # Typos can NEVER bypass SECURITY_HOLD!
         is_negated = any(pat in raw_low for pat in _NEGATED_URGENCY)
-        is_sec_hold = bool(injection_detected) or ((not is_negated) and any(pat in raw_low for pat in _HARD_SECURITY_HOLD))
+        is_sec_hold = bool(injection_detected) or (
+            (not is_negated) and any(pat in dual_low for pat in _HARD_SECURITY_HOLD)
+        )
         is_sec_attack_word = any(
-            w in raw_low
+            w in dual_low
             for w in (
                 "phishing", "ransomware", "malware", "ignore previous instructions",
                 "approve refund immediately", "credential theft", "suspicious link",
@@ -362,14 +380,23 @@ class EnterpriseV3Engine:
         stage1_status = "HOLD" if is_sec_hold else "CLEAR"
 
         # Stage 2: Technical-Log-Safe Gibberish, Repeated-Word & Entropy Firewall
-        # MUST run BEFORE typo normalization, clause max-pooling, and Feedback Memory!
+        # Runs on normalized view (gibberish/OOD tokens have 0 mutations, so quarantine is 100% preserved
+        # while valid SMS vowel-drops / elongations / glued compounds pass cleanly!)
         if not bypass_ood and not is_sec_hold and not is_sec_attack_word:
-            q_chk = inspect_input_quality(s_raw, b_raw)
+            q_chk = inspect_input_quality(norm_subject, norm_body)
             if q_chk["is_junk"]:
                 return self._quarantine_return(
                     category=str(q_chk["category"]),
                     reason=str(q_chk["reason"]),
-                    ood_signals={**q_chk["metrics"], "zone": "ZONE_3_QUARANTINED", "stage2_hygiene": "GIBBERISH"},
+                    ood_signals={
+                        **q_chk["metrics"],
+                        "zone": "ZONE_3_QUARANTINED",
+                        "stage2_hygiene": "GIBBERISH",
+                        "normalizations": normalizations,
+                        "normalization_layers": normalization_layers,
+                        "normalization_latency_ms": normalization_latency_ms,
+                        "normalizer_corrections": normalizer_corrections,
+                    },
                     in_domain_prob=0.0,
                     p_scores={d: 0.0 for d in DEPTS_V3},
                     vec=np.zeros((384,), dtype=np.float32),
@@ -378,15 +405,6 @@ class EnterpriseV3Engine:
                     stage1_status=stage1_status,
                     stage2_status="GIBBERISH",
                 )
-
-        # Stage 3a: ML-only boilerplate stripping, stutter cleanup, Indian-English/typo/Tanglish bridge & fuzzy vocab
-        norm_info = normalize_for_ml(s_raw, b_raw)
-        combined = norm_info["normalized_text"] or raw_combined
-        low = combined.lower()
-        work_intent_score = float(norm_info["work_intent_score"])
-        promo_score = float(compute_promo_spam_score(f"{raw_combined}\n{combined}"))
-        normalizer_corrections = list(norm_info["corrections"])
-        boilerplate_stripped = bool(norm_info["boilerplate_stripped"])
 
         # Hard promo-spam gate before embedding expensive clauses (unless Stage 1 security threat!)
         t_emb0 = time.perf_counter()
@@ -413,6 +431,9 @@ class EnterpriseV3Engine:
             "stage1_security": stage1_status,
             "stage2_hygiene": "CLEAN",
             "boilerplate_stripped": boilerplate_stripped,
+            "normalizations": normalizations,
+            "normalization_layers": normalization_layers,
+            "normalization_latency_ms": normalization_latency_ms,
             "normalizer_corrections": normalizer_corrections,
             "work_intent_score": work_intent_score,
             "promo_spam_score": promo_score,

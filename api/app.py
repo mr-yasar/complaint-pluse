@@ -276,6 +276,23 @@ def create_app(
     rl = SlidingWindowRateLimiter(cfg.rate_limit_requests, cfg.rate_limit_window_seconds)
     app.add_middleware(AppSecASGIMiddleware, settings=cfg, rate_limiter=rl)
 
+    _FAVICON_SVG = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+        '<rect width="32" height="32" rx="7" fill="#1E3A8A"/>'
+        '<path d="M7 17h4l2.5-6 5 11 2.5-5H25" fill="none" stroke="#FFFFFF" '
+        'stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
+        "</svg>"
+    )
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    @app.get("/favicon.svg", include_in_schema=False)
+    async def favicon() -> Response:
+        return Response(
+            content=_FAVICON_SVG,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     @app.get("/health", response_model=HealthResponse)
     @app.get("/api/health", response_model=HealthResponse)
     @app.get("/api/v1/health", response_model=HealthResponse)
@@ -959,6 +976,8 @@ def create_app(
                 in_domain_prob=float(analysis.get("in_domain_prob", 1.0)),
                 zone=str((analysis.get("ood_signals") or {}).get("zone") or ""),
                 normalizer_corrections=list((analysis.get("ood_signals") or {}).get("normalizer_corrections") or []),
+                normalizations=list((analysis.get("ood_signals") or {}).get("normalizations") or []),
+                normalization_latency_ms=float((analysis.get("ood_signals") or {}).get("normalization_latency_ms") or 0.0),
                 winning_clause=(analysis.get("ood_signals") or {}).get("winning_clause"),
                 feedback_memory_match=bool((analysis.get("ood_signals") or {}).get("feedback_memory_match", False)),
                 feedback_memory_sim=(analysis.get("ood_signals") or {}).get("feedback_memory_sim"),

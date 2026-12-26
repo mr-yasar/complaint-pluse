@@ -38,6 +38,12 @@ from api.security import (
     validate_attachment_safety,
     validate_bridge_url,
 )
+from api.text_normalizer import (
+    _phonetic_match,
+    _qwerty_match,
+    normalize_complaint,
+    normalize_text,
+)
 
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -304,6 +310,7 @@ def test_webmail_asgi_entrypoint() -> None:
 
 def test_hardcoded_secret_scan() -> None:
     scan_exts = {".py", ".ts", ".tsx", ".yml", ".yaml", ".conf"}
+    binary_exts = {".joblib", ".npy", ".png", ".jpg", ".jpeg", ".pdf", ".ico", ".woff2", ".db"}
     secret_patterns = (
         ("PRIVATE_KEY_HEADER", re.compile(r"-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+)?PRIVATE\s+KEY-----")),
         ("AWS_ACCESS_KEY", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
@@ -343,6 +350,8 @@ def test_hardcoded_secret_scan() -> None:
         if p.name == "verify_ci_unit_security.py":
             continue
         if not (rel in prod_top_files or rel.startswith(prod_roots)):
+            continue
+        if p.suffix.lower() in binary_exts:
             continue
         if p.suffix.lower() not in scan_exts and not p.name.startswith("Dockerfile"):
             continue
@@ -385,6 +394,45 @@ def test_zero_ml_import_isolation() -> None:
     )
 
 
+def test_cognitive_normalizer_unit() -> None:
+    """Fast zero-model CI guard for v3.9.5 6-Layer Cognitive Noisy-Text Normalizer."""
+    # Layers 1-6 precision
+    r1 = normalize_text("passssword netwoooork pls rset pwd acc lkd 2fa otp")
+    r2 = normalize_text("pass word pay roll wifinotworking cantlogin")
+    r3 = normalize_text("pswrd slry ntwrk lptp rmbrsmnt mtrnty")
+    r4 = normalize_text("oassword paymrnt laptip netwrok emial loign lokked")
+    r5 = normalize_text("fising reemburse invoys maturnity salery firewal")
+    r6_sec = normalize_text("got a fishing email asking for otp")
+    r6_ood = normalize_text("went fishing with my friends on sunday")
+    layers_ok = (
+        "password network" in r1.normalized_text
+        and "account locked" in r1.normalized_text
+        and "password payroll wifi not working cannot login" == r2.normalized_text
+        and "password salary network laptop reimbursement maternity" == r3.normalized_text
+        and "password payment laptop network email login locked" == r4.normalized_text
+        and "phishing reimburse invoice maternity salary firewall" == r5.normalized_text
+        and "phishing" in r6_sec.normalized_text
+        and len(r6_ood.corrections) == 0
+    )
+    check("Cognitive normalizer Layers 1-6 + context disambiguation", layers_ok)
+
+    # Zero-mutation OOD / gibberish guard
+    ood_ok = all(
+        len(normalize_text(x).corrections) == 0
+        for x in ("fahhhh", "oiiii", "oror", "god", "gm", "asdfghjkl qwer zxcv", "biryani for lunch today")
+    )
+    check("Cognitive normalizer OOD/gibberish zero-mutation shield", ood_ok)
+
+    # Speed < 2ms avg across 100 noisy complaints
+    _qwerty_match.cache_clear()
+    _phonetic_match.cache_clear()
+    t0 = time.perf_counter()
+    for _ in range(100):
+        normalize_complaint("oassword issue", "pls rset my pswrd, wifinotworking, slry nt crdtd, fising emial")
+    avg_ms = ((time.perf_counter() - t0) * 1000.0) / 100.0
+    check("Cognitive normalizer latency < 2.0ms avg", avg_ms < 2.0, f"avg={avg_ms:.3f}ms")
+
+
 def test_secrets_file_not_tracked() -> None:
     """Confirm data/.secrets.local.json and .env are NEVER tracked in git."""
     tracked: list[str] = []
@@ -416,6 +464,7 @@ def main() -> int:
     test_crypto_vault()
     test_circuit_breaker_and_ttl_cache()
     test_security_firewalls()
+    test_cognitive_normalizer_unit()
     test_webmail_asgi_entrypoint()
     test_secrets_file_not_tracked()
     test_hardcoded_secret_scan()

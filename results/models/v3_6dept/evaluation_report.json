@@ -1,0 +1,201 @@
+{
+  "model_version": "v3_6dept",
+  "departments": [
+    "IT_ACCESS",
+    "NETWORK",
+    "APPLICATION",
+    "SECURITY",
+    "PAYMENT",
+    "NON_IT"
+  ],
+  "priorities": [
+    "P1",
+    "P2",
+    "P3",
+    "P4"
+  ],
+  "train_samples": 2400,
+  "adversarial_samples": 60,
+  "embedding_dim": 384,
+  "tfidf_features": 13801,
+  "heldout_accuracy": 1.0,
+  "heldout_macro_f1": 1.0,
+  "per_dept_f1_heldout": {
+    "IT_ACCESS": 1.0,
+    "NETWORK": 1.0,
+    "APPLICATION": 1.0,
+    "SECURITY": 1.0,
+    "PAYMENT": 1.0,
+    "NON_IT": 1.0
+  },
+  "confusion_matrix_heldout": [
+    [
+      80,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      80,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      80,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      80,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      80,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      80
+    ]
+  ],
+  "cv_5fold_macro_f1_mean": 1.0,
+  "cv_5fold_macro_f1_std": 0.0,
+  "cv_5fold_scores": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "adversarial_accuracy": 1.0,
+  "adversarial_macro_f1": 1.0,
+  "confusion_matrix_adversarial": [
+    [
+      10,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      10,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      10,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      10,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      10,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      10
+    ]
+  ],
+  "adversarial_errors": [],
+  "train_wall_seconds": 29.29,
+  "targets_met": {
+    "heldout_macro_f1_ge_0.96": true,
+    "payment_f1_ge_0.96": true,
+    "non_it_f1_ge_0.96": true,
+    "adversarial_acc_ge_0.93": true
+  },
+  "classification_report_heldout": {
+    "IT_ACCESS": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 80.0
+    },
+    "NETWORK": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 80.0
+    },
+    "APPLICATION": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 80.0
+    },
+    "SECURITY": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 80.0
+    },
+    "PAYMENT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 80.0
+    },
+    "NON_IT": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 80.0
+    },
+    "accuracy": 1.0,
+    "macro avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 480.0
+    },
+    "weighted avg": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 480.0
+    }
+  }
+}

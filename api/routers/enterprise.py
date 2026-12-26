@@ -295,7 +295,9 @@ def _row_to_ticket_dict(
         "quarantine_category": str(row["quarantine_category"] or "") if "quarantine_category" in rkeys else "",
         "quarantine_reason": str(row["quarantine_reason"] or "") if "quarantine_reason" in rkeys else "",
         "in_domain_prob": round(float(row["in_domain_prob"]), 4) if ("in_domain_prob" in rkeys and row["in_domain_prob"] is not None) else 1.0,
-        "ood_signals": json.loads(str(row["ood_signals_json"] or "{}")) if "ood_signals_json" in rkeys else {},
+        "ood_signals": (ood_sig := (json.loads(str(row["ood_signals_json"] or "{}")) if "ood_signals_json" in rkeys else {})),
+        "normalizations": list(ood_sig.get("normalizations") or []),
+        "normalization_latency_ms": float(ood_sig.get("normalization_latency_ms") or 0.0),
         "sla_target_minutes": sla_info["sla_target_minutes"],
         "sla_due_at": sla_info["sla_due_at"],
         "sla_state": sla_info["sla_state"],
@@ -1979,23 +1981,46 @@ async def reset_clean_starter(
             )
             cid = pers.get("complaint_id")
             if cid is not None:
+                # Realistic fresh demo SLA mix relative to now_utc:
+                # 4 HEALTHY (IT_ACCESS 42m left, NETWORK 3h left, APPLICATION 6h left, NON_IT 8h left),
+                # 1 AT_RISK (PAYMENT 22m left on 120m SLA),
+                # 1 intentional BREACHED P1 escalation (SECURITY Security Hold, -13m on 15m SLA).
+                _starter_sla_profile: dict[str, tuple[int, int]] = {
+                    "IT_ACCESS": (60, 18),
+                    "NETWORK": (240, 45),
+                    "APPLICATION": (360, 12),
+                    "SECURITY": (15, 28),
+                    "PAYMENT": (120, 98),
+                    "NON_IT": (480, 10),
+                }
+                _dept_k = str(analysis["department"])
+                _sla_min, _age_min = _starter_sla_profile.get(_dept_k, (240, 15))
+                _recv_iso = (datetime.now(timezone.utc) - timedelta(minutes=_age_min)).strftime("%Y-%m-%d %H:%M:%S")
+                _an_seeded = {
+                    **analysis,
+                    "sop": {
+                        **dict(analysis["sop"]),
+                        "sla_minutes": _sla_min,
+                        "sla_target_minutes": _sla_min,
+                    },
+                }
                 ent = safe_run_enterprise_write(
                     writer,
-                    lambda c, _cid=int(cid), _an=analysis: persist_enterprise_ticket(
+                    lambda c, _cid=int(cid), _an=_an_seeded, _rv=_recv_iso: persist_enterprise_ticket(
                         c,
                         complaint_id=_cid,
                         analysis=_an,
                         embedder=state.engine.embedder,
                         actor_name=actor_name,
                         actor_role=actor_role,
-                        received_at=now_iso,
+                        received_at=_rv,
                         latency_ms=float(_an["timings_ms"]["total_ms"]),
                         source_channel="CLEAN_STARTER",
                     ),
                     state.ops_config,
                     state.retry_tracker,
                 )
-                created.append({"complaint_id": int(cid), **ent, "sender": sender, "subject": subj, "body": body, "attachment_name": att_name, "attachment_notes": att_notes, "priority": analysis["priority_level"], "department_label": DEPT_DISPLAY_NAMES.get(ent["department"], ent["department"])})
+                created.append({"complaint_id": int(cid), **ent, "sender": sender, "subject": subj, "body": body, "attachment_name": att_name, "attachment_notes": att_notes, "priority": analysis["priority_level"], "department_label": DEPT_DISPLAY_NAMES.get(ent["department"], ent["department"]), "received_at": _recv_iso})
 
         safe_run_enterprise_write(
             writer,

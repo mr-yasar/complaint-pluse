@@ -69,7 +69,9 @@ class LiveIntakeResponse(BaseModel):
     quarantine_reason: str = ""
     in_domain_prob: float = 1.0
     zone: str = ""
-    normalizer_corrections: list[dict[str, str]] = Field(default_factory=list)
+    normalizer_corrections: list[dict[str, Any]] = Field(default_factory=list)
+    normalizations: list[dict[str, Any]] = Field(default_factory=list)
+    normalization_latency_ms: float = 0.0
     winning_clause: str | None = None
     feedback_memory_match: bool = False
     feedback_memory_sim: float | None = None

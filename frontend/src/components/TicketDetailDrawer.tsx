@@ -25,7 +25,7 @@ import {
   ENTERPRISE_DEPARTMENTS,
   PRIORITY_BADGE_CLASSES,
 } from '../types/api';
-import type { Department, PriorityLevel, TicketDetail } from '../types/api';
+import type { Department, PriorityLevel, TicketDetail, TokenNormalization } from '../types/api';
 import { formatIstTimestamp } from '../utils/time';
 
 interface TicketDetailDrawerProps {
@@ -95,7 +95,10 @@ export function TicketDetailDrawer({
     inDomainProb: number;
     maxSubclusterSim: number | null;
     oodSignals: Record<string, unknown>;
+    normalizations: TokenNormalization[];
+    normalizationLatencyMs: number;
   } | null>(null);
+  const [showAllNorms, setShowAllNorms] = useState(false);
   const [revealBusy, setRevealBusy] = useState(false);
   const [escalateDept, setEscalateDept] = useState<Department>('APPLICATION');
   const [escalateReason, setEscalateReason] = useState('');
@@ -157,7 +160,19 @@ export function TicketDetailDrawer({
               ? meta.data.ood_signals.max_subcluster_sim
               : null,
           oodSignals: meta.data.ood_signals ?? {},
+          normalizations: Array.isArray(meta.data.normalizations)
+            ? meta.data.normalizations
+            : Array.isArray(meta.data.ood_signals?.normalizations)
+              ? (meta.data.ood_signals.normalizations as TokenNormalization[])
+              : [],
+          normalizationLatencyMs:
+            typeof meta.data.normalization_latency_ms === 'number'
+              ? meta.data.normalization_latency_ms
+              : typeof meta.data.ood_signals?.normalization_latency_ms === 'number'
+                ? Number(meta.data.ood_signals.normalization_latency_ms)
+                : 0,
         });
+        setShowAllNorms(false);
         setDeliveryPill(meta.data.delivery_status ?? null);
         const curDept = meta.data.department ?? t.final_dept ?? t.predicted_dept;
         const altDept = DEPARTMENTS.find((d) => d !== curDept) ?? 'APPLICATION';
@@ -364,6 +379,8 @@ export function TicketDetailDrawer({
               inDomainProb: 1,
               maxSubclusterSim: null,
               oodSignals: {},
+              normalizations: [],
+              normalizationLatencyMs: 0,
             },
       );
       pushToast('success', 'Sender Unmasked (Audited)', 'Logged PII_UNMASKED event in audit trail.');
@@ -679,13 +696,16 @@ export function TicketDetailDrawer({
                 const s1 = String(sig.stage1_security ?? (isSecurityHold ? 'HOLD' : 'CLEAR'));
                 const s2 = String(sig.stage2_hygiene ?? 'CLEAN');
                 const zone = String(sig.zone ?? (senderInfo.routingMode === 'OOD_QUARANTINED' ? 'ZONE_3_QUARANTINED' : 'ZONE_1_IN_DOMAIN'));
-                const corrList = Array.isArray(sig.normalizer_corrections) ? sig.normalizer_corrections as Array<{ from?: string; to?: string }> : [];
+                const norms = senderInfo.normalizations;
+                const normLatencyMs = senderInfo.normalizationLatencyMs;
+                const visibleNorms = showAllNorms ? norms : norms.slice(0, 6);
+                const hiddenNormCount = Math.max(0, norms.length - 6);
                 const winClause = typeof sig.winning_clause === 'string' && sig.winning_clause ? sig.winning_clause : null;
                 const memMatch = Boolean(sig.feedback_memory_match);
                 const memSim = typeof sig.feedback_memory_sim === 'number' ? sig.feedback_memory_sim : null;
                 const effPct = Math.round(((typeof sig.effective_in_domain_prob === 'number' ? sig.effective_in_domain_prob : senderInfo.inDomainProb) ?? 1) * 100);
                 return (
-                  <section className="min-w-0 space-y-2 rounded-xl border border-[#E5E7EB] bg-white p-4">
+                  <section className="min-w-0 space-y-2.5 rounded-xl border border-[#E5E7EB] bg-white p-4">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
                       <span className={`rounded-full border px-2.5 py-0.5 ${s1 === 'HOLD' ? 'border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C]' : 'border-[#E5E7EB] bg-[#F9FAFB] text-[#374151]'}`}>
                         S1 Security: {s1 === 'HOLD' ? 'Hold' : 'Clear'}
@@ -700,13 +720,44 @@ export function TicketDetailDrawer({
                         S4 Routing: {zone === 'ZONE_3_QUARANTINED' ? 'Held' : 'CRS Routed'}
                       </span>
                     </div>
-                    {(corrList.length > 0 || winClause || memMatch) && (
-                      <div className="flex flex-wrap gap-1.5 text-[10px]">
-                        {corrList.slice(0, 6).map((c, idx) => (
-                          <span key={`corr-${idx}`} className="rounded border border-[#E5E7EB] bg-[#F9FAFB] px-2 py-0.5 font-mono text-[#374151]">
-                            ML Normalized: {c.from} → {c.to}
+                    {norms.length > 0 && (
+                      <div className="space-y-1.5 border-t border-[#E5E7EB] pt-2.5" data-testid="normalized-tokens-panel">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                            NORMALIZED TOKENS
                           </span>
-                        ))}
+                          <span className="rounded border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 font-mono text-[11px] text-[#6B7280] tabular-nums">
+                            {normLatencyMs.toFixed(1)} ms
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {visibleNorms.map((c, idx) => (
+                            <span
+                              key={`norm-${idx}`}
+                              className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#E5E7EB] bg-[#F9FAFB] px-2 py-[3px] text-[12px]"
+                            >
+                              <span className="text-[#6B7280] line-through">{c.raw}</span>
+                              <span className="text-[#9CA3AF]" aria-hidden="true">→</span>
+                              <span className="font-semibold text-[#111827]">{c.fixed}</span>
+                              <span className="rounded bg-[#EFF6FF] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#1E3A8A]">
+                                {c.layer}
+                              </span>
+                            </span>
+                          ))}
+                          {hiddenNormCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setShowAllNorms((v) => !v)}
+                              className="rounded-[6px] border border-[#E5E7EB] bg-white px-2 py-[3px] text-[11px] font-medium text-[#1E3A8A] hover:bg-[#F9FAFB]"
+                            >
+                              {showAllNorms ? 'Show less' : `+${hiddenNormCount} more`}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {(winClause || memMatch) && (
+                      <div className="flex flex-wrap gap-1.5 text-[10px]">
                         {winClause && (
                           <span className="max-w-full break-words [overflow-wrap:anywhere] rounded border border-[#E5E7EB] bg-[#F9FAFB] px-2 py-0.5 text-[#374151]">
                             Matched Clause: &ldquo;{winClause}&rdquo;

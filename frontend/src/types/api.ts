@@ -88,6 +88,16 @@ export const ROLE_DISPLAY_NAMES: Record<string, string> = {
   ROLE_NON_IT: 'Non-IT Officer',
 };
 
+export interface TokenNormalization {
+  raw: string;
+  fixed: string;
+  layer: 'elongation' | 'shorthand' | 'compound' | 'skeleton' | 'qwerty' | 'phonetic' | 'context' | string;
+  confidence: number;
+  from?: string;
+  to?: string;
+  rule?: string;
+}
+
 export interface EnterpriseTicket {
   complaint_id: number;
   ticket_code: string;
@@ -131,6 +141,8 @@ export interface EnterpriseTicket {
   quarantine_reason?: string;
   in_domain_prob?: number;
   ood_signals?: Record<string, unknown>;
+  normalizations?: TokenNormalization[];
+  normalization_latency_ms?: number;
   sla_target_minutes?: number;
   sla_due_at?: string;
   sla_state?: 'HEALTHY' | 'AT_RISK' | 'BREACHED' | 'MET' | 'HELD' | string;

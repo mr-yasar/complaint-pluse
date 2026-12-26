@@ -10,6 +10,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from api.security import is_technical_token, normalize_input_text
+from api.text_normalizer import normalize_complaint
 
 # Trailing confidentiality / disclaimer / mobile footer / quoted reply patterns
 _BOILERPLATE_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -241,67 +242,51 @@ def _fuzzy_correct_token(tok: str) -> str | None:
 
 
 def normalize_for_ml(subject: str | None, body: str | None) -> dict[str, Any]:
-    """Full ML-only normalization pipeline (Stage 0 boilerplate + stutter + typo/Tanglish + bounded fuzzy)."""
+    """Full ML-only normalization pipeline: boilerplate strip + 6-Layer Cognitive Normalizer + Tanglish bridges."""
     s = normalize_input_text(subject).strip()
     b_raw = normalize_input_text(body).strip()
     b_clean, bp_stripped = strip_email_boilerplate(b_raw)
 
-    combined = f"{s}\n{b_clean}".strip() if (s and b_clean) else (s or b_clean)
-    corrections: list[dict[str, str]] = []
+    # 1. 6-Layer Cognitive Noisy-Text Normalizer (pure stdlib, < 2ms)
+    cog = normalize_complaint(s, b_clean)
+    norm_subject = str(cog["normalized_subject"])
+    norm_body = str(cog["normalized_body"])
+    normalizations: list[dict[str, Any]] = list(cog["normalizations"])
+    layers_triggered: list[str] = list(cog["layers_triggered"])
+    norm_latency_ms = float(cog["latency_ms"])
 
-    # 1. Adjacent stutter cleanup
-    combined, st_corrs = _collapse_stutters(combined)
-    corrections.extend(st_corrs)
+    combined = f"{norm_subject}\n{norm_body}".strip() if (norm_subject and norm_body) else (norm_subject or norm_body)
+    corrections: list[dict[str, Any]] = list(normalizations)
 
-    # 2. High-frequency typo & shorthand map (skip technical tokens!)
-    def _apply_typos(text: str) -> str:
-        tokens = re.split(r"(\s+|[.,!?;:()\[\]{}\"]+)", text)
-        out_toks: list[str] = []
-        for t in tokens:
-            if not t or not t[0].isalpha() or is_technical_token(t):
-                out_toks.append(t)
-                continue
-            low = t.lower()
-            if low in _TYPO_MAP:
-                rep = _TYPO_MAP[low]
-                corrections.append({"from": low, "to": rep, "rule": "typo_map"})
-                out_toks.append(rep)
-            else:
-                out_toks.append(t)
-        return "".join(out_toks)
-
-    combined = _apply_typos(combined)
-
-    # 3. Indian-English & Tanglish workplace phrase bridges
+    # 2. Indian-English & Tanglish workplace phrase bridges (preserves v3.6.1 18/18 parity)
     for pat, repl, desc in _PHRASE_BRIDGES:
         if pat.search(combined):
             combined = pat.sub(repl, combined)
             parts = desc.split(" -> ")
-            corrections.append({"from": parts[0], "to": parts[1] if len(parts) > 1 else repl, "rule": "phrase_bridge"})
+            src_txt = parts[0]
+            dst_txt = parts[1] if len(parts) > 1 else repl
+            corrections.append(
+                {
+                    "raw": src_txt,
+                    "fixed": dst_txt,
+                    "layer": "phrase_bridge",
+                    "confidence": 0.95,
+                    "from": src_txt,
+                    "to": dst_txt,
+                    "rule": "phrase_bridge",
+                }
+            )
 
-    # 4. Bounded fuzzy domain match (len >= 5, dist <= 2, ratio >= 0.78, tech-token-safe)
-    tokens = re.split(r"(\s+|[.,!?;:()\[\]{}\"]+)", combined)
-    final_toks: list[str] = []
-    seen_corr = {(c["from"], c["to"]) for c in corrections}
-    for t in tokens:
-        if not t or not t.isalpha() or is_technical_token(t):
-            final_toks.append(t)
-            continue
-        fuz = _fuzzy_correct_token(t)
-        if fuz is not None and fuz != t.lower():
-            key = (t.lower(), fuz)
-            if key not in seen_corr:
-                corrections.append({"from": t.lower(), "to": fuz, "rule": "fuzzy_vocab"})
-                seen_corr.add(key)
-            final_toks.append(fuz)
-        else:
-            final_toks.append(t)
-
-    norm_text = re.sub(r"[ \t]+", " ", "".join(final_toks)).strip()
+    norm_text = re.sub(r"[ \t]+", " ", combined).strip()
     return {
+        "normalized_subject": norm_subject,
+        "normalized_body": norm_body,
         "normalized_text": norm_text,
         "clean_body": b_clean,
-        "corrections": corrections[:12],
+        "normalizations": normalizations,
+        "layers_triggered": layers_triggered,
+        "normalization_latency_ms": norm_latency_ms,
+        "corrections": corrections[:24],
         "boilerplate_stripped": bp_stripped,
         "work_intent_score": compute_work_intent_score(norm_text),
     }

@@ -7,8 +7,13 @@ __pycache__/
 *.db-wal
 *.db-shm
 *.npy
+*.joblib
 .pytest_cache/
-results/models/
+results/models/*
+!results/models/v3_6dept/
+!results/models/v3_6dept/**
+!results/models/v3_6dept/*.npy
+!results/models/v3_6dept/*.joblib
 results/sandbox/
 data/raw/*
 !data/raw/.gitkeep

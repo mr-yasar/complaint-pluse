@@ -42,7 +42,19 @@ def _bridge_secret() -> bytes:
     return get_bridge_hmac_secret(read_only=True)
 
 _DB_LOCK = threading.Lock()
+_IDEM_LOCK = threading.Lock()
+_IDEM_CACHE: dict[str, tuple[float, int, dict[str, Any]]] = {}
+_IDEM_INFLIGHT: dict[str, threading.Event] = {}
+_IDEM_TTL_SEC = 30.0
 _IST = timezone(timedelta(hours=5, minutes=30))
+
+_FAVICON_SVG_BYTES = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+    b'<rect width="32" height="32" rx="7" fill="#1E3A8A"/>'
+    b'<path d="M8 10h16v12H8z" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>'
+    b'<path d="M8 11l8 6 8-6" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
+    b"</svg>"
+)
 
 DEPT_LABELS = {
     "IT_ACCESS": "IT Access & Identity",
@@ -238,6 +250,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="/favicon.ico" type="image/svg+xml" />
 <title>NexoraMail — Employee Support Portal</title>
 <style>
   :root {
@@ -541,6 +554,29 @@ const PRESETS = {
 function esc(s) {
   return String(s || "").replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 }
+const escHtml = esc;
+
+function genIdemKey() {
+  if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+  return "nm-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 11);
+}
+let composeIdemKey = genIdemKey();
+function rotateIdemKey() { composeIdemKey = genIdemKey(); }
+
+function humanizeSendError(status, d) {
+  if (status === 413) {
+    return "Message exceeds the 1 MB maximum payload limit. Please shorten pasted logs or attachment text.";
+  }
+  if (status === 429) {
+    return "Too many requests in a short window. Please wait a few seconds before sending again.";
+  }
+  const errObj = (d && typeof d === "object") ? (d.error && typeof d.error === "object" ? d.error : d) : null;
+  const msg = errObj ? (errObj.detail || errObj.message || errObj.error || "") : String(d || "");
+  if (status === 400 || status === 422) {
+    return "Validation blocked: " + (typeof msg === "string" && msg ? msg : "Unsafe attachment, active script tag, or malformed field.");
+  }
+  return "Delivery failed (" + status + "): " + (typeof msg === "string" && msg ? msg : "Service unavailable.");
+}
 
 function cleanEmpText(s) {
   return String(s || "")
@@ -583,6 +619,7 @@ function loadPreset(key) {
   document.getElementById("attName").value = p.attName;
   document.getElementById("attNotes").value = p.attNotes;
   document.getElementById("receiptBox").className = "hidden";
+  rotateIdemKey();
 }
 
 function clearCompose() {
@@ -591,6 +628,7 @@ function clearCompose() {
   document.getElementById("attName").value = "";
   document.getElementById("attNotes").value = "";
   document.getElementById("receiptBox").className = "hidden";
+  rotateIdemKey();
 }
 
 function renderStepper(status, isQuarantined) {
@@ -626,7 +664,9 @@ async function checkHealth() {
   } catch {}
 }
 
+let sendInFlight = false;
 async function sendMail() {
+  if (sendInFlight) return;
   const btn = document.getElementById("sendBtn");
   const box = document.getElementById("receiptBox");
   const payload = {
@@ -641,35 +681,45 @@ async function sendMail() {
     box.className = "receipt-err"; box.textContent = "Please fill Employee Email, Subject, and Message Body.";
     return;
   }
+  sendInFlight = true;
   btn.disabled = true; btn.textContent = "Sending via HMAC Bridge...";
+  const attemptKey = composeIdemKey;
   try {
-    const r = await fetch("/api/mail/send", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload) });
-    const d = await r.json();
+    const r = await fetch("/api/mail/send", {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Idempotency-Key": attemptKey},
+      body: JSON.stringify(payload)
+    });
+    let d = {};
+    try { d = await r.json(); } catch {}
     if (!r.ok) {
-      box.className = "receipt-err"; box.textContent = "Delivery failed: " + (d.error || JSON.stringify(d));
+      box.className = "receipt-err"; box.textContent = humanizeSendError(r.status, d);
+      btn.disabled = false; btn.textContent = "Send to Support";
     } else if (d.department === "UNASSIGNED" || d.routing_mode === "OOD_QUARANTINED") {
       const ms = (d.timings_ms && d.timings_ms.total_ms) ? `${d.timings_ms.total_ms}ms` : "fast";
       clearCompose();
       box.className = "receipt-warn";
-      box.innerHTML = `<div class="pipe-steps"><span class="pipe-chip warn">✓ Sent</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">✓ HMAC Verified</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">✓ AI Triaged (${esc(ms)})</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">⚠ Held for Admin Review</span></div>
-      <strong>${esc(d.ticket_id)}</strong> &bull; <span class="dept-tag dept-UNASSIGNED">Needs Review • OOD</span>
-      <div style="margin-top:6px;">${esc(d.quarantine_reason || 'This message appeared unrelated to enterprise support and was held for review.')}</div>
-      <div><button class="btn-amber" onclick="openThread('${esc(d.ticket_id)}')">Edit &amp; Resend with More Details</button></div>`;
+      box.innerHTML = `<div class="pipe-steps"><span class="pipe-chip warn">✓ Sent</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">✓ HMAC Verified</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">✓ AI Triaged (${escHtml(ms)})</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">⚠ Held for Admin Review</span></div>
+      <strong>${escHtml(d.ticket_id)}</strong> &bull; <span class="dept-tag dept-UNASSIGNED">Needs Review • OOD</span>
+      <div style="margin-top:6px;">${escHtml(d.quarantine_reason || 'This message appeared unrelated to enterprise support and was held for review.')}</div>
+      <div><button class="btn-amber" onclick="openThread('${escHtml(d.ticket_id)}')">Edit &amp; Resend with More Details</button></div>`;
       btn.textContent = "Held for Review";
       loadCounts();
     } else {
       const ms = (d.timings_ms && d.timings_ms.total_ms) ? `${d.timings_ms.total_ms}ms` : "fast";
       clearCompose();
       box.className = "receipt";
-      box.innerHTML = `<div class="pipe-steps"><span class="pipe-chip">✓ Sent</span><span class="pipe-arrow">→</span><span class="pipe-chip">✓ HMAC Verified</span><span class="pipe-arrow">→</span><span class="pipe-chip">✓ AI Triaged (${esc(ms)})</span><span class="pipe-arrow">→</span><span class="pipe-chip">✓ Routed to ${esc(d.department_label || d.department)}</span></div>
-      <strong>Ticket Created &amp; Routed!</strong> &bull; <strong>${esc(d.ticket_id)}</strong> &bull; <span class="dept-tag dept-${esc(d.department)}">${esc(d.department_label || d.department)}</span> &bull; Priority: <strong>${esc(d.priority)}</strong>`;
+      box.innerHTML = `<div class="pipe-steps"><span class="pipe-chip">✓ Sent</span><span class="pipe-arrow">→</span><span class="pipe-chip">✓ HMAC Verified</span><span class="pipe-arrow">→</span><span class="pipe-chip">✓ AI Triaged (${escHtml(ms)})</span><span class="pipe-arrow">→</span><span class="pipe-chip">✓ Routed to ${escHtml(d.department_label || d.department)}</span></div>
+      <strong>Ticket Created &amp; Routed!</strong> &bull; <strong>${escHtml(d.ticket_id)}</strong> &bull; <span class="dept-tag dept-${escHtml(d.department)}">${escHtml(d.department_label || d.department)}</span> &bull; Priority: <strong>${escHtml(d.priority)}</strong>`;
       btn.textContent = "Sent & Routed ✓";
       loadCounts();
     }
   } catch (e) {
-    box.className = "receipt-err"; box.textContent = "Network error: " + e.message;
+    box.className = "receipt-err"; box.textContent = "Network error: Unable to reach NexoraMail service.";
+    btn.disabled = false; btn.textContent = "Send to Support";
   } finally {
-    setTimeout(() => { btn.disabled = false; btn.textContent = "Send to Support"; }, 1200);
+    sendInFlight = false;
+    setTimeout(() => { btn.disabled = false; btn.textContent = "Send to Support"; }, 800);
   }
 }
 
@@ -700,7 +750,7 @@ async function loadSent() {
       <td title="${esc(m.subject)}">${esc(m.subject)}</td>
       <td title="${esc(m.attachment_name || '')}">${m.attachment_name ? esc(m.attachment_name) : '<span style="color:#9CA3AF;">—</span>'}</td>
       <td><span class="dept-tag ${esc(stCls)}">${esc(m.status)}</span></td>
-      <td style="color:#6B7280;font-size:11px;font-variant-numeric:tabular-nums;">${fmtIst(m.sent_at)}</td>
+      <td style="color:#6B7280;font-size:11px;font-variant-numeric:tabular-nums;">${escHtml(fmtIst(m.sent_at))}</td>
     </tr>`;
   }).join("");
 }
@@ -722,7 +772,7 @@ function renderReplyCard(m) {
         <span style="font-family:Consolas,monospace;font-size:11px;color:#1E3A8A;font-variant-numeric:tabular-nums;">${esc(m.ticket_id)}</span>
         ${slaLabel ? `<span class="sla-pill">${esc(slaLabel)}</span>` : ""}
       </div>
-      <span style="font-size:11px;color:#64748b;white-space:nowrap;">${fmtIst(m.received_at)}</span>
+      <span style="font-size:11px;color:#64748b;white-space:nowrap;">${escHtml(fmtIst(m.received_at))}</span>
     </div>
     <div style="font-weight:700;font-size:13px;margin-bottom:6px;">${esc(m.subject)}</div>
     <div style="font-size:12px;color:#334155;white-space:pre-wrap;line-height:1.55;">${esc(bodyClean)}</div>
@@ -769,7 +819,7 @@ async function openThread(ticketId) {
       const resendBtn = d.sent.status === "HELD FOR REVIEW" ? `<div><button class="btn-amber" onclick="editAndResend()">Edit &amp; Resend with More Details</button></div>` : "";
       nodes.push(`<div class="tl-item"><span class="tl-dot warn"></span><div class="timeline-card quarantined"><div style="font-weight:700;margin-bottom:4px;">${esc(d.sent.status === "DISMISSED" ? "Dismissed by System Admin" : "Held for Admin Review (Out-of-Domain)")}</div><div>${esc(d.sent.quarantine_reason || "This email did not enter an automated department queue.")}</div>${resendBtn}</div></div>`);
     }
-    nodes.push(`<div class="tl-item"><span class="tl-dot"></span><div class="timeline-card"><div style="font-weight:600;margin-bottom:4px;color:#111827;">Complaint Submitted • ${fmtIst(d.sent.sent_at)}</div><div style="font-size:11px;color:#6B7280;margin-bottom:6px;">From: ${esc(d.sent.sender_name)} (${esc(d.sent.sender_email)})</div><div style="font-weight:600;margin-bottom:4px;overflow-wrap:anywhere;word-break:break-word;color:#111827;">${esc(d.sent.subject)}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:#374151;">${esc(d.sent.body)}</div>${d.sent.attachment_name ? `<div style="margin-top:8px;font-size:11px;color:#1E3A8A;font-family:Consolas,monospace;">Attachment: ${esc(d.sent.attachment_name)} ${d.sent.attachment_notes ? '— ' + esc(d.sent.attachment_notes) : ''}</div>` : ''}</div></div>`);
+    nodes.push(`<div class="tl-item"><span class="tl-dot"></span><div class="timeline-card"><div style="font-weight:600;margin-bottom:4px;color:#111827;">Complaint Submitted • ${escHtml(fmtIst(d.sent.sent_at))}</div><div style="font-size:11px;color:#6B7280;margin-bottom:6px;">From: ${escHtml(d.sent.sender_name)} (${escHtml(d.sent.sender_email)})</div><div style="font-weight:600;margin-bottom:4px;overflow-wrap:anywhere;word-break:break-word;color:#111827;">${escHtml(d.sent.subject)}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:#374151;">${escHtml(d.sent.body)}</div>${d.sent.attachment_name ? `<div style="margin-top:8px;font-size:11px;color:#1E3A8A;font-family:Consolas,monospace;">Attachment: ${escHtml(d.sent.attachment_name)} ${d.sent.attachment_notes ? '— ' + escHtml(d.sent.attachment_notes) : ''}</div>` : ''}</div></div>`);
   } else {
     nodes.push(`<div class="timeline">`);
   }
@@ -777,9 +827,9 @@ async function openThread(ticketId) {
     const isRes = r.status === "RESOLVED";
     const cls = isRes ? "timeline-card resolved" : "timeline-card reply";
     const dotCls = isRes ? "tl-dot resolved" : "tl-dot";
-    const followBtn = isRes ? `<div><button class="btn-green" onclick="sendFollowUp('${esc(ticketId)}')">Need More Help? Send Follow-Up</button></div>` : "";
+    const followBtn = isRes ? `<div><button class="btn-green" onclick="sendFollowUp('${escHtml(ticketId)}')">Need More Help? Send Follow-Up</button></div>` : "";
     const banner = isRes ? `<div style="font-weight:800;color:#065f46;margin-bottom:4px;">Resolved ✓</div>` : "";
-    nodes.push(`<div class="tl-item"><span class="${dotCls}"></span><div class="${cls}">${banner}<div style="font-weight:700;margin-bottom:4px;">${esc(r.status)} • ${esc(r.officer_name)} (${esc(r.department_label)}) • ${fmtIst(r.received_at)}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;">${esc(cleanEmpText(r.reply_body))}</div>${followBtn}</div></div>`);
+    nodes.push(`<div class="tl-item"><span class="${dotCls}"></span><div class="${cls}">${banner}<div style="font-weight:700;margin-bottom:4px;">${escHtml(r.status)} • ${escHtml(r.officer_name)} (${escHtml(r.department_label)}) • ${escHtml(fmtIst(r.received_at))}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;">${escHtml(cleanEmpText(r.reply_body))}</div>${followBtn}</div></div>`);
   });
   nodes.push(`</div>`);
   document.getElementById("threadBody").innerHTML = nodes.join("") || '<div style="color:#94a3b8;">No thread history found.</div>';
@@ -814,6 +864,10 @@ function sendFollowUp(ticketId) {
 
 function closeThread() { document.getElementById("threadModal").classList.add("hidden"); }
 window.addEventListener("keydown", e => { if (e.key === "Escape") closeThread(); });
+["senderName", "senderEmail", "subject", "body", "attName", "attNotes"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("input", rotateIdemKey);
+});
 
 updateClock(); setInterval(updateClock, 1000);
 checkHealth(); setInterval(checkHealth, 8000);
@@ -895,6 +949,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send_security_headers(csp_nonce=nonce, is_api=False)
             self.end_headers()
             self.wfile.write(raw)
+        elif path in ("/favicon.ico", "/favicon.svg"):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/svg+xml")
+            self.send_header("Content-Length", str(len(_FAVICON_SVG_BYTES)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self._send_security_headers(is_api=False)
+            self.end_headers()
+            self.wfile.write(_FAVICON_SVG_BYTES)
         elif path == "/health":
             self._send_json(200, {"status": "ok", "service": "nexoramail", "port": PORT})
         elif path == "/api/health":
@@ -1103,8 +1165,8 @@ class Handler(BaseHTTPRequestHandler):
                                 str(t.get("department") or ""),
                                 str(t.get("department_label") or DEPT_LABELS.get(str(t.get("department") or ""), "")),
                                 str(t.get("priority") or "P3"),
-                                now_iso,
-                                now_iso,
+                                str(t.get("received_at") or now_iso),
+                                str(t.get("received_at") or now_iso),
                             ),
                         )
                     conn.commit()
@@ -1113,89 +1175,137 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(200, {"reset": True, "seeded": len(tickets)})
             return
 
-        # 3. Send outgoing complaint email (:8080 -> :8000)
+        # 3. Send outgoing complaint email (:8080 -> :8000) with optional 30s X-Idempotency-Key guard
         if path in ("/api/mail/send", "/api/send"):
+            idem_key = (
+                self.headers.get("X-Idempotency-Key")
+                or self.headers.get("Idempotency-Key")
+                or ""
+            ).strip()[:128]
+            wait_evt: threading.Event | None = None
+            owns_inflight = False
+
+            if idem_key:
+                now_m = time.monotonic()
+                with _IDEM_LOCK:
+                    # Prune expired idempotency entries
+                    for k_old in [k for k, (exp_t, _, _) in _IDEM_CACHE.items() if exp_t <= now_m]:
+                        _IDEM_CACHE.pop(k_old, None)
+                    cached = _IDEM_CACHE.get(idem_key)
+                    if cached is not None:
+                        _, c_status, c_payload = cached
+                        self._send_json(c_status, {**c_payload, "idempotent_replay": True})
+                        return
+                    inflight_evt = _IDEM_INFLIGHT.get(idem_key)
+                    if inflight_evt is not None:
+                        wait_evt = inflight_evt
+                    else:
+                        new_evt = threading.Event()
+                        _IDEM_INFLIGHT[idem_key] = new_evt
+                        owns_inflight = True
+
+                if wait_evt is not None:
+                    wait_evt.wait(timeout=15.0)
+                    with _IDEM_LOCK:
+                        cached_after = _IDEM_CACHE.get(idem_key)
+                    if cached_after is not None:
+                        _, c_status, c_payload = cached_after
+                        self._send_json(c_status, {**c_payload, "idempotent_replay": True})
+                        return
+
             try:
-                req_data = json.loads(raw_body.decode("utf-8"))
-            except Exception:
-                self._send_json(400, {"error": "Invalid JSON"})
-                return
-
-            sender_email = str(req_data.get("sender") or req_data.get("sender_email") or "").strip()
-            sender_name = str(req_data.get("sender_name") or sender_email.split("@")[0] or "Employee").strip()
-            subject = str(req_data.get("subject") or "").strip()
-            body = str(req_data.get("body") or "").strip()
-            att_name = sanitize_attachment_name(req_data.get("attachment_name"))
-            att_notes = str(req_data.get("attachment_notes") or "").strip()[:2000]
-
-            cp_payload: dict[str, Any] = {"sender": sender_email, "subject": subject, "body": body}
-            if att_name:
-                cp_payload["attachment_name"] = att_name
-            if att_notes:
-                cp_payload["attachment_notes"] = att_notes
-
-            st, res = cp_request("POST", "/api/v1/intake/email", cp_payload, signed=True)
-            if st not in (200, 201):
-                self._send_json(st, {"error": res})
-                return
-
-            tcode = str(res.get("ticket_id") or "")
-            dept = str(res.get("routed_to") or res.get("department") or "APPLICATION")
-            rmode = str(res.get("routing_mode") or "")
-            is_q = (dept == "UNASSIGNED") or (rmode == "OOD_QUARANTINED")
-            dlabel = str(res.get("department_label") or DEPT_LABELS.get(dept, dept))
-            prio = str(res.get("priority") or res.get("priority_level") or "P3")
-            q_reason = str(res.get("quarantine_reason") or "")
-            q_cat = str(res.get("quarantine_category") or "")
-            in_dom_p = float(res.get("in_domain_prob", 1.0))
-            mail_status = "HELD FOR REVIEW" if is_q else "ROUTED"
-            now_iso = utc_now_iso()
-
-            with _DB_LOCK:
-                conn = get_conn()
                 try:
-                    conn.execute(
-                        """
-                        INSERT INTO sent_mails (
-                            sender_name, sender_email, subject, body, attachment_name, attachment_notes,
-                            ticket_id, routed_department, department_label, priority, status, quarantine_reason, sent_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-                        """,
-                        (sender_name, sender_email, subject, body, att_name, att_notes, tcode, dept, dlabel, prio, mail_status, q_reason, now_iso, now_iso),
-                    )
-                    conn.commit()
-                finally:
-                    conn.close()
+                    req_data = json.loads(raw_body.decode("utf-8"))
+                except Exception:
+                    self._send_json(400, {"error": "Invalid JSON"})
+                    return
 
-            out = {
-                "time": datetime.now(_IST).strftime("%H:%M:%S"),
-                "sender": sender_email,
-                "sender_name": sender_name,
-                "subject": subject,
-                "ticket_id": tcode,
-                "complaint_id": res.get("complaint_id"),
-                "department": dept,
-                "routed_to": dept,
-                "department_label": dlabel,
-                "priority": prio,
-                "sop_id": res.get("sop_id"),
-                "attachment_name": att_name,
-                "timings_ms": res.get("timings_ms"),
-                "routing_mode": rmode,
-                "injection_flagged": bool(res.get("injection_flagged", False)),
-                "quarantine_category": q_cat,
-                "quarantine_reason": q_reason,
-                "in_domain_prob": in_dom_p,
-                "zone": str(res.get("zone") or ""),
-                "normalizer_corrections": list(res.get("normalizer_corrections") or []),
-                "winning_clause": res.get("winning_clause"),
-                "feedback_memory_match": bool(res.get("feedback_memory_match", False)),
-                "feedback_memory_sim": res.get("feedback_memory_sim"),
-                "feedback_memory_dept": res.get("feedback_memory_dept"),
-                "status": mail_status,
-            }
-            self._send_json(200, out)
-            return
+                sender_email = str(req_data.get("sender") or req_data.get("sender_email") or "").strip()
+                sender_name = str(req_data.get("sender_name") or sender_email.split("@")[0] or "Employee").strip()
+                subject = str(req_data.get("subject") or "").strip()
+                body = str(req_data.get("body") or "").strip()
+                att_name = sanitize_attachment_name(req_data.get("attachment_name"))
+                att_notes = str(req_data.get("attachment_notes") or "").strip()[:2000]
+
+                cp_payload: dict[str, Any] = {"sender": sender_email, "subject": subject, "body": body}
+                if att_name:
+                    cp_payload["attachment_name"] = att_name
+                if att_notes:
+                    cp_payload["attachment_notes"] = att_notes
+
+                st, res = cp_request("POST", "/api/v1/intake/email", cp_payload, signed=True)
+                if st not in (200, 201):
+                    self._send_json(st, {"error": res})
+                    return
+
+                tcode = str(res.get("ticket_id") or "")
+                dept = str(res.get("routed_to") or res.get("department") or "APPLICATION")
+                rmode = str(res.get("routing_mode") or "")
+                is_q = (dept == "UNASSIGNED") or (rmode == "OOD_QUARANTINED")
+                dlabel = str(res.get("department_label") or DEPT_LABELS.get(dept, dept))
+                prio = str(res.get("priority") or res.get("priority_level") or "P3")
+                q_reason = str(res.get("quarantine_reason") or "")
+                q_cat = str(res.get("quarantine_category") or "")
+                in_dom_p = float(res.get("in_domain_prob", 1.0))
+                mail_status = "HELD FOR REVIEW" if is_q else "ROUTED"
+                now_iso = utc_now_iso()
+
+                with _DB_LOCK:
+                    conn = get_conn()
+                    try:
+                        conn.execute(
+                            """
+                            INSERT INTO sent_mails (
+                                sender_name, sender_email, subject, body, attachment_name, attachment_notes,
+                                ticket_id, routed_department, department_label, priority, status, quarantine_reason, sent_at, updated_at
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                            """,
+                            (sender_name, sender_email, subject, body, att_name, att_notes, tcode, dept, dlabel, prio, mail_status, q_reason, now_iso, now_iso),
+                        )
+                        conn.commit()
+                    finally:
+                        conn.close()
+
+                out = {
+                    "time": datetime.now(_IST).strftime("%H:%M:%S"),
+                    "sender": sender_email,
+                    "sender_name": sender_name,
+                    "subject": subject,
+                    "ticket_id": tcode,
+                    "complaint_id": res.get("complaint_id"),
+                    "department": dept,
+                    "routed_to": dept,
+                    "department_label": dlabel,
+                    "priority": prio,
+                    "sop_id": res.get("sop_id"),
+                    "attachment_name": att_name,
+                    "timings_ms": res.get("timings_ms"),
+                    "routing_mode": rmode,
+                    "injection_flagged": bool(res.get("injection_flagged", False)),
+                    "quarantine_category": q_cat,
+                    "quarantine_reason": q_reason,
+                    "in_domain_prob": in_dom_p,
+                    "zone": str(res.get("zone") or ""),
+                    "normalizer_corrections": list(res.get("normalizer_corrections") or []),
+                    "winning_clause": res.get("winning_clause"),
+                    "feedback_memory_match": bool(res.get("feedback_memory_match", False)),
+                    "feedback_memory_sim": res.get("feedback_memory_sim"),
+                    "feedback_memory_dept": res.get("feedback_memory_dept"),
+                    "status": mail_status,
+                }
+                if idem_key:
+                    with _IDEM_LOCK:
+                        if len(_IDEM_CACHE) >= 256:
+                            _IDEM_CACHE.pop(next(iter(_IDEM_CACHE)), None)
+                        _IDEM_CACHE[idem_key] = (time.monotonic() + _IDEM_TTL_SEC, 200, dict(out))
+                self._send_json(200, out)
+                return
+            finally:
+                if idem_key and owns_inflight:
+                    with _IDEM_LOCK:
+                        ev = _IDEM_INFLIGHT.pop(idem_key, None)
+                    if ev is not None:
+                        ev.set()
 
         self._send_json(404, {"code": "NOT_FOUND", "path": path})
 

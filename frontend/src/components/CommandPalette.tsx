@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Eye,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { NavTab } from './AppShell';
+import type { QueueExternalFilter } from '../pages/QueuePage';
 import { DEPT_SHORT, ENTERPRISE_DEPARTMENTS } from '../types/api';
 import type { EnterpriseTicket } from '../types/api';
 
@@ -30,7 +31,8 @@ interface CommandPaletteProps {
   onClose: () => void;
   tickets: EnterpriseTicket[];
   onNavigate: (tab: NavTab) => void;
-  onQuickFilter: (filter: { dept?: string; prio?: string; status?: string }) => void;
+  onResetQueue: () => void;
+  onQuickFilter: (filter: Omit<QueueExternalFilter, 'seq'>) => void;
   onSelectTicket: (complaintId: number) => void;
   onRefresh: () => void;
   onToggleUnmask?: () => void;
@@ -41,6 +43,7 @@ export function CommandPalette({
   onClose,
   tickets,
   onNavigate,
+  onResetQueue,
   onQuickFilter,
   onSelectTicket,
   onRefresh,
@@ -50,6 +53,7 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,19 +64,68 @@ export function CommandPalette({
 
   const items = useMemo<CommandItem[]>(() => {
     const out: CommandItem[] = [
-      { id: 'nav-queue', group: 'Navigation', label: isAdmin ? 'Master Queue' : 'Department Queue', hint: 'All live tickets', icon: Inbox, run: () => onNavigate('queue') },
-      { id: 'nav-spikes', group: 'Navigation', label: 'Spikes & Summaries', hint: 'Clusters & bursts', icon: Flame, run: () => onNavigate('spikes') },
-      { id: 'nav-sops', group: 'Navigation', label: 'SOP Knowledge Base', hint: isAdmin ? '24 runbooks' : 'Scoped runbooks', icon: BookOpen, run: () => onNavigate('sops') },
+      {
+        id: 'nav-queue',
+        group: 'Navigation',
+        label: isAdmin ? 'Master Queue' : 'My Department Queue',
+        hint: 'Reset filters & view queue',
+        icon: Inbox,
+        run: () => onResetQueue(),
+      },
+      {
+        id: 'nav-spikes',
+        group: 'Navigation',
+        label: isAdmin ? 'Spikes & Summaries' : 'Department Clusters & Spikes',
+        hint: 'Clusters & bursts',
+        icon: Flame,
+        run: () => onNavigate('spikes'),
+      },
+      {
+        id: 'nav-sops',
+        group: 'Navigation',
+        label: isAdmin ? 'SOP Knowledge Base' : 'SOP Playbooks',
+        hint: isAdmin ? '24 runbooks' : 'Scoped runbooks',
+        icon: BookOpen,
+        run: () => onNavigate('sops'),
+      },
     ];
     if (isAdmin) {
       out.push(
-        { id: 'nav-gov', group: 'Navigation', label: 'Governance & Audit', hint: 'RBAC, Drift & Memory', icon: ShieldCheck, run: () => onNavigate('governance') },
-        { id: 'nav-replay', group: 'Navigation', label: 'Live Ingestion & Diagnostics', hint: 'Feed & QA simulator', icon: Server, run: () => onNavigate('replay') },
+        {
+          id: 'nav-gov',
+          group: 'Navigation',
+          label: 'Governance & Audit',
+          hint: 'RBAC, Drift & Memory',
+          icon: ShieldCheck,
+          run: () => onNavigate('governance'),
+        },
+        {
+          id: 'nav-replay',
+          group: 'Navigation',
+          label: 'Live Ingestion & Diagnostics',
+          hint: 'Feed & QA simulator',
+          icon: Server,
+          run: () => onNavigate('replay'),
+        },
       );
     }
 
-    // Quick Filters
-    out.push({ id: 'flt-all', group: 'Quick Filters', label: 'Filter: All Tickets', icon: Inbox, run: () => { onNavigate('queue'); onQuickFilter({ dept: 'ALL', prio: 'ALL', status: 'ALL' }); } });
+    // Quick Filters (strictly RBAC-scoped)
+    out.push({
+      id: 'flt-all',
+      group: 'Quick Filters',
+      label: 'Filter: All Tickets',
+      icon: Inbox,
+      run: () =>
+        onQuickFilter({
+          dept: 'ALL',
+          prio: 'ALL',
+          status: 'ALL',
+          kpiFilter: null,
+          search: '',
+          resetAll: true,
+        }),
+    });
     const allowedDepts = isAdmin ? ENTERPRISE_DEPARTMENTS : (officer?.department ? [officer.department] : []);
     for (const d of allowedDepts) {
       out.push({
@@ -81,63 +134,155 @@ export function CommandPalette({
         label: `Filter: ${DEPT_SHORT[d] ?? d}`,
         hint: d,
         icon: Inbox,
-        run: () => { onNavigate('queue'); onQuickFilter({ dept: d, prio: 'ALL', status: 'ALL' }); },
+        run: () => onQuickFilter({ dept: d, prio: 'ALL', status: 'ALL', kpiFilter: null }),
       });
     }
     out.push(
-      { id: 'flt-p1', group: 'Quick Filters', label: 'Filter: P1 Critical', hint: 'Urgent SLA', icon: Flame, run: () => { onNavigate('queue'); onQuickFilter({ prio: 'P1', status: 'ALL' }); } },
-      { id: 'flt-rev', group: 'Quick Filters', label: 'Filter: Needs Review', hint: 'Review / Hold', icon: ShieldCheck, run: () => { onNavigate('queue'); onQuickFilter({ status: 'Needs Review' }); } },
+      {
+        id: 'flt-p1',
+        group: 'Quick Filters',
+        label: 'Filter: P1 Critical',
+        hint: 'Urgent SLA',
+        icon: Flame,
+        run: () => onQuickFilter({ prio: 'P1', status: 'ALL', kpiFilter: null }),
+      },
+      {
+        id: 'flt-rev',
+        group: 'Quick Filters',
+        label: 'Filter: Needs Review',
+        hint: 'Review / OOD / Security Hold',
+        icon: ShieldCheck,
+        run: () =>
+          onQuickFilter({
+            dept: 'ALL',
+            prio: 'ALL',
+            status: 'ALL',
+            kpiFilter: 'needs_review',
+            search: '',
+          }),
+      },
     );
     if (isAdmin) {
-      out.push({ id: 'flt-ood', group: 'Quick Filters', label: 'Filter: Quarantined / OOD', hint: 'Unassigned junk', icon: ShieldCheck, run: () => { onNavigate('queue'); onQuickFilter({ dept: 'UNASSIGNED', prio: 'ALL', status: 'ALL' }); } });
+      out.push({
+        id: 'flt-ood',
+        group: 'Quick Filters',
+        label: 'Filter: Quarantined / OOD',
+        hint: 'Unassigned junk',
+        icon: ShieldCheck,
+        run: () => onQuickFilter({ dept: 'UNASSIGNED', prio: 'ALL', status: 'ALL', kpiFilter: null }),
+      });
     }
 
     // Quick Actions (strictly RBAC-aware: NEVER list Show Original Sender for Officers!)
-    out.push({ id: 'act-refresh', group: 'Quick Actions', label: 'Refresh Live Queue', hint: 'Shortcut: R', icon: RefreshCw, run: () => onRefresh() });
+    out.push({
+      id: 'act-refresh',
+      group: 'Quick Actions',
+      label: 'Refresh Live Queue',
+      hint: 'Shortcut: R',
+      icon: RefreshCw,
+      run: () => onRefresh(),
+    });
     if (isAdmin && onToggleUnmask) {
-      out.push({ id: 'act-unmask', group: 'Quick Actions', label: 'Toggle Show Original Sender (Audited)', hint: 'Admin PII • 5m auto-remask', icon: Eye, run: () => onToggleUnmask() });
+      out.push({
+        id: 'act-unmask',
+        group: 'Quick Actions',
+        label: 'Toggle Show Original Sender (Audited)',
+        hint: 'Admin PII • 5m auto-remask',
+        icon: Eye,
+        run: () => onToggleUnmask(),
+      });
     }
-    out.push({ id: 'act-logout', group: 'Quick Actions', label: 'Logout Session', icon: LogOut, run: () => void logout() });
+    out.push({
+      id: 'act-logout',
+      group: 'Quick Actions',
+      label: 'Logout Session',
+      icon: LogOut,
+      run: () => void logout(),
+    });
 
-    // Instant Ticket Jump
-    for (const t of tickets.slice(0, 60)) {
+    // Instant Ticket Jump (strictly RBAC-scoped to officer's department)
+    const scopedTickets = isAdmin
+      ? tickets
+      : tickets.filter((t) => t.department === officer?.department);
+    for (const t of scopedTickets.slice(0, 60)) {
       out.push({
         id: `tkt-${t.complaint_id}`,
         group: 'Tickets',
         label: `${t.ticket_code} — ${t.masked_subject}`,
         hint: `${t.department_short} • ${t.priority_level}`,
         icon: Ticket,
-        run: () => { onNavigate('queue'); onSelectTicket(t.complaint_id); },
+        run: () => onSelectTicket(t.complaint_id),
       });
     }
 
     const q = query.trim().toLowerCase();
     if (!q) return out.slice(0, 18);
-    return out.filter(
-      (it) =>
-        it.label.toLowerCase().includes(q) ||
-        (it.hint && it.hint.toLowerCase().includes(q)) ||
-        it.group.toLowerCase().includes(q),
-    ).slice(0, 20);
-  }, [isAdmin, officer?.department, tickets, query, onNavigate, onQuickFilter, onSelectTicket, onRefresh, onToggleUnmask, logout]);
+    return out
+      .filter(
+        (it) =>
+          it.label.toLowerCase().includes(q) ||
+          (it.hint && it.hint.toLowerCase().includes(q)) ||
+          it.group.toLowerCase().includes(q),
+      )
+      .slice(0, 20);
+  }, [
+    isAdmin,
+    officer?.department,
+    tickets,
+    query,
+    onNavigate,
+    onResetQueue,
+    onQuickFilter,
+    onSelectTicket,
+    onRefresh,
+    onToggleUnmask,
+    logout,
+  ]);
 
   useEffect(() => {
     setActiveIdx(0);
   }, [query]);
+
+  useEffect(() => {
+    if (items.length === 0) {
+      setActiveIdx(0);
+    } else if (activeIdx >= items.length) {
+      setActiveIdx(items.length - 1);
+    }
+  }, [items.length, activeIdx]);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = itemRefs.current[activeIdx];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIdx, open]);
+
+  const executeItem = useCallback(
+    (item: CommandItem) => {
+      item.run();
+      onClose();
+    },
+    [onClose],
+  );
 
   if (!open) return null;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setActiveIdx((i) => Math.min(items.length - 1, i + 1));
+      if (items.length > 0) {
+        setActiveIdx((i) => (i + 1) % items.length);
+      }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setActiveIdx((i) => Math.max(0, i - 1));
+      if (items.length > 0) {
+        setActiveIdx((i) => (i - 1 + items.length) % items.length);
+      }
     } else if (e.key === 'Enter' && items[activeIdx]) {
       e.preventDefault();
-      items[activeIdx].run();
-      onClose();
+      executeItem(items[activeIdx]);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
@@ -155,6 +300,7 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command Palette"
+        onClick={(e) => e.stopPropagation()}
         className="anim-palette-in w-full max-w-xl overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xl"
       >
         <div className="flex items-center gap-2.5 border-b border-[#E5E7EB] px-4 py-3">
@@ -173,7 +319,7 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div className="max-h-96 overflow-y-auto p-2">
+        <div className="max-h-96 overflow-y-auto p-2" aria-label="Command results">
           {items.length === 0 ? (
             <div className="px-4 py-8 text-center text-xs text-[#6B7280]">
               No matching commands or tickets.
@@ -185,12 +331,14 @@ export function CommandPalette({
               return (
                 <button
                   key={it.id}
-                  type="button"
-                  onMouseEnter={() => setActiveIdx(idx)}
-                  onClick={() => {
-                    it.run();
-                    onClose();
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
                   }}
+                  type="button"
+                  data-active={active ? 'true' : 'false'}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={() => executeItem(it)}
                   className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs transition-colors duration-150 ${
                     active ? 'bg-[#EFF6FF] text-[#1E3A8A]' : 'text-[#111827] hover:bg-[#F9FAFB]'
                   }`}

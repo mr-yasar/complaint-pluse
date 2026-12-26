@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -14,6 +14,7 @@ import {
 import { ApiError, apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ToastProvider';
+import type { NavTab } from '../components/AppShell';
 import {
   DEPT_BADGE_CLASSES,
   DEPT_DOT_COLORS,
@@ -31,12 +32,26 @@ import type {
 } from '../types/api';
 import { formatIstTimestamp, formatRelativeTime } from '../utils/time';
 
+export type KpiFilterMode = 'needs_review' | 'resolved_today' | null;
+
+export interface QueueExternalFilter {
+  dept?: string;
+  prio?: string;
+  status?: string;
+  kpiFilter?: KpiFilterMode;
+  search?: string;
+  resetAll?: boolean;
+  scrollTop?: boolean;
+  seq: number;
+}
+
 interface QueuePageProps {
   refreshSignal: number;
   onSelectTicket: (complaintId: number) => void;
+  onNavigateTab?: (tab: NavTab) => void;
   filterTicketIds?: number[] | null;
   onClearTicketIdsFilter?: () => void;
-  externalFilter?: { dept?: string; prio?: string; status?: string; seq: number } | null;
+  externalFilter?: QueueExternalFilter | null;
   externalUnmaskToggleSeq?: number;
   onTicketsLoaded?: (items: EnterpriseTicket[]) => void;
 }
@@ -134,10 +149,54 @@ function statusBadge(st: string): string {
 }
 
 function modeBadge(mode: string): string {
+  if (mode === 'SECURITY_HOLD_ESCALATION') return 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]';
   if (mode === 'OOD_QUARANTINED') return 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]';
   if (mode === 'Override' || mode === 'ADMIN_OVERRIDDEN') return 'bg-[#EFF6FF] text-[#1E3A8A] border-[#BFDBFE]';
   if (mode === 'Review' || mode === 'NEEDS_REVIEW') return 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]';
   return 'bg-[#F3F4F6] text-[#374151] border-[#E5E7EB]';
+}
+
+function compactRoutingMode(mode: string): string {
+  const up = String(mode ?? '').toUpperCase();
+  if (up === 'AUTO_ROUTED' || up === 'AUTO') return 'AUTO';
+  if (up === 'SECURITY_HOLD_ESCALATION') return 'HOLD';
+  if (up === 'OOD_QUARANTINED') return 'OOD';
+  if (up === 'ADMIN_OVERRIDDEN' || up === 'OVERRIDE') return 'OVRD';
+  if (up === 'NEEDS_REVIEW' || up === 'REVIEW') return 'REV';
+  return mode.length > 8 ? mode.slice(0, 8) : mode;
+}
+
+function matchesNeedsReviewOrEscalated(t: EnterpriseTicket): boolean {
+  const mode = String(t.routing_mode ?? '');
+  const status = String(t.ticket_status ?? '');
+  const statusLow = status.toLowerCase();
+  return (
+    mode === 'Review' ||
+    mode === 'NEEDS_REVIEW' ||
+    mode === 'OOD_QUARANTINED' ||
+    mode === 'SECURITY_HOLD_ESCALATION' ||
+    Boolean(t.security_hold) ||
+    String(t.department) === 'UNASSIGNED' ||
+    status === 'ESCALATED' ||
+    status === 'Needs Review' ||
+    statusLow.includes('security hold') ||
+    statusLow.includes('needs review') ||
+    statusLow.includes('escalated')
+  );
+}
+
+function matchesResolvedOrApprovedToday(t: EnterpriseTicket): boolean {
+  const st = String(t.ticket_status ?? '').trim().toUpperCase();
+  const isDone =
+    st === 'RESOLVED' ||
+    st === 'APPROVED' ||
+    st === 'APPROVED_REPLIED' ||
+    st.includes('RESOLVED') ||
+    st.includes('APPROVED');
+  if (!isDone) return false;
+  const todayPrefix = new Date().toISOString().slice(0, 10);
+  const updatedPrefix = String(t.updated_at ?? '').slice(0, 10);
+  return !updatedPrefix || updatedPrefix === todayPrefix;
 }
 
 function isAbortLikeError(err: unknown): boolean {
@@ -149,6 +208,7 @@ function isAbortLikeError(err: unknown): boolean {
 export function QueuePage({
   refreshSignal,
   onSelectTicket,
+  onNavigateTab,
   filterTicketIds = null,
   onClearTicketIdsFilter,
   externalFilter = null,
@@ -161,6 +221,7 @@ export function QueuePage({
   const [deptFilter, setDeptFilter] = useState<string>('ALL');
   const [prioFilter, setPrioFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [kpiFilter, setKpiFilter] = useState<KpiFilterMode>(null);
   const [searchText, setSearchText] = useState<string>('');
 
   // Admin-only in-memory PII unmask state (ZERO localStorage/sessionStorage persistence!)
@@ -200,7 +261,15 @@ export function QueuePage({
   const abortRef = useRef<AbortController | null>(null);
   const reqSeqRef = useRef<number>(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const topContainerRef = useRef<HTMLDivElement | null>(null);
+  const queueTableRef = useRef<HTMLElement | null>(null);
   const hasLoadedOnceRef = useRef<boolean>(false);
+
+  const scrollSmoothTo = useCallback((el: HTMLElement | null) => {
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
 
   // Live SLA clock tick (every 30s)
   useEffect(() => {
@@ -250,13 +319,27 @@ export function QueuePage({
     });
   }, [isAdmin]);
 
-  // External triggers from CommandPalette
+  // External triggers from CommandPalette (supports same-page full reset + cross-page filters)
   useEffect(() => {
     if (!externalFilter) return;
-    if (externalFilter.dept !== undefined) setDeptFilter(externalFilter.dept);
-    if (externalFilter.prio !== undefined) setPrioFilter(externalFilter.prio);
-    if (externalFilter.status !== undefined) setStatusFilter(externalFilter.status);
-  }, [externalFilter]);
+    if (externalFilter.resetAll) {
+      setDeptFilter('ALL');
+      setPrioFilter('ALL');
+      setStatusFilter('ALL');
+      setKpiFilter(null);
+      setSearchText('');
+      onClearTicketIdsFilter?.();
+    } else {
+      if (externalFilter.dept !== undefined) setDeptFilter(isAdmin ? externalFilter.dept : 'ALL');
+      if (externalFilter.prio !== undefined) setPrioFilter(externalFilter.prio);
+      if (externalFilter.status !== undefined) setStatusFilter(externalFilter.status);
+      if (externalFilter.kpiFilter !== undefined) setKpiFilter(externalFilter.kpiFilter);
+      if (externalFilter.search !== undefined) setSearchText(externalFilter.search);
+    }
+    if (externalFilter.scrollTop) {
+      scrollSmoothTo(topContainerRef.current);
+    }
+  }, [externalFilter, isAdmin, onClearTicketIdsFilter, scrollSmoothTo]);
 
   useEffect(() => {
     if (externalUnmaskToggleSeq > 0 && isAdmin) {
@@ -360,6 +443,44 @@ export function QueuePage({
     };
   }, [fetchQueue, refreshSignal]);
 
+  const visibleTickets = useMemo(() => {
+    if (kpiFilter === 'needs_review') {
+      return tickets.filter(matchesNeedsReviewOrEscalated);
+    }
+    if (kpiFilter === 'resolved_today') {
+      return tickets.filter(matchesResolvedOrApprovedToday);
+    }
+    return tickets;
+  }, [tickets, kpiFilter]);
+
+  const resetAllFilters = useCallback(() => {
+    setDeptFilter('ALL');
+    setPrioFilter('ALL');
+    setStatusFilter('ALL');
+    setKpiFilter(null);
+    setSearchText('');
+    onClearTicketIdsFilter?.();
+    scrollSmoothTo(queueTableRef.current);
+  }, [onClearTicketIdsFilter, scrollSmoothTo]);
+
+  const toggleKpiFilter = useCallback(
+    (mode: 'needs_review' | 'resolved_today') => {
+      setKpiFilter((prev) => {
+        const next = prev === mode ? null : mode;
+        if (next !== null) {
+          if (isAdmin) setDeptFilter('ALL');
+          setPrioFilter('ALL');
+          setStatusFilter('ALL');
+          setSearchText('');
+          onClearTicketIdsFilter?.();
+        }
+        return next;
+      });
+      scrollSmoothTo(queueTableRef.current);
+    },
+    [isAdmin, onClearTicketIdsFilter, scrollSmoothTo],
+  );
+
   // Keyboard triage: J / K / Enter / / / R
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -373,18 +494,18 @@ export function QueuePage({
         void fetchQueue();
       } else if (e.key === 'j' || e.key === 'J') {
         e.preventDefault();
-        setSelectedRowIdx((i) => Math.min(tickets.length - 1, i + 1));
+        setSelectedRowIdx((i) => Math.min(visibleTickets.length - 1, i + 1));
       } else if (e.key === 'k' || e.key === 'K') {
         e.preventDefault();
         setSelectedRowIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === 'Enter' && selectedRowIdx >= 0 && tickets[selectedRowIdx]) {
+      } else if (e.key === 'Enter' && selectedRowIdx >= 0 && visibleTickets[selectedRowIdx]) {
         e.preventDefault();
-        onSelectTicket(tickets[selectedRowIdx].complaint_id);
+        onSelectTicket(visibleTickets[selectedRowIdx].complaint_id);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [tickets, selectedRowIdx, fetchQueue, onSelectTicket]);
+  }, [visibleTickets, selectedRowIdx, fetchQueue, onSelectTicket]);
 
   const handleReassignSubmit = async () => {
     if (!reassignTarget) return;
@@ -432,37 +553,71 @@ export function QueuePage({
   const animSpikes = useCountUp(kpis.active_spike_alerts);
   const animResolved = useCountUp(kpis.resolved_or_approved_today);
 
+  const kpiBtnBase =
+    'cp-card cursor-pointer px-5 py-4 text-left w-full transition-all duration-200 hover:border-[#1E3A8A]/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]/25';
+  const kpiBtnActive = '!border-[#1E3A8A] ring-1 ring-[#1E3A8A]/20 !bg-[#EFF6FF]/40';
+
   return (
-    <div className="space-y-6">
-      {/* Zero-Noise KPI Strip (Smart Alert Rule: 0 stays calm #6B7280) */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="cp-card px-6 py-5 transition-colors duration-200">
+    <div ref={topContainerRef} className="space-y-5">
+      {/* Interactive Quiet-Luxury KPI Strip (Smart Alert Rule: 0 stays calm #6B7280) */}
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" aria-label="Queue summary metrics">
+        <button
+          type="button"
+          onClick={resetAllFilters}
+          className={kpiBtnBase}
+        >
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Total Live Emails</p>
           <p className="mt-2 text-[28px] font-semibold leading-none tabular-nums text-[#111827]">{animTotalLive}</p>
           <p className="mt-2 text-xs text-[#6B7280]">
-            {totalQuarantined > 0 ? `${totalRouted} routed • ${totalQuarantined} quarantined` : 'Across all 6 departments'}
+            {!isAdmin
+              ? `Scoped to ${DEPT_SHORT[officer?.department ?? ''] ?? 'department'}`
+              : totalQuarantined > 0
+                ? `${totalRouted} routed • ${totalQuarantined} quarantined`
+                : 'Across all 6 departments'}
           </p>
-        </div>
-        <div className="cp-card px-6 py-5 transition-colors duration-200">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab?.('spikes')}
+          className={kpiBtnBase}
+        >
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Active Issue Clusters</p>
           <p className={`mt-2 text-[28px] font-semibold leading-none tabular-nums ${animClusters > 0 ? 'text-[#111827]' : 'text-[#6B7280]'}`}>{animClusters}</p>
           <p className="mt-2 text-xs text-[#6B7280]">Semantic MiniLM groups</p>
-        </div>
-        <div className="cp-card px-6 py-5 transition-colors duration-200">
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={kpiFilter === 'needs_review'}
+          onClick={() => toggleKpiFilter('needs_review')}
+          className={`${kpiBtnBase} ${kpiFilter === 'needs_review' ? kpiBtnActive : ''}`}
+        >
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Needs Review / Escalated</p>
           <p className={`mt-2 text-[28px] font-semibold leading-none tabular-nums ${animReview > 0 ? 'text-[#B45309]' : 'text-[#6B7280]'}`}>{animReview}</p>
           <p className="mt-2 text-xs text-[#6B7280]">Review, OOD or Security Hold</p>
-        </div>
-        <div className="cp-card px-6 py-5 transition-colors duration-200">
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab?.('spikes')}
+          className={kpiBtnBase}
+        >
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Active Spike Alerts</p>
           <p className={`mt-2 text-[28px] font-semibold leading-none tabular-nums ${animSpikes > 0 ? 'text-[#B91C1C]' : 'text-[#6B7280]'}`}>{animSpikes}</p>
           <p className="mt-2 text-xs text-[#6B7280]">3+ burst or Z &gt;= 2.0</p>
-        </div>
-        <div className="cp-card px-6 py-5 transition-colors duration-200">
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={kpiFilter === 'resolved_today'}
+          onClick={() => toggleKpiFilter('resolved_today')}
+          className={`${kpiBtnBase} ${kpiFilter === 'resolved_today' ? kpiBtnActive : ''}`}
+        >
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Resolved / Approved Today</p>
           <p className={`mt-2 text-[28px] font-semibold leading-none tabular-nums ${animResolved > 0 ? 'text-[#065F46]' : 'text-[#6B7280]'}`}>{animResolved}</p>
           <p className="mt-2 text-xs text-[#6B7280]">Human-verified actions</p>
-        </div>
+        </button>
       </section>
 
       {/* Active Spike Jump Banner */}
@@ -485,14 +640,17 @@ export function QueuePage({
       )}
 
       {/* Filter Bar */}
-      <section className="cp-card space-y-4 p-4">
+      <section className="cp-card space-y-3.5 p-4">
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-1.5 border-b border-[#F3F4F6] pb-3.5">
             <button
               type="button"
-              onClick={() => setDeptFilter('ALL')}
+              onClick={() => {
+                setDeptFilter('ALL');
+                setKpiFilter(null);
+              }}
               className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
-                deptFilter === 'ALL'
+                deptFilter === 'ALL' && kpiFilter === null
                   ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
                   : 'border-[#E5E7EB] bg-white text-[#374151] hover:border-[#D1D5DB] hover:bg-[#F9FAFB]'
               }`}
@@ -503,9 +661,12 @@ export function QueuePage({
               <button
                 key={d}
                 type="button"
-                onClick={() => setDeptFilter(d)}
+                onClick={() => {
+                  setDeptFilter(d);
+                  setKpiFilter(null);
+                }}
                 className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
-                  deptFilter === d
+                  deptFilter === d && kpiFilter === null
                     ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
                     : 'border-[#E5E7EB] bg-white text-[#374151] hover:border-[#D1D5DB] hover:bg-[#F9FAFB]'
                 }`}
@@ -515,9 +676,12 @@ export function QueuePage({
             ))}
             <button
               type="button"
-              onClick={() => setDeptFilter('UNASSIGNED')}
+              onClick={() => {
+                setDeptFilter('UNASSIGNED');
+                setKpiFilter(null);
+              }}
               className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
-                deptFilter === 'UNASSIGNED'
+                deptFilter === 'UNASSIGNED' && kpiFilter === null
                   ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
                   : 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]'
               }`}
@@ -559,7 +723,10 @@ export function QueuePage({
             <select
               aria-label="Filter by status"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setKpiFilter(null);
+              }}
               className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-medium text-[#374151] transition-colors hover:border-[#D1D5DB] focus-visible:border-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]/25"
             >
               <option value="ALL">All Statuses</option>
@@ -569,6 +736,26 @@ export function QueuePage({
                 </option>
               ))}
             </select>
+
+            {kpiFilter !== null && (
+              <span
+                data-testid="active-kpi-filter-chip"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1 text-xs font-semibold text-[#1E3A8A]"
+              >
+                <span>
+                  Active filter:{' '}
+                  {kpiFilter === 'needs_review' ? 'Needs Review / Escalated' : 'Resolved / Approved Today'}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear active KPI filter"
+                  onClick={() => setKpiFilter(null)}
+                  className="rounded-full p-0.5 text-[#1E3A8A] transition-colors hover:bg-[#DBEAFE]"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </span>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
@@ -620,7 +807,7 @@ export function QueuePage({
             )}
 
             <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-[#6B7280]">
-              {tickets.length} rows • {queryMs.toFixed(1)} ms
+              {visibleTickets.length} rows • {queryMs.toFixed(1)} ms
             </span>
           </div>
         </div>
@@ -632,27 +819,27 @@ export function QueuePage({
         </div>
       )}
 
-      {/* Single-Line Crisp Executive Queue Table */}
-      <section className="cp-card overflow-hidden">
+      {/* Zero-Clip Executive Queue Table (fits cleanly at 1280px–1440px+ without right-edge clipping) */}
+      <section ref={queueTableRef} className="cp-card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1180px] text-left text-xs">
-            <thead className="sticky top-0 border-b border-[#E5E7EB] bg-[#F9FAFB] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
+          <table className="w-full text-left text-xs">
+            <thead className="sticky top-0 border-b border-[#E5E7EB] bg-[#F9FAFB] text-[10px] font-semibold uppercase tracking-[0.05em] text-[#6B7280]">
               <tr>
-                <th className="whitespace-nowrap px-4 py-3">Ticket ID</th>
-                <th className="whitespace-nowrap px-3 py-3">Sender (From)</th>
-                <th className="whitespace-nowrap px-3 py-3">Routed To</th>
-                <th className="px-3 py-3">Subject</th>
-                <th className="whitespace-nowrap px-3 py-3">Cluster</th>
-                <th className="whitespace-nowrap px-3 py-3">Priority</th>
-                <th className="whitespace-nowrap px-3 py-3">SLA</th>
-                <th className="whitespace-nowrap px-3 py-3">Routing Conf.</th>
-                <th className="whitespace-nowrap px-3 py-3">Status</th>
-                <th className="whitespace-nowrap px-3 py-3">Received</th>
-                <th className="whitespace-nowrap px-4 py-3 text-right">Actions</th>
+                <th className="whitespace-nowrap py-2.5 pl-3.5 pr-2">Ticket ID</th>
+                <th className="whitespace-nowrap px-2.5 py-2.5">Sender (From)</th>
+                <th className="whitespace-nowrap px-2.5 py-2.5">Routed To</th>
+                <th className="px-2.5 py-2.5">Subject</th>
+                <th className="whitespace-nowrap px-2.5 py-2.5">Cluster</th>
+                <th className="whitespace-nowrap px-2.5 py-2.5">Priority</th>
+                <th className="whitespace-nowrap px-2.5 py-2.5">SLA</th>
+                <th className="whitespace-nowrap px-2.5 py-2.5">Routing Conf.</th>
+                <th className="whitespace-nowrap px-2.5 py-2.5">Status</th>
+                <th className="whitespace-nowrap px-2.5 py-2.5">Received</th>
+                <th className="whitespace-nowrap py-2.5 pl-2 pr-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3F4F6]">
-              {initialLoading && tickets.length === 0 ? (
+              {initialLoading && visibleTickets.length === 0 ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i}>
                     <td colSpan={11} className="px-4 py-4">
@@ -660,7 +847,7 @@ export function QueuePage({
                     </td>
                   </tr>
                 ))
-              ) : tickets.length === 0 ? (
+              ) : visibleTickets.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="px-4 py-14 text-center">
                     <div className="mx-auto flex max-w-xs flex-col items-center">
@@ -673,7 +860,7 @@ export function QueuePage({
                   </td>
                 </tr>
               ) : (
-                tickets.map((t, rowIdx) => {
+                visibleTickets.map((t, rowIdx) => {
                   const senderDisp =
                     isAdmin && unmasked && t.sender_display_unmasked
                       ? t.sender_display_unmasked
@@ -683,11 +870,11 @@ export function QueuePage({
                   return (
                     <tr
                       key={t.complaint_id}
-                      className={`h-[54px] transition-colors duration-200 hover:bg-[#F9FAFB] ${
+                      className={`h-[52px] transition-colors duration-200 hover:bg-[#F9FAFB] ${
                         highlightIds.has(t.complaint_id) ? 'anim-row-arrive' : ''
                       } ${isKbdSel ? 'bg-[#EFF6FF]/70 ring-2 ring-inset ring-[#1E3A8A]/40' : ''}`}
                     >
-                      <td className="whitespace-nowrap px-4 py-2.5">
+                      <td className="whitespace-nowrap py-2.5 pl-3.5 pr-2">
                         <button
                           type="button"
                           onClick={() => onSelectTicket(t.complaint_id)}
@@ -696,12 +883,12 @@ export function QueuePage({
                           {t.ticket_code}
                         </button>
                       </td>
-                      <td className="max-w-[185px] truncate px-3 py-2.5 text-[#374151]" title={senderDisp}>
+                      <td className="max-w-[125px] xl:max-w-[155px] truncate px-2.5 py-2.5 text-[#374151]" title={senderDisp}>
                         {senderDisp}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5">
+                      <td className="whitespace-nowrap px-2.5 py-2.5">
                         <span
-                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-semibold ${DEPT_BADGE_CLASSES[t.department] ?? 'border-[#E5E7EB] bg-[#F9FAFB] text-[#111827]'}`}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${DEPT_BADGE_CLASSES[t.department] ?? 'border-[#E5E7EB] bg-[#F9FAFB] text-[#111827]'}`}
                           title={DEPT_LABELS[t.department] ?? t.department}
                         >
                           <span
@@ -712,12 +899,12 @@ export function QueuePage({
                           {t.department_short}
                         </span>
                       </td>
-                      <td className="max-w-[260px] truncate px-3 py-2.5 font-normal text-[#111827]" title={t.masked_subject}>
+                      <td className="max-w-[180px] xl:max-w-[215px] 2xl:max-w-[260px] truncate px-2.5 py-2.5 font-normal text-[#111827]" title={t.masked_subject}>
                         {t.masked_subject}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5">
-                        <span className="inline-flex items-center gap-1.5 text-[#374151]">
-                          <span className="max-w-[140px] truncate" title={t.cluster_label}>
+                      <td className="whitespace-nowrap px-2.5 py-2.5">
+                        <span className="inline-flex items-center gap-1 text-[#374151]">
+                          <span className="max-w-[125px] xl:max-w-[160px] 2xl:max-w-[195px] truncate" title={t.cluster_label}>
                             {t.cluster_label}
                           </span>
                           <span className="rounded-md border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#6B7280]">
@@ -725,32 +912,35 @@ export function QueuePage({
                           </span>
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5">
-                        <span className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold ${PRIORITY_BADGE_CLASSES[t.priority_level] ?? 'border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563]'}`}>
+                      <td className="whitespace-nowrap px-2.5 py-2.5">
+                        <span className={`inline-flex whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-semibold ${PRIORITY_BADGE_CLASSES[t.priority_level] ?? 'border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563]'}`}>
                           {PRIORITY_LABELS[t.priority_level] ?? t.priority_level}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5">{renderSlaChip(t, nowMs)}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5">
-                        <div className="flex items-center gap-1.5">
+                      <td className="whitespace-nowrap px-2.5 py-2.5">{renderSlaChip(t, nowMs)}</td>
+                      <td className="whitespace-nowrap px-2.5 py-2.5">
+                        <div className="flex items-center gap-1.5 whitespace-nowrap">
                           <span className="font-mono font-semibold tabular-nums text-[#111827]">
                             {Math.round(t.routing_confidence * 100)}%
                           </span>
-                          <span className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold ${modeBadge(t.routing_mode)}`}>
-                            {t.routing_mode}
+                          <span
+                            title={t.routing_mode}
+                            className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold ${modeBadge(t.routing_mode)}`}
+                          >
+                            {compactRoutingMode(t.routing_mode)}
                           </span>
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5">
-                        <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadge(t.ticket_status)}`}>
+                      <td className="whitespace-nowrap px-2.5 py-2.5">
+                        <span className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusBadge(t.ticket_status)}`}>
                           {t.ticket_status}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-[11px] tabular-nums text-[#9CA3AF]" title={formatIstTimestamp(t.received_at)}>
+                      <td className="whitespace-nowrap px-2.5 py-2.5 text-[11px] tabular-nums text-[#9CA3AF]" title={formatIstTimestamp(t.received_at)}>
                         {formatRelativeTime(t.received_at)}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5">
-                        <div className="flex items-center justify-end gap-1">
+                      <td className="whitespace-nowrap py-2.5 pl-2 pr-3.5">
+                        <div className="flex items-center justify-end gap-0.5">
                           <button
                             type="button"
                             title="Inspect"

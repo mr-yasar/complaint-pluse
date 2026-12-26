@@ -27,6 +27,7 @@ from api.crypto_vault import (
     safe_decrypt_sender,
 )
 from api.resilience import aggregate_ttl_cache, bridge_circuit_breaker
+from api.text_normalizer import normalize_complaint
 from api.security import (
     backfill_missing_audit_hashes,
     compute_audit_row_hash,
@@ -1051,11 +1052,21 @@ def analyze_enterprise_email(
     """Full 6-department CPU analysis with REAL per-stage perf_counter() timings."""
     t_total0 = time.perf_counter()
 
-    # Stage 1: Adversarial XSS sanitization + prompt-injection detection + PII masking
+    # Stage 1: Adversarial XSS sanitization + Dual-Check prompt-injection detection (RAW + NORMALIZED) + PII masking
     t_pii0 = time.perf_counter()
-    adv = detect_and_sanitize_adversarial(subject, body)
-    s_raw = str(adv["sanitized_subject"]).strip()
-    b_raw = str(adv["sanitized_body"]).strip()
+    adv_raw = detect_and_sanitize_adversarial(subject, body)
+    s_raw = str(adv_raw["sanitized_subject"]).strip()
+    b_raw = str(adv_raw["sanitized_body"]).strip()
+    cog_sec = normalize_complaint(s_raw, b_raw)
+    adv_norm = detect_and_sanitize_adversarial(cog_sec["normalized_subject"], cog_sec["normalized_body"])
+    adv = {
+        "sanitized_subject": s_raw,
+        "sanitized_body": b_raw,
+        "injection_detected": bool(adv_raw["injection_detected"] or adv_norm["injection_detected"]),
+        "injection_triggers": list(dict.fromkeys([*adv_raw["injection_triggers"], *adv_norm["injection_triggers"]])),
+        "xss_detected": bool(adv_raw["xss_detected"] or adv_norm["xss_detected"]),
+        "xss_hit_count": int(adv_raw["xss_hit_count"]) + int(adv_norm["xss_hit_count"]),
+    }
     masked_subject, pii_s = mask_text_enterprise(s_raw)
     masked_body, pii_b = mask_text_enterprise(b_raw)
     total_pii = pii_s + pii_b

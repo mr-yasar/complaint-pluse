@@ -9,6 +9,7 @@ import type { NavTab } from './components/AppShell';
 import { CommandPalette } from './components/CommandPalette';
 import { TicketDetailDrawer } from './components/TicketDetailDrawer';
 import { QueuePage } from './pages/QueuePage';
+import type { QueueExternalFilter } from './pages/QueuePage';
 import { SpikesPage } from './pages/SpikesPage';
 import { SopKnowledgeBasePage } from './pages/SopKnowledgeBasePage';
 import { GovernancePage } from './pages/GovernancePage';
@@ -24,7 +25,7 @@ function Workspace() {
   const [ready, setReady] = useState<ReadyStatus | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [loadedTickets, setLoadedTickets] = useState<EnterpriseTicket[]>([]);
-  const [externalFilter, setExternalFilter] = useState<{ dept?: string; prio?: string; status?: string; seq: number } | null>(null);
+  const [externalFilter, setExternalFilter] = useState<QueueExternalFilter | null>(null);
   const [unmaskToggleSeq, setUnmaskToggleSeq] = useState(0);
 
   useEffect(() => {
@@ -33,6 +34,7 @@ function Workspace() {
     setAffectedTicketIds(null);
     setPaletteOpen(false);
     setLoadedTickets([]);
+    setExternalFilter(null);
   }, [officer?.officer_id, isAuthenticated]);
 
   // Global Ctrl+K / Cmd+K Executive Command Palette shortcut
@@ -72,8 +74,41 @@ function Workspace() {
     return () => window.clearInterval(timer);
   }, [isAuthenticated, selectedTicketId]);
 
-  const handleQuickFilter = useCallback((f: { dept?: string; prio?: string; status?: string }) => {
-    setExternalFilter((prev) => ({ ...f, seq: (prev?.seq ?? 0) + 1 }));
+  const navigateToTab = useCallback(
+    (tab: NavTab) => {
+      if (!isAdmin && (tab === 'governance' || tab === 'replay')) {
+        setActiveTab('queue');
+        return;
+      }
+      if (tab !== 'queue') setAffectedTicketIds(null);
+      setActiveTab(tab);
+    },
+    [isAdmin],
+  );
+
+  const handleQuickFilter = useCallback(
+    (f: Omit<QueueExternalFilter, 'seq'>) => {
+      setAffectedTicketIds(null);
+      setActiveTab('queue');
+      setExternalFilter((prev) => ({ ...f, seq: (prev?.seq ?? 0) + 1 }));
+    },
+    [],
+  );
+
+  const handleResetQueue = useCallback(() => {
+    setAffectedTicketIds(null);
+    setSelectedTicketId(null);
+    setActiveTab('queue');
+    setExternalFilter((prev) => ({
+      dept: 'ALL',
+      prio: 'ALL',
+      status: 'ALL',
+      kpiFilter: null,
+      search: '',
+      resetAll: true,
+      scrollTop: true,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
   }, []);
 
   if (!isAuthenticated) {
@@ -86,10 +121,7 @@ function Workspace() {
   return (
     <AppShell
       activeTab={effectiveTab}
-      onSelectTab={(tab) => {
-        if (tab !== 'queue') setAffectedTicketIds(null);
-        setActiveTab(tab);
-      }}
+      onSelectTab={navigateToTab}
       ready={ready}
       onRefresh={() => setRefreshSignal((n) => n + 1)}
       onOpenPalette={() => setPaletteOpen(true)}
@@ -99,6 +131,7 @@ function Workspace() {
           <QueuePage
             refreshSignal={refreshSignal}
             onSelectTicket={setSelectedTicketId}
+            onNavigateTab={navigateToTab}
             filterTicketIds={affectedTicketIds}
             onClearTicketIdsFilter={() => setAffectedTicketIds(null)}
             externalFilter={externalFilter}
@@ -137,12 +170,13 @@ function Workspace() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         tickets={loadedTickets}
-        onNavigate={(tab) => {
-          if (tab !== 'queue') setAffectedTicketIds(null);
-          setActiveTab(tab);
-        }}
+        onNavigate={navigateToTab}
+        onResetQueue={handleResetQueue}
         onQuickFilter={handleQuickFilter}
-        onSelectTicket={setSelectedTicketId}
+        onSelectTicket={(id) => {
+          setActiveTab('queue');
+          setSelectedTicketId(id);
+        }}
         onRefresh={() => setRefreshSignal((n) => n + 1)}
         onToggleUnmask={isAdmin ? () => setUnmaskToggleSeq((s) => s + 1) : undefined}
       />
