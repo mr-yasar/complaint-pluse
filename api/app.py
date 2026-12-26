@@ -59,6 +59,7 @@ from api.schemas import (
 from api.security import (
     check_login_lockout_db,
     clear_failed_logins_db,
+    extract_real_client_ip,
     record_failed_login_db,
     register_active_session,
     revoke_all_user_sessions,
@@ -245,7 +246,9 @@ def create_app(
             state.is_draining = True
             state.admission.shutdown()
             try:
-                run_wal_maintenance(pool.get_writer(), checkpoint_mode="PASSIVE", run_optimize=True)
+                writer_shutdown = pool.get_writer()
+                writer_shutdown.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                run_wal_maintenance(writer_shutdown, checkpoint_mode="TRUNCATE", run_optimize=True)
             except Exception as exc:
                 logger.log_exception("shutdown_wal_maintenance_error", exc)
             pool.close_all()
@@ -276,6 +279,7 @@ def create_app(
     @app.get("/health", response_model=HealthResponse)
     @app.get("/api/health", response_model=HealthResponse)
     @app.get("/api/v1/health", response_model=HealthResponse)
+    @app.get("/api/health/live", response_model=HealthResponse)
     async def health(request: Request) -> HealthResponse:
         state: AppState = request.app.state.app_state
         rid = getattr(request.state, "request_id", None)
@@ -298,6 +302,7 @@ def create_app(
         )
 
     @app.get("/ready", response_model=ReadinessResponse)
+    @app.get("/api/health/ready", response_model=ReadinessResponse)
     async def ready(request: Request, response: Response) -> ReadinessResponse:
         state: AppState = request.app.state.app_state
         rid = getattr(request.state, "request_id", None)
@@ -354,7 +359,8 @@ def create_app(
         state: AppState = request.app.state.app_state
         rid = getattr(request.state, "request_id", None)
         uname = payload.username.strip()
-        client_ip = str(request.client.host if request.client else "unknown")
+        peer_ip = str(request.client.host if request.client else "unknown")
+        client_ip = extract_real_client_ip(peer_ip, request.headers)
 
         spec = OFFICER_BY_USERNAME.get(uname)
         audit_actor = (
@@ -1448,3 +1454,7 @@ def create_app(
                 )
 
     return app
+
+
+# Module-level ASGI entrypoint for `uvicorn api.app:app` (Docker / production)
+app = create_app()

@@ -26,6 +26,7 @@ import type {
   ReadyStatus,
   RecentLogsResponse,
   RegistrySnapshot,
+  ResilienceSnapshot,
   RetrainResponse,
   RevealSenderResponse,
   RollbackResponse,
@@ -795,6 +796,14 @@ export class ComplaintPulseClient {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+  }
+
+  getResilience(signal?: AbortSignal): Promise<CachedResponse<ResilienceSnapshot>> {
+    return this.requestJson<ResilienceSnapshot>('GET', '/api/governance/resilience', { signal });
+  }
+
+  flushCache(): Promise<CachedResponse<{ flushed: boolean; cleared_entries: number }>> {
+    return this.requestJson<{ flushed: boolean; cleared_entries: number }>('POST', '/api/governance/cache/flush');
   }
 }
 

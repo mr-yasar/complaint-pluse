@@ -146,7 +146,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="anim-backdrop-in fixed inset-0 z-[60] flex items-start justify-center bg-slate-950/45 px-4 pt-20 backdrop-blur-[2px]"
+      className="anim-backdrop-in fixed inset-0 z-[60] flex items-start justify-center bg-slate-900/25 px-4 pt-20 backdrop-blur-[3px]"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -155,10 +155,10 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command Palette"
-        className="anim-palette-in w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-2xl backdrop-blur-md"
+        className="anim-palette-in w-full max-w-xl overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xl"
       >
-        <div className="flex items-center gap-2.5 border-b border-slate-200 px-4 py-3">
-          <Search className="h-4 w-4 text-slate-400" aria-hidden="true" />
+        <div className="flex items-center gap-2.5 border-b border-[#E5E7EB] px-4 py-3">
+          <Search className="h-4 w-4 text-[#9CA3AF]" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
@@ -166,16 +166,16 @@ export function CommandPalette({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Jump to #CP- ticket, filter department, or run command…"
-            className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            className="w-full bg-transparent text-sm text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none"
           />
-          <kbd className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+          <kbd className="rounded border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 font-mono text-[10px] text-[#6B7280]">
             ESC
           </kbd>
         </div>
 
         <div className="max-h-96 overflow-y-auto p-2">
           {items.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-slate-500">
+            <div className="px-4 py-8 text-center text-xs text-[#6B7280]">
               No matching commands or tickets.
             </div>
           ) : (
@@ -191,15 +191,15 @@ export function CommandPalette({
                     it.run();
                     onClose();
                   }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left text-xs transition-colors ${
-                    active ? 'bg-sky-600 text-white' : 'text-slate-800 hover:bg-slate-100'
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs transition-colors duration-150 ${
+                    active ? 'bg-[#EFF6FF] text-[#1E3A8A]' : 'text-[#111827] hover:bg-[#F9FAFB]'
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-sky-100' : 'text-slate-400'}`} />
+                    <Icon className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-[#1E3A8A]' : 'text-[#6B7280]'}`} />
                     <span className="truncate font-semibold">{it.label}</span>
                   </span>
-                  <span className={`shrink-0 text-[10px] font-medium ${active ? 'text-sky-100' : 'text-slate-400'}`}>
+                  <span className={`shrink-0 text-[10px] font-medium ${active ? 'text-[#1E3A8A]/80' : 'text-[#9CA3AF]'}`}>
                     {it.hint ?? it.group}
                   </span>
                 </button>
@@ -207,7 +207,7 @@ export function CommandPalette({
             })
           )}
         </div>
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-2 text-[10px] text-slate-500">
+        <div className="flex items-center justify-between border-t border-[#F3F4F6] bg-[#F9FAFB] px-4 py-2 text-[10px] text-[#6B7280]">
           <span>Use ↑/↓ to navigate, Enter to select, Esc to close</span>
           <span className="font-mono">Ctrl+K / ⌘K</span>
         </div>

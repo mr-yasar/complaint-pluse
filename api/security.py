@@ -8,30 +8,93 @@ import hashlib
 import hmac
 import html
 import ipaddress
+import os
 import re
 import sqlite3
 import time
 import unicodedata
 import urllib.parse
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Mapping
 
 from api.crypto_vault import get_audit_hmac_key, get_bridge_hmac_secret
 
 BRIDGE_MAX_SKEW_SECONDS = 60
 IDLE_TIMEOUT_SECONDS = 30 * 60
+SESSION_TOUCH_THROTTLE_SECONDS = 60
 BRUTE_FORCE_MAX_FAILURES = 5
 BRUTE_FORCE_WINDOW_SECONDS = 15 * 60
 BRUTE_FORCE_LOCKOUT_SECONDS = 5 * 60
 
-ALLOWED_BRIDGE_HOSTS: frozenset[tuple[str, int]] = frozenset(
-    {
-        ("127.0.0.1", 8000),
-        ("localhost", 8000),
-        ("127.0.0.1", 8080),
-        ("localhost", 8080),
-    }
+DEFAULT_BRIDGE_ALLOWED_HOSTS = (
+    "127.0.0.1:8000,localhost:8000,127.0.0.1:8080,localhost:8080,"
+    "complaint-pulse:8000,nexoramail:8080,nginx:80,nginx:443"
 )
+DEFAULT_TRUSTED_PROXIES = "127.0.0.1,::1,172.16.0.0/12"
+
+
+def get_allowed_bridge_hosts() -> frozenset[tuple[str, int]]:
+    raw = os.environ.get("CP_BRIDGE_ALLOWED_HOSTS", DEFAULT_BRIDGE_ALLOWED_HOSTS)
+    out: set[tuple[str, int]] = set()
+    for item in raw.split(","):
+        tok = item.strip().lower()
+        if not tok:
+            continue
+        if ":" in tok:
+            h, p_s = tok.rsplit(":", 1)
+            if h and p_s.isdigit():
+                out.add((h, int(p_s)))
+        else:
+            out.add((tok, 80))
+            out.add((tok, 443))
+    return frozenset(out)
+
+
+def _peer_is_trusted_proxy(peer_ip: str) -> bool:
+    raw_proxies = os.environ.get("CP_TRUSTED_PROXIES", DEFAULT_TRUSTED_PROXIES)
+    try:
+        peer_addr = ipaddress.ip_address(peer_ip.strip())
+    except ValueError:
+        return False
+    for entry in raw_proxies.split(","):
+        tok = entry.strip()
+        if not tok:
+            continue
+        try:
+            if "/" in tok:
+                if peer_addr in ipaddress.ip_network(tok, strict=False):
+                    return True
+            else:
+                if peer_addr == ipaddress.ip_address(tok):
+                    return True
+        except ValueError:
+            continue
+    return False
+
+
+def extract_real_client_ip(peer_ip: str | None, headers: Mapping[str, str] | None = None) -> str:
+    """Trust X-Real-IP / X-Forwarded-For ONLY when socket peer IP is in CP_TRUSTED_PROXIES."""
+    raw_peer = str(peer_ip or "unknown").strip() or "unknown"
+    if not headers or not _peer_is_trusted_proxy(raw_peer):
+        return raw_peer
+    lower_hdrs = {str(k).lower(): str(v) for k, v in headers.items()}
+    x_real = lower_hdrs.get("x-real-ip", "").strip()
+    if x_real:
+        try:
+            return str(ipaddress.ip_address(x_real))
+        except ValueError:
+            pass
+    xff = lower_hdrs.get("x-forwarded-for", "").strip()
+    if xff:
+        first_hop = xff.split(",", 1)[0].strip()
+        try:
+            return str(ipaddress.ip_address(first_hop))
+        except ValueError:
+            pass
+    return raw_peer
+
+
+ALLOWED_BRIDGE_HOSTS: frozenset[tuple[str, int]] = get_allowed_bridge_hosts()
 
 ALLOWED_ATTACHMENT_EXTS: frozenset[str] = frozenset(
     {".pdf", ".png", ".jpg", ".jpeg", ".txt", ".log", ".csv", ".json"}
@@ -187,7 +250,7 @@ def validate_bridge_url(url: str) -> str:
         if "SSRF_BLOCKED" in str(exc):
             raise
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    if (host, int(port)) not in ALLOWED_BRIDGE_HOSTS:
+    if (host, int(port)) not in get_allowed_bridge_hosts():
         raise ValueError(f"SSRF_BLOCKED: destination '{host}:{port}' not in bridge allowlist")
     return raw
 
@@ -738,10 +801,12 @@ def check_and_touch_session(
                 (now, str(jti)),
             )
             return False, "SESSION_IDLE_EXPIRED"
-        conn.execute(
-            "UPDATE auth_sessions SET last_seen_at = ? WHERE jti = ?;",
-            (now, str(jti)),
-        )
+        # Throttle last_seen_at DB writes to once per 60s to prevent SQLite lock contention under burst traffic
+        if (now - int(row["last_seen_at"])) >= SESSION_TOUCH_THROTTLE_SECONDS:
+            conn.execute(
+                "UPDATE auth_sessions SET last_seen_at = ? WHERE jti = ?;",
+                (now, str(jti)),
+            )
         return True, "ok"
 
     # Legacy fallback for active_sessions rows created pre-v3.8
@@ -842,17 +907,24 @@ def check_login_lockout_db(
     now = int(time.time()) if now_ts is None else int(now_ts)
     uname = str(username).strip().lower()
     ip = str(client_ip).strip()
-    row = conn.execute(
-        "SELECT locked_until FROM auth_lockouts WHERE username = ? AND client_ip = ?;",
+    # Check BOTH exact (username, ip) AND global per-username ('*') lockout so X-Forwarded-For rotation cannot bypass!
+    rows = conn.execute(
+        "SELECT client_ip, locked_until FROM auth_lockouts WHERE username = ? AND client_ip IN (?, '*');",
         (uname, ip),
-    ).fetchone()
-    if row is None:
-        return False, 0
-    until = int(row["locked_until"])
-    if now >= until:
-        conn.execute("DELETE FROM auth_lockouts WHERE username = ? AND client_ip = ?;", (uname, ip))
-        return False, 0
-    return True, max(1, until - now)
+    ).fetchall()
+    max_rem = 0
+    for row in rows:
+        until = int(row["locked_until"])
+        if now >= until:
+            conn.execute(
+                "DELETE FROM auth_lockouts WHERE username = ? AND client_ip = ?;",
+                (uname, str(row["client_ip"])),
+            )
+        else:
+            max_rem = max(max_rem, until - now)
+    if max_rem > 0:
+        return True, max(1, max_rem)
+    return False, 0
 
 
 def record_failed_login_db(
@@ -874,17 +946,27 @@ def record_failed_login_db(
         "INSERT INTO auth_failed_attempts (username, client_ip, attempted_at) VALUES (?, ?, ?);",
         (uname, ip, now),
     )
-    cnt = int(
+    cnt_ip = int(
         conn.execute(
             "SELECT COUNT(*) FROM auth_failed_attempts WHERE username = ? AND client_ip = ? AND attempted_at >= ?;",
             (uname, ip, cutoff),
         ).fetchone()[0]
     )
-    if cnt >= int(max_failures):
+    cnt_user = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM auth_failed_attempts WHERE username = ? AND attempted_at >= ?;",
+            (uname, cutoff),
+        ).fetchone()[0]
+    )
+    if cnt_ip >= int(max_failures) or cnt_user >= int(max_failures):
         until = now + int(lockout_seconds)
         conn.execute(
             "INSERT OR REPLACE INTO auth_lockouts (username, client_ip, locked_until) VALUES (?, ?, ?);",
             (uname, ip, until),
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO auth_lockouts (username, client_ip, locked_until) VALUES (?, '*', ?);",
+            (uname, until),
         )
         return True, int(lockout_seconds)
     return False, 0
@@ -893,8 +975,8 @@ def record_failed_login_db(
 def clear_failed_logins_db(conn: sqlite3.Connection, username: str, client_ip: str) -> None:
     uname = str(username).strip().lower()
     ip = str(client_ip).strip()
-    conn.execute("DELETE FROM auth_failed_attempts WHERE username = ? AND client_ip = ?;", (uname, ip))
-    conn.execute("DELETE FROM auth_lockouts WHERE username = ? AND client_ip = ?;", (uname, ip))
+    conn.execute("DELETE FROM auth_failed_attempts WHERE username = ?;", (uname,))
+    conn.execute("DELETE FROM auth_lockouts WHERE username = ? AND client_ip IN (?, '*');", (uname, ip))
 
 
 def utc_now_z() -> str:

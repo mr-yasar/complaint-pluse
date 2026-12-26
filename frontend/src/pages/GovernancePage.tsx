@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { ApiError, apiClient } from '../api/client';
 import { useToast } from '../components/ToastProvider';
-import { DEPT_BADGE_CLASSES, DEPT_SHORT } from '../types/api';
+import { DEPT_BADGE_CLASSES, DEPT_DOT_COLORS, DEPT_SHORT } from '../types/api';
 import type {
   ActiveSessionItem,
   AuditVerifyResponse,
@@ -28,6 +28,7 @@ import type {
   GovernanceOverviewResponse,
   OutboundDlqItem,
   RegistrySnapshot,
+  ResilienceSnapshot,
   StructuredAuditEvent,
 } from '../types/api';
 import { formatIstTimestamp } from '../utils/time';
@@ -53,16 +54,16 @@ const EVENT_TYPES = [
 ];
 
 function eventBadge(ev: string): string {
-  if (ev === 'RBAC_BLOCKED' || ev === 'TICKET_DELETED') return 'bg-rose-50 text-rose-700 border-rose-200';
-  if (ev === 'DEPT_OVERRIDDEN' || ev === 'ROLLBACK_EXECUTED') return 'bg-purple-50 text-purple-700 border-purple-200';
-  if (ev === 'LOGIN_SUCCESS' || ev === 'REPLY_APPROVED') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  if (ev === 'TICKET_CLUSTERED') return 'bg-amber-50 text-amber-800 border-amber-200';
-  return 'bg-sky-50 text-sky-700 border-sky-200';
+  if (ev === 'RBAC_BLOCKED' || ev === 'TICKET_DELETED') return 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]';
+  if (ev === 'DEPT_OVERRIDDEN' || ev === 'ROLLBACK_EXECUTED') return 'bg-[#EFF6FF] text-[#1E3A8A] border-[#BFDBFE]';
+  if (ev === 'LOGIN_SUCCESS' || ev === 'REPLY_APPROVED') return 'bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]';
+  if (ev === 'TICKET_CLUSTERED') return 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]';
+  return 'bg-[#F3F4F6] text-[#374151] border-[#E5E7EB]';
 }
 
 function outcomeBadge(out: string): string {
-  if (out === 'BLOCKED' || out === 'FAILED') return 'bg-rose-100 text-rose-800';
-  return 'bg-emerald-100 text-emerald-800';
+  if (out === 'BLOCKED' || out === 'FAILED') return 'bg-[#FEE2E2] text-[#B91C1C]';
+  return 'bg-[#ECFDF5] text-[#065F46]';
 }
 
 export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageProps) {
@@ -75,6 +76,8 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
   // Structured Audit Trail state
   const [auditEvents, setAuditEvents] = useState<StructuredAuditEvent[]>([]);
   const [secPosture, setSecPosture] = useState<EnterpriseSecurityPosture | null>(null);
+  const [resilience, setResilience] = useState<ResilienceSnapshot | null>(null);
+  const [flushBusy, setFlushBusy] = useState(false);
   const [secBusy, setSecBusy] = useState(false);
   const [rotateBusy, setRotateBusy] = useState(false);
   const [activeSessions, setActiveSessions] = useState<ActiveSessionItem[]>([]);
@@ -239,20 +242,37 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
   const loadSecurityConsole = useCallback(async (signal?: AbortSignal) => {
     setSecBusy(true);
     try {
-      const [pRes, sRes] = await Promise.all([
+      const [pRes, sRes, rRes] = await Promise.all([
         apiClient.getSecurityPosture(signal),
         apiClient.listActiveSessions(signal),
+        apiClient.getResilience(signal).catch(() => null),
       ]);
       setSecPosture(
         pRes.data && Array.isArray(pRes.data.controls) ? pRes.data : null,
       );
       setActiveSessions(Array.isArray(sRes.data?.items) ? sRes.data.items : []);
+      if (rRes && rRes.data && rRes.data.circuit_breaker && rRes.data.cache && rRes.data.metrics) {
+        setResilience(rRes.data);
+      }
     } catch {
       // Non-blocking
     } finally {
       setSecBusy(false);
     }
   }, []);
+
+  const handleFlushCache = async () => {
+    setFlushBusy(true);
+    try {
+      const res = await apiClient.flushCache();
+      pushToast('success', 'Cache Flushed', `Cleared ${res.data.cleared_entries} aggregate cache entries.`);
+      await Promise.all([loadSecurityConsole(), loadAuditEvents()]);
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+    } finally {
+      setFlushBusy(false);
+    }
+  };
 
   const handleRotatePiiKey = async () => {
     setRotateBusy(true);
@@ -365,8 +385,8 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">Governance, RBAC &amp; Audit Trail</h1>
-          <p className="text-xs text-slate-500">
+          <h1 className="text-lg font-semibold tracking-[-0.015em] text-[#111827]">Governance, RBAC &amp; Audit Trail</h1>
+          <p className="text-xs text-[#6B7280]">
             Real role login tracking • Cross-role 403 blocks • 7-Signal Drift • One-click override rollback
           </p>
         </div>
@@ -374,7 +394,7 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
           type="button"
           disabled={driftBusy}
           onClick={() => void runLiveDriftEval(false)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white transition-all duration-200 hover:bg-[#1E40AF] disabled:opacity-50"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${driftBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
           {driftBusy ? 'Evaluating Drift…' : 'Re-evaluate Live Drift'}
@@ -397,10 +417,10 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
               className="flex w-full items-center justify-between text-left"
             >
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
                   Active Role Logins (24H)
                 </p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-sky-700">
+                <p className="mt-1.5 text-[28px] font-semibold leading-none tabular-nums text-[#111827]">
                   {overview.active_role_logins_24h}
                 </p>
               </div>
@@ -434,14 +454,14 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <div className="cp-card p-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
               Blocked Access Attempts (RBAC 403)
             </p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-rose-600">
+            <p className={`mt-1.5 text-[28px] font-semibold leading-none tabular-nums ${overview.rbac_blocked_24h > 0 ? 'text-[#B91C1C]' : 'text-[#6B7280]'}`}>
               {overview.rbac_blocked_24h}
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">
+            <p className="mt-1.5 text-xs text-[#6B7280]">
               {overview.rbac_blocked_24h === 0
                 ? '0 = No unauthorized access attempts'
                 : 'Cross-role access blocked and audited'}
@@ -473,137 +493,188 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
             )}
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+          <div className="cp-card p-5">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
               Overrides &amp; Rollbacks (24H)
             </p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-purple-700">
+            <p className={`mt-1.5 text-[28px] font-semibold leading-none tabular-nums ${overview.overrides_and_rollbacks_24h > 0 ? 'text-[#1E3A8A]' : 'text-[#6B7280]'}`}>
               {overview.overrides_and_rollbacks_24h}
             </p>
-            <p className="mt-0.5 text-[11px] text-slate-500">
+            <p className="mt-1.5 text-xs text-[#6B7280]">
               Reassignments, deletions &amp; reverts
             </p>
           </div>
         </section>
       )}
 
-      {/* v3.8 Enterprise Security Posture & Active Sessions Kill-Switch */}
+      {/* v3.8 Enterprise Security Posture (12/12), Resilience & Latency, and Active Sessions Kill-Switch */}
       {secPosture && (
-        <section className="grid grid-cols-1 gap-4 xl:grid-cols-3" data-testid="enterprise-security-console">
-          <div className="xl:col-span-2 rounded-xl border border-emerald-200/80 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    Enterprise Security Posture ({secPosture.controls_passed}/{secPosture.controls_total} Verified • OWASP ASVS L2+)
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Active Key: <span className="font-mono font-semibold text-slate-800">{secPosture.active_pii_kid}</span> •{' '}
-                    100% Encrypted PII ({secPosture.plaintext_pii_rows} plaintext rows) • Triggers: {secPosture.triggers_active ? 'ON' : 'OFF'}
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={secBusy}
-                  onClick={() => void loadSecurityConsole()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3 w-3 ${secBusy ? 'animate-spin' : ''}`} />
-                  Re-Verify Posture
-                </button>
-                <button
-                  type="button"
-                  disabled={rotateBusy}
-                  onClick={() => void handleRotatePiiKey()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-                >
-                  <KeyRound className="h-3 w-3" />
-                  {rotateBusy ? 'Rotating…' : 'Rotate PII Key'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void apiClient.downloadSecurityReport().catch((e: unknown) => pushToast('error', 'EXPORT_FAILED', String(e)))}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
-                >
-                  <Download className="h-3 w-3" />
-                  Export Compliance JSON
-                </button>
-              </div>
-            </div>
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {secPosture.controls.map((c) => (
-                <div
-                  key={c.id}
-                  className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-[11px] ${
-                    c.passed
-                      ? 'border-emerald-100 bg-emerald-50/50 text-emerald-950'
-                      : 'border-rose-200 bg-rose-50 text-rose-900'
-                  }`}
-                >
-                  {c.passed ? (
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                  ) : (
-                    <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" />
-                  )}
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold">{c.title}</div>
-                    <div className="truncate text-[10px] opacity-80">{c.detail}</div>
+        <section className="space-y-4" data-testid="enterprise-security-console">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+            <div className="cp-card xl:col-span-2 p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F3F4F6] pb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-5 w-5 text-[#059669]" />
+                  <div>
+                    <h2 className="text-sm font-semibold tracking-[-0.015em] text-[#111827]">
+                      Enterprise Security Posture ({secPosture.controls_passed}/{secPosture.controls_total} Verified • OWASP ASVS L2+)
+                    </h2>
+                    <p className="text-[11px] text-[#6B7280]">
+                      Active Key: <span className="font-mono font-semibold text-[#111827]">{secPosture.active_pii_kid}</span> •{' '}
+                      100% Encrypted PII ({secPosture.plaintext_pii_rows} plaintext rows) • Triggers: {secPosture.triggers_active ? 'ON' : 'OFF'}
+                    </p>
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  Active Sessions Registry ({activeSessions.length} Active)
-                </h2>
-                <p className="text-[11px] text-slate-500">Persistent server-side kill-switch</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={secBusy}
+                    onClick={() => void loadSecurityConsole()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#111827] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 text-[#6B7280] ${secBusy ? 'animate-spin' : ''}`} />
+                    Re-Verify Posture
+                  </button>
+                  <button
+                    type="button"
+                    disabled={rotateBusy}
+                    onClick={() => void handleRotatePiiKey()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-50"
+                  >
+                    <KeyRound className="h-3 w-3" />
+                    {rotateBusy ? 'Rotating…' : 'Rotate PII Key'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void apiClient.downloadSecurityReport().catch((e: unknown) => pushToast('error', 'EXPORT_FAILED', String(e)))}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#111827] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB]"
+                  >
+                    <Download className="h-3 w-3 text-[#1E3A8A]" />
+                    Export Compliance JSON
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {secPosture.controls.map((c) => (
+                  <div
+                    key={c.id}
+                    className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${
+                      c.passed
+                        ? 'border-[#E5E7EB] bg-[#F9FAFB] text-[#111827]'
+                        : 'border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C]'
+                    }`}
+                  >
+                    {c.passed ? (
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                    ) : (
+                      <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B91C1C]" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold">{c.title}</div>
+                      <div className="truncate text-[10px] text-[#6B7280]">{c.detail}</div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
-            <div className="mt-2.5 max-h-72 overflow-y-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="sticky top-0 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="px-2 py-1.5">User</th>
-                    <th className="px-2 py-1.5">Role</th>
-                    <th className="px-2 py-1.5">Last Active</th>
-                    <th className="px-2 py-1.5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {activeSessions.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="px-2 py-4 text-center text-slate-400">
-                        No active sessions
-                      </td>
-                    </tr>
-                  ) : (
-                    activeSessions.map((s) => (
-                      <tr key={s.jti}>
-                        <td className="px-2 py-1.5 font-mono font-medium text-slate-800">{s.username}</td>
-                        <td className="px-2 py-1.5 text-slate-600">{s.role.replace('ROLE_', '')}</td>
-                        <td className="px-2 py-1.5 text-slate-500">{formatIstTimestamp(s.last_seen_at).slice(11, 19)}</td>
-                        <td className="px-2 py-1.5 text-right">
-                          <button
-                            type="button"
-                            disabled={revokeSessBusy === s.jti}
-                            onClick={() => void handleRevokeSession(s.jti)}
-                            className="rounded border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                          >
-                            {revokeSessBusy === s.jti ? '…' : 'Revoke'}
-                          </button>
-                        </td>
+
+            <div className="flex flex-col gap-4">
+              {resilience && (
+                <div className="cp-card p-5" data-testid="resilience-latency-card">
+                  <div className="flex items-center justify-between gap-2 border-b border-[#F3F4F6] pb-3">
+                    <div>
+                      <h2 className="text-sm font-semibold tracking-[-0.015em] text-[#111827]">
+                        Resilience &amp; Latency
+                      </h2>
+                      <p className="text-[11px] text-[#6B7280]">Circuit breaker, zero-PII cache &amp; p50/p95</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={flushBusy}
+                      onClick={() => void handleFlushCache()}
+                      className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#111827] transition-colors hover:border-[#D1D5DB] hover:bg-[#F9FAFB] disabled:opacity-50"
+                    >
+                      {flushBusy ? 'Flushing…' : 'Flush Cache'}
+                    </button>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-2.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Bridge Breaker</div>
+                      <div className={`mt-1 font-mono text-xs font-semibold ${resilience.circuit_breaker.state === 'CLOSED' ? 'text-[#065F46]' : 'text-[#B91C1C]'}`}>
+                        {resilience.circuit_breaker.state}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-2.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Cache Hit %</div>
+                      <div className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#111827]">
+                        {resilience.cache.hit_rate_percent.toFixed(1)}% ({resilience.cache.entries})
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-2.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">p50 / p95 Latency</div>
+                      <div className="mt-1 font-mono text-xs font-semibold tabular-nums text-[#111827]">
+                        {resilience.metrics.p50_ms.toFixed(1)} / {resilience.metrics.p95_ms.toFixed(1)} ms
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-2.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Pending DLQ</div>
+                      <div className={`mt-1 font-mono text-xs font-semibold tabular-nums ${resilience.dlq_pending > 0 ? 'text-[#B91C1C]' : 'text-[#6B7280]'}`}>
+                        {resilience.dlq_pending}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="cp-card flex-1 p-5">
+                <div className="flex items-center justify-between border-b border-[#F3F4F6] pb-3">
+                  <div>
+                    <h2 className="text-sm font-semibold tracking-[-0.015em] text-[#111827]">
+                      Active Sessions Registry ({activeSessions.length} Active)
+                    </h2>
+                    <p className="text-[11px] text-[#6B7280]">Persistent server-side kill-switch</p>
+                  </div>
+                </div>
+                <div className="mt-2.5 max-h-64 overflow-y-auto">
+                  <table className="w-full text-left text-[11px]">
+                    <thead className="sticky top-0 bg-[#F9FAFB] text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
+                      <tr>
+                        <th className="px-2 py-1.5">User</th>
+                        <th className="px-2 py-1.5">Role</th>
+                        <th className="px-2 py-1.5">Last Active</th>
+                        <th className="px-2 py-1.5 text-right">Action</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody className="divide-y divide-[#F3F4F6]">
+                      {activeSessions.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-2 py-4 text-center text-[#9CA3AF]">
+                            No active sessions
+                          </td>
+                        </tr>
+                      ) : (
+                        activeSessions.map((s) => (
+                          <tr key={s.jti}>
+                            <td className="px-2 py-1.5 font-mono font-medium text-[#111827]">{s.username}</td>
+                            <td className="px-2 py-1.5 text-[#6B7280]">{s.role.replace('ROLE_', '')}</td>
+                            <td className="px-2 py-1.5 tabular-nums text-[#6B7280]">{formatIstTimestamp(s.last_seen_at).slice(11, 19)}</td>
+                            <td className="px-2 py-1.5 text-right">
+                              <button
+                                type="button"
+                                disabled={revokeSessBusy === s.jti}
+                                onClick={() => void handleRevokeSession(s.jti)}
+                                className="rounded border border-[#FECACA] bg-[#FEE2E2] px-2 py-0.5 text-[10px] font-semibold text-[#B91C1C] transition-colors hover:bg-[#FECACA] disabled:opacity-50"
+                              >
+                                {revokeSessBusy === s.jti ? '…' : 'Revoke'}
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -623,10 +694,10 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
             key={id}
             type="button"
             onClick={() => setSubTab(id)}
-            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
               subTab === id
-                ? 'bg-slate-900 text-white'
-                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'bg-[#1E3A8A] text-white'
+                : 'border border-[#E5E7EB] bg-white text-[#374151] hover:border-[#D1D5DB] hover:bg-[#F9FAFB]'
             }`}
           >
             {label}
@@ -769,7 +840,7 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
                             <button
                               type="button"
                               onClick={() => setRollbackTarget(ev)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-800 hover:bg-purple-100"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#1E3A8A] transition-colors hover:border-[#1E3A8A]/40 hover:bg-[#EFF6FF]"
                             >
                               <RotateCcw className="h-3 w-3" />
                               Rollback
@@ -789,20 +860,20 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
           </div>
 
           {/* Phase 3.2: Active-Learning Feedback Memory Governance Card */}
-          <div className="overflow-hidden rounded-xl border border-indigo-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 bg-indigo-50/70 px-4 py-3">
+          <div className="cp-card overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F9FAFB] px-4 py-3">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wide text-indigo-950">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#111827]">
                   Active-Learning Feedback Memory ({feedbackMem.length} learned patterns)
                 </h3>
-                <p className="text-[11px] text-indigo-800">
+                <p className="text-[11px] text-[#6B7280]">
                   Deduplicated, conflict-safe patterns learned from Admin overrides of quarantined / gray-zone tickets.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void loadFeedbackMemory()}
-                className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-50"
+                className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB]"
               >
                 Refresh
               </button>
@@ -833,12 +904,17 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
                           {m.preview}
                         </td>
                         <td className="px-3.5 py-2.5 whitespace-nowrap">
-                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${DEPT_BADGE_CLASSES[m.target_department] ?? 'bg-slate-100 text-slate-700'}`}>
+                          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${DEPT_BADGE_CLASSES[m.target_department] ?? 'border-[#E5E7EB] bg-[#F9FAFB] text-[#111827]'}`}>
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: DEPT_DOT_COLORS[m.target_department] ?? '#6B7280' }}
+                              aria-hidden="true"
+                            />
                             {DEPT_SHORT[m.target_department] ?? m.target_department}
                           </span>
                         </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap text-slate-700">{m.approved_by}</td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-sky-700">{m.source_ticket_id || '—'}</td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap text-[#374151]">{m.approved_by}</td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[#1E3A8A]">{m.source_ticket_id || '—'}</td>
                         <td className="px-3.5 py-2.5 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
                           {formatIstTimestamp(m.updated_at || m.created_at)}
                         </td>
@@ -868,8 +944,8 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
         <section className="space-y-4">
           {latestDrift && (
             <div className="grid gap-3 md:grid-cols-4">
-              <div className="rounded-xl border border-sky-200 bg-sky-50 p-4">
-                <div className="text-[10px] font-bold uppercase text-sky-700">Overall Verdict</div>
+              <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-4">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[#1E3A8A]">Overall Verdict</div>
                 <div className="mt-1 font-mono text-sm font-bold text-slate-900">
                   {latestDrift.overall_status}
                 </div>
@@ -1022,7 +1098,7 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
                         type="button"
                         disabled={retryBusyId === entry.id}
                         onClick={() => void handleRetryOutboundDlq(entry.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-50"
                       >
                         <RefreshCw className={`h-3 w-3 ${retryBusyId === entry.id ? 'animate-spin' : ''}`} />
                         {retryBusyId === entry.id ? 'Retrying…' : 'Retry Delivery'}
@@ -1038,7 +1114,7 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
             <button
               type="button"
               onClick={() => void handleReplayDlq()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               Retry Failed Batch
@@ -1081,8 +1157,8 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
           <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-purple-800">
-                <RotateCcw className="h-4 w-4" />
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[#111827]">
+                <RotateCcw className="h-4 w-4 text-[#1E3A8A]" />
                 Confirm Override Rollback
               </h3>
               <button type="button" onClick={() => setRollbackTarget(null)}>
@@ -1102,7 +1178,7 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
                 type="button"
                 disabled={rollbackBusy}
                 onClick={() => void handleConfirmRollback()}
-                className="rounded-lg bg-purple-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-purple-800 disabled:opacity-50"
+                className="rounded-lg bg-[#1E3A8A] px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-50"
               >
                 {rollbackBusy ? 'Rolling Back…' : 'Rollback Override'}
               </button>

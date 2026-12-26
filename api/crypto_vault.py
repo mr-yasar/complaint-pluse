@@ -76,12 +76,20 @@ def _generate_default_vault() -> dict[str, Any]:
     }
 
 
-def _load_or_init_vault(*, force_reload: bool = False) -> dict[str, Any]:
+def _load_or_init_vault(*, force_reload: bool = False, read_only: bool = False) -> dict[str, Any]:
     global _CACHED_VAULT
     with _VAULT_LOCK:
         if _CACHED_VAULT is not None and not force_reload:
             return _CACHED_VAULT
         vault: dict[str, Any] | None = None
+        if read_only and not VAULT_FILE_PATH.is_file():
+            # Wait briefly for :8000 primary initializer to finish atomic write (zero split-brain)
+            import time as _t
+
+            for _ in range(25):
+                if VAULT_FILE_PATH.is_file():
+                    break
+                _t.sleep(0.2)
         if VAULT_FILE_PATH.is_file():
             try:
                 loaded = json.loads(VAULT_FILE_PATH.read_text(encoding="utf-8"))
@@ -89,6 +97,13 @@ def _load_or_init_vault(*, force_reload: bool = False) -> dict[str, Any]:
                     vault = loaded
             except Exception:
                 vault = None
+        if read_only:
+            if vault is None:
+                raise RuntimeError(
+                    f"Secrets vault {VAULT_FILE_PATH} not initialized yet; start Complaint Pulse (:8000) or set env secrets."
+                )
+            _CACHED_VAULT = vault
+            return vault
         dirty = False
         if vault is None:
             vault = _generate_default_vault()
@@ -150,12 +165,12 @@ def get_audit_hmac_key() -> bytes:
     return base64.b64decode(str(_load_or_init_vault()["audit_hmac_key"]).encode("ascii"))
 
 
-def get_bridge_hmac_secret() -> bytes:
+def get_bridge_hmac_secret(*, read_only: bool = False) -> bytes:
     for env_name in ("CP_BRIDGE_HMAC_SECRET", "NEXORA_BRIDGE_SECRET"):
         val = os.environ.get(env_name, "").strip()
         if val:
             return val.encode("utf-8")
-    return str(_load_or_init_vault()["bridge_hmac_secret"]).encode("utf-8")
+    return str(_load_or_init_vault(read_only=read_only)["bridge_hmac_secret"]).encode("utf-8")
 
 
 def get_blind_index_key() -> bytes:

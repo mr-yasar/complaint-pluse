@@ -222,3 +222,31 @@ data/          SQLite WAL schema/DB, 30-SOP KB v2, splits, blind dual-annotation
 - **Additional Phase 9 & 11 Figures:** [e9_val_vs_locked_test_generalization.png](results/figures/e9_val_vs_locked_test_generalization.png) · [e9_locked_test_calibration_and_risk_coverage.png](results/figures/e9_locked_test_calibration_and_risk_coverage.png) · [e9_step92_iaa_kappa_and_ceiling.png](results/figures/e9_step92_iaa_kappa_and_ceiling.png) · [e10_v2_vs_v1_val_upgrade.png](results/figures/e10_v2_vs_v1_val_upgrade.png)
 - **Thesis Chapter 4 & Viva Defense Kit:** [THESIS_CHAPTER4_FINAL_RESULTS.md](docs/THESIS_CHAPTER4_FINAL_RESULTS.md) · [VIVA_5MIN_DEMO_AND_QA.md](docs/VIVA_5MIN_DEMO_AND_QA.md)
 - **Release Seal & Changelog (`v2.0.0`):** [CHANGELOG.md](CHANGELOG.md) · [verify_release_ready.py](scripts/verify_release_ready.py) · [phase10_release_manifest.json](results/tables/phase10_release_manifest.json) · [phase10_release_summary.md](results/tables/phase10_release_summary.md) · [test_phase10_release_readiness.py](tests/test_phase10_release_readiness.py) · [test_phase10_audit_pass2_fixes.py](tests/test_phase10_audit_pass2_fixes.py)
+
+---
+
+## Deployment & Operations (v3.9)
+
+### Local Windows Dual-Portal Demo (Zero-Docker)
+Launches Complaint Pulse (`:8000`) and NexoraMail (`:8080`), rebuilds `frontend/dist` only if sources changed, and waits for both `/health` probes:
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_all.ps1
+```
+
+### Hardened Docker Compose + Nginx Edge Proxy
+Runs non-root (`UID 10001`), `init: true`, `stop_grace_period: 20s`, `no-new-privileges:true`, `cap_drop: [ALL]`, JSON log rotation (`10m x 3`), internal-only backends (`expose:` only — zero Nginx bypass), persistent SQLite & HuggingFace cache volumes (`cp_data`, `hf_model_cache`), and Nginx edge rate limits (`:80` -> Complaint Pulse, `:8080` -> NexoraMail, `/healthz` -> `200 ok`). Copy `.env.example` to `.env` if customizing public ports or allowlists:
+```bash
+docker compose up -d --build
+```
+
+### Online SQLite Backup, HMAC Verifier & Rolling Retention (`keep=7`)
+Safely snapshots the WAL-active database via SQLite's Online Backup API into `data/.backups/cp_backup_<timestamp>.db`, verifies `PRAGMA integrity_check == ok`, `PRAGMA foreign_key_check == 0`, zero plaintext `@` emails, active immutability triggers, and intact HMAC-SHA256 audit chain, and automatically retains the latest 7 snapshots:
+```powershell
+.venv\Scripts\python.exe scripts/backup_and_verify.py
+```
+
+### Fast Zero-Model DevSecOps CI Gate (`<5s`)
+Runs offline unit checks for zero-ML `crypto_vault` import isolation, AES-256-GCM+AAD + key rotation, Circuit Breaker (`4xx`/`5xx`), zero-PII TTL cache invalidation, SSRF/BiDi/magic-byte/CSV firewalls, NexoraMail ASGI health, untracked secret verification, and tracked-source secret scanning (mirrored in [.github/workflows/ci.yml](.github/workflows/ci.yml)):
+```powershell
+.venv\Scripts\python.exe scripts/verify_ci_unit_security.py
+```

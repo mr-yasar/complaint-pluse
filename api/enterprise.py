@@ -26,6 +26,7 @@ from api.crypto_vault import (
     migrate_encrypt_plaintext_pii,
     safe_decrypt_sender,
 )
+from api.resilience import aggregate_ttl_cache, bridge_circuit_breaker
 from api.security import (
     backfill_missing_audit_hashes,
     compute_audit_row_hash,
@@ -1630,6 +1631,7 @@ def persist_enterprise_ticket(
 
     # Evaluate dual-mode spikes inline right after every ingested ticket
     evaluate_enterprise_spikes(conn, now_iso=now_iso)
+    aggregate_ttl_cache.invalidate_all()
     return {
         "complaint_id": int(complaint_id),
         "ticket_code": tcode,
@@ -2286,7 +2288,9 @@ def soft_delete_enterprise_ticket(
 
 
 def safe_run_enterprise_write(pool_writer: sqlite3.Connection, fn: Any, ops_config: Any, tracker: Any) -> Any:
-    return execute_write_with_retry(pool_writer, fn, config=ops_config, tracker=tracker)
+    res = execute_write_with_retry(pool_writer, fn, config=ops_config, tracker=tracker)
+    aggregate_ttl_cache.invalidate_all()
+    return res
 
 
 CLEAN_STARTER_6_TICKETS: tuple[tuple[str, str, str, str, str], ...] = (
@@ -2561,6 +2565,16 @@ def compute_6dept_drift_report(conn: sqlite3.Connection, embedder: MiniLMEmbedde
     }
 
 
+def get_webmail_base_url() -> str:
+    """Resolve NexoraMail peer base URL from CP_WEBMAIL_URL with safe local 127.0.0.1 fallback."""
+    import os
+
+    raw = os.environ.get("CP_WEBMAIL_URL", "").strip()
+    if raw:
+        return raw.rstrip("/")
+    return "http://127.0.0.1:8080"
+
+
 def dispatch_nexoramail_event(
     *,
     conn: sqlite3.Connection,
@@ -2584,36 +2598,43 @@ def dispatch_nexoramail_event(
     url = validate_bridge_url(
         target_url
         or os.environ.get("NEXORA_WEBMAIL_CALLBACK_URL", "").strip()
-        or "http://127.0.0.1:8080/api/mail/deliver-reply"
+        or f"{get_webmail_base_url()}/api/mail/deliver-reply"
     )
     raw_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     last_err = ""
     delivered = False
     attempts = 0
-    for attempt in range(2):
-        attempts += 1
-        ts_s, nonce_s, sig_s = sign_bridge_payload_v2(raw_bytes)
-        hdrs = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "X-Nexora-Timestamp": ts_s,
-            "X-Nexora-Nonce": nonce_s,
-            "X-Nexora-Signature": sig_s,
-            "X-Bridge-Timestamp": ts_s,
-            "X-Bridge-Nonce": nonce_s,
-            "X-Bridge-Signature": sig_s,
-        }
-        try:
-            with httpx.Client(timeout=5.0) as client:
-                resp = client.post(url, content=raw_bytes, headers=hdrs)
-            if 200 <= resp.status_code < 300:
-                delivered = True
-                break
-            last_err = f"HTTP {resp.status_code}: {resp.text[:180]}"
-        except Exception as exc:
-            last_err = f"{type(exc).__name__}: {str(exc)[:180]}"
-        if attempt == 0:
-            time.sleep(0.4)
+    if not bridge_circuit_breaker.allow_request():
+        last_err = "CircuitBreaker OPEN — fail-fast queued to outbound_dlq"
+    else:
+        for attempt in range(2):
+            attempts += 1
+            ts_s, nonce_s, sig_s = sign_bridge_payload_v2(raw_bytes)
+            hdrs = {
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "X-Nexora-Timestamp": ts_s,
+                "X-Nexora-Nonce": nonce_s,
+                "X-Nexora-Signature": sig_s,
+                "X-Bridge-Timestamp": ts_s,
+                "X-Bridge-Nonce": nonce_s,
+                "X-Bridge-Signature": sig_s,
+            }
+            try:
+                with httpx.Client(timeout=5.0) as client:
+                    resp = client.post(url, content=raw_bytes, headers=hdrs)
+                bridge_circuit_breaker.record_http_status(resp.status_code, resp.text[:180])
+                if 200 <= resp.status_code < 300:
+                    delivered = True
+                    break
+                last_err = f"HTTP {resp.status_code}: {resp.text[:180]}"
+                if 400 <= resp.status_code < 500:
+                    break
+            except Exception as exc:
+                last_err = f"{type(exc).__name__}: {str(exc)[:180]}"
+                bridge_circuit_breaker.record_failure(last_err)
+            if attempt == 0:
+                time.sleep(0.4)
 
     now_iso = utc_now_iso()
     delivery_id = str(payload.get("delivery_id") or "")
@@ -2712,7 +2733,7 @@ def retry_outbound_dlq_entry(
         override_target_url
         or str(row["target_url"] or "").strip()
         or os.environ.get("NEXORA_WEBMAIL_CALLBACK_URL", "").strip()
-        or "http://127.0.0.1:8080/api/mail/deliver-reply"
+        or f"{get_webmail_base_url()}/api/mail/deliver-reply"
     )
     raw_bytes = str(row["payload_json"]).encode("utf-8")
     ts_s, nonce_s, sig_s = sign_bridge_payload_v2(raw_bytes)

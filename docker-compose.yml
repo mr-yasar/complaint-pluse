@@ -1,0 +1,122 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  complaint-pulse:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cp_backend
+    init: true
+    stop_grace_period: 20s
+    restart: unless-stopped
+    mem_limit: 2g
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      CP_ENGINE_VERSION: "v2"
+      CP_WEBMAIL_URL: "http://nexoramail:8080"
+      CP_TRUSTED_PROXIES: "127.0.0.1,::1,172.16.0.0/12"
+      CP_ALLOWED_HOSTS: "${CP_ALLOWED_HOSTS:-127.0.0.1,localhost,complaint-pulse,nexoramail,nginx}"
+      CP_BRIDGE_ALLOWED_HOSTS: "${CP_BRIDGE_ALLOWED_HOSTS:-127.0.0.1:8000,localhost:8000,127.0.0.1:8080,localhost:8080,complaint-pulse:8000,nexoramail:8080,nginx:80,nginx:8080}"
+      CP_CORS_ORIGINS: "${CP_CORS_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://localhost:8080}"
+      HF_HOME: "/app/.cache/huggingface"
+      SENTENCE_TRANSFORMERS_HOME: "/app/.cache/huggingface"
+    volumes:
+      - cp_data:/app/data
+      - hf_model_cache:/app/.cache/huggingface
+    expose:
+      - "8000"
+    networks:
+      - cp_internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  nexoramail:
+    build:
+      context: .
+      dockerfile: Dockerfile.webmail
+    container_name: cp_webmail
+    init: true
+    stop_grace_period: 20s
+    restart: unless-stopped
+    mem_limit: 512m
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      complaint-pulse:
+        condition: service_healthy
+    environment:
+      CP_API_URL: "http://complaint-pulse:8000"
+      CP_BRIDGE_ALLOWED_HOSTS: "${CP_BRIDGE_ALLOWED_HOSTS:-127.0.0.1:8000,localhost:8000,127.0.0.1:8080,localhost:8080,complaint-pulse:8000,nexoramail:8080}"
+      NEXORA_MAIL_HOST: "0.0.0.0"
+      NEXORA_MAIL_PORT: "8080"
+    volumes:
+      - cp_data:/app/data
+    expose:
+      - "8080"
+    networks:
+      - cp_internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: cp_nginx
+    init: true
+    stop_grace_period: 20s
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETUID
+      - SETGID
+    depends_on:
+      complaint-pulse:
+        condition: service_healthy
+      nexoramail:
+        condition: service_healthy
+    ports:
+      - "${CP_PUBLIC_PORT:-80}:80"
+      - "${CP_WEBMAIL_PUBLIC_PORT:-8080}:8080"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - cp_internal
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+networks:
+  cp_internal:
+    driver: bridge
+
+volumes:
+  cp_data:
+  hf_model_cache:

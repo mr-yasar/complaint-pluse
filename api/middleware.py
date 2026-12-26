@@ -16,7 +16,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from api.config import APISettings
-from api.security import check_mass_assignment, validate_json_structure
+from api.resilience import runtime_metrics
+from api.security import check_mass_assignment, extract_real_client_ip, validate_json_structure
 from core.observability import correlation_context, scrub_pii_recursive
 
 _SAFE_REQ_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -177,6 +178,10 @@ class AppSecASGIMiddleware:
         self.app = app
         self.settings = settings
         self.rate_limiter = rate_limiter
+        self.bridge_rate_limiter = SlidingWindowRateLimiter(
+            max(360, int(settings.rate_limit_requests) * 2),
+            int(settings.rate_limit_window_seconds),
+        )
         self._allowed_hosts: frozenset[str] = frozenset(settings.allowed_hosts)
         self._allow_any_host: bool = "*" in self._allowed_hosts
 
@@ -273,11 +278,17 @@ class AppSecASGIMiddleware:
             )
             return
 
-        # 2. Rate limiting (skip /health liveness)
+        # 2. Real-IP sliding-window rate limiting (skip /health liveness; higher budget for signed bridge intake)
         rl_remaining: int | None = None
-        if self.settings.enable_rate_limit and path != "/health":
-            client_ip = (scope.get("client") or ("local", 0))[0]
-            allowed, rem, retry_after = self.rate_limiter.allow(str(client_ip))
+        if self.settings.enable_rate_limit and not path.startswith("/health") and not path.startswith("/api/health"):
+            peer_ip = str((scope.get("client") or ("local", 0))[0])
+            hdr_str_map = {k.decode("latin-1"): v for k, v in raw_headers.items()}
+            real_ip = extract_real_client_ip(peer_ip, hdr_str_map)
+            is_bridge_signed = bool(
+                raw_headers.get(b"x-bridge-signature") or raw_headers.get(b"x-nexora-signature")
+            )
+            limiter = self.bridge_rate_limiter if is_bridge_signed else self.rate_limiter
+            allowed, rem, retry_after = limiter.allow(f"{'bridge' if is_bridge_signed else 'ip'}:{real_ip}")
             rl_remaining = rem
             if not allowed:
                 await self._send_json_error(
@@ -313,13 +324,14 @@ class AppSecASGIMiddleware:
                 )
                 return
 
-        # 4. Strict Content-Type guard for mutating API requests
+        # 4. Strict Content-Type CSRF guard for mutating API requests carrying a non-empty body
+        # Empty-body POST routes (logout, reset-clean-starter, cache/flush) are explicitly allowed!
         has_body = (cl_raw is not None and cl_raw.strip() not in ("", "0")) or (
             raw_headers.get(b"transfer-encoding", "").strip() != ""
         )
         if method in ("POST", "PUT", "PATCH") and (path.startswith("/api/v1/") or path.startswith("/api/")) and has_body:
             ct = raw_headers.get(b"content-type", "").split(";", 1)[0].strip().lower()
-            if ct != "application/json":
+            if ct != "application/json" and not ct.startswith("multipart/form-data"):
                 await self._send_json_error(
                     send,
                     status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
@@ -422,8 +434,9 @@ class AppSecASGIMiddleware:
         with correlation_context(request_id):
             await self.app(scope, next_receive, _wrapped_send)
 
+        lat_ms = (time.perf_counter() - t0) * 1000.0
+        runtime_metrics.record(captured_status, lat_ms)
         if app_state is not None and path != "/health":
-            lat_ms = (time.perf_counter() - t0) * 1000.0
             app_state.logger.info(
                 "http_access",
                 method=method,

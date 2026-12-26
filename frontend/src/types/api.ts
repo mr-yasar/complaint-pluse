@@ -45,20 +45,30 @@ export const DEPT_SHORT: Record<string, string> = {
 };
 
 export const DEPT_BADGE_CLASSES: Record<string, string> = {
-  IT_ACCESS: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-  NETWORK: 'bg-cyan-50 text-cyan-800 border-cyan-200',
-  APPLICATION: 'bg-violet-50 text-violet-800 border-violet-200',
-  SECURITY: 'bg-rose-50 text-rose-800 border-rose-200',
-  PAYMENT: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  NON_IT: 'bg-amber-50 text-amber-800 border-amber-200',
-  UNASSIGNED: 'bg-amber-100 text-amber-900 border-amber-400',
+  IT_ACCESS: 'bg-[#F9FAFB] text-[#111827] border-[#E5E7EB]',
+  NETWORK: 'bg-[#F9FAFB] text-[#111827] border-[#E5E7EB]',
+  APPLICATION: 'bg-[#F9FAFB] text-[#111827] border-[#E5E7EB]',
+  SECURITY: 'bg-[#F9FAFB] text-[#111827] border-[#E5E7EB]',
+  PAYMENT: 'bg-[#F9FAFB] text-[#111827] border-[#E5E7EB]',
+  NON_IT: 'bg-[#F9FAFB] text-[#111827] border-[#E5E7EB]',
+  UNASSIGNED: 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]',
+};
+
+export const DEPT_DOT_COLORS: Record<string, string> = {
+  IT_ACCESS: '#1E3A8A',
+  NETWORK: '#475569',
+  APPLICATION: '#4338CA',
+  SECURITY: '#DC2626',
+  PAYMENT: '#059669',
+  NON_IT: '#6B7280',
+  UNASSIGNED: '#D97706',
 };
 
 export const PRIORITY_BADGE_CLASSES: Record<string, string> = {
-  P1: 'bg-red-50 text-red-700 border-red-200',
-  P2: 'bg-orange-50 text-orange-700 border-orange-200',
-  P3: 'bg-amber-50 text-amber-700 border-amber-200',
-  P4: 'bg-slate-100 text-slate-700 border-slate-200',
+  P1: 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]',
+  P2: 'bg-[#FFEDD5] text-[#C2410C] border-[#FED7AA]',
+  P3: 'bg-[#F3F4F6] text-[#4B5563] border-[#E5E7EB]',
+  P4: 'bg-[#F3F4F6] text-[#4B5563] border-[#E5E7EB]',
 };
 
 export const PRIORITY_LABELS: Record<string, string> = {
@@ -911,4 +921,38 @@ export interface RotatePiiKeyResponse {
   rows_reencrypted: number;
   key_count: number;
   rotated_at: string;
+}
+
+export interface ResilienceSnapshot {
+  circuit_breaker: {
+    state: string;
+    failure_threshold: number;
+    cooldown_seconds: number;
+    consecutive_failures: number;
+    total_failures: number;
+    total_short_circuits: number;
+    cooldown_remaining_sec: number;
+    last_error: string;
+  };
+  cache: {
+    entries: number;
+    max_entries: number;
+    ttl_seconds: number;
+    hits: number;
+    misses: number;
+    hit_rate_percent: number;
+    invalidations: number;
+    pii_cached: boolean;
+  };
+  dlq_pending: number;
+  metrics: {
+    total_requests: number;
+    status_4xx: number;
+    status_5xx: number;
+    p50_ms: number;
+    p95_ms: number;
+    sample_window: number;
+    uptime_sec: number;
+  };
+  checked_at_utc: string;
 }

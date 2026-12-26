@@ -1,0 +1,41 @@
+# ==============================================================================
+# NexoraMail v3.9 — Lightweight Hardened Non-Root Dockerfile (:8080)
+# Reads shared HMAC vault in read_only=True mode after complaint-pulse is healthy.
+# ==============================================================================
+
+FROM python:3.11-slim
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    NEXORA_MAIL_HOST=0.0.0.0 \
+    NEXORA_MAIL_PORT=8080
+
+# Minimal OS tooling + ONLY lightweight Python deps imported by webmail_portal + crypto_vault
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir cryptography==51.0.1 uvicorn==0.58.0
+
+# Copy NexoraMail portal and lightweight shared cryptographic/SSRF bridge modules
+COPY webmail_portal.py ./webmail_portal.py
+COPY api/__init__.py ./api/__init__.py
+COPY api/crypto_vault.py ./api/crypto_vault.py
+COPY api/security.py ./api/security.py
+
+# Create dedicated non-root UID 10001 user & pre-chown /app/data BEFORE USER switch
+RUN groupadd --gid 10001 appuser \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin appuser \
+    && mkdir -p /app/data \
+    && chown -R appuser:appuser /app/data
+
+USER appuser
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \
+    CMD curl -fsS http://127.0.0.1:8080/ >/dev/null || exit 1
+
+CMD ["uvicorn", "webmail_portal:app", "--host", "0.0.0.0", "--port", "8080", "--no-server-header"]

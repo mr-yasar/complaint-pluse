@@ -5,6 +5,7 @@ import {
   Clock,
   Eye,
   EyeOff,
+  Inbox,
   RefreshCw,
   Search,
   Trash2,
@@ -15,6 +16,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ToastProvider';
 import {
   DEPT_BADGE_CLASSES,
+  DEPT_DOT_COLORS,
   DEPT_LABELS,
   DEPT_SHORT,
   ENTERPRISE_DEPARTMENTS,
@@ -77,27 +79,27 @@ function renderSlaChip(t: EnterpriseTicket, nowMs: number) {
   const st = String(t.sla_state ?? '').toUpperCase();
   if (st === 'HELD' || String(t.department) === 'UNASSIGNED') {
     return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#92400E]">
         Held
       </span>
     );
   }
   if (st === 'MET' || t.ticket_status.toUpperCase().includes('RESOLVED')) {
     return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#065F46]">
         Met ✓
       </span>
     );
   }
   if (!t.sla_due_at) {
-    return <span className="text-[10px] text-slate-400">—</span>;
+    return <span className="text-[11px] text-[#9CA3AF]">—</span>;
   }
   const dueMs = new Date(t.sla_due_at).getTime();
   const remMin = Math.round((dueMs - nowMs) / 60_000);
   const target = Math.max(1, Number(t.sla_target_minutes ?? 240));
   if (remMin <= 0 || st === 'BREACHED') {
     return (
-      <span className="anim-sla-breach inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+      <span className="anim-sla-breach inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#FECACA] bg-[#FEE2E2] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#B91C1C]">
         <Clock className="h-2.5 w-2.5" aria-hidden="true" />
         Breached
       </span>
@@ -106,14 +108,14 @@ function renderSlaChip(t: EnterpriseTicket, nowMs: number) {
   const label = remMin >= 120 ? `${Math.round(remMin / 60)}h left` : `${remMin}m left`;
   if (remMin <= target * 0.25 || st === 'AT_RISK') {
     return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#92400E]">
         <Clock className="h-2.5 w-2.5" aria-hidden="true" />
         {label}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#065F46]">
       <Clock className="h-2.5 w-2.5" aria-hidden="true" />
       {label}
     </span>
@@ -122,19 +124,20 @@ function renderSlaChip(t: EnterpriseTicket, nowMs: number) {
 
 function statusBadge(st: string): string {
   const low = st.toLowerCase();
-  if (low.includes('security')) return 'bg-rose-100 text-rose-800 border-rose-300';
-  if (low.includes('needs review')) return 'bg-amber-100 text-amber-900 border-amber-400';
-  if (low.includes('approved') || low.includes('resolved')) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  if (low.includes('draft')) return 'bg-sky-50 text-sky-700 border-sky-200';
-  if (low.includes('cluster')) return 'bg-indigo-50 text-indigo-700 border-indigo-200';
-  return 'bg-slate-100 text-slate-700 border-slate-200';
+  if (low.includes('security')) return 'bg-[#FEE2E2] text-[#B91C1C] border-[#FECACA]';
+  if (low.includes('needs review')) return 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]';
+  if (low.includes('approved') || low.includes('resolved')) return 'bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]';
+  if (low.includes('routed')) return 'bg-[#EFF6FF] text-[#1E3A8A] border-[#BFDBFE]';
+  if (low.includes('draft')) return 'bg-[#F3F4F6] text-[#374151] border-[#E5E7EB]';
+  if (low.includes('cluster')) return 'bg-[#EFF6FF] text-[#1E3A8A] border-[#BFDBFE]';
+  return 'bg-[#F3F4F6] text-[#374151] border-[#E5E7EB]';
 }
 
 function modeBadge(mode: string): string {
-  if (mode === 'OOD_QUARANTINED') return 'bg-amber-100 text-amber-900 border-amber-400';
-  if (mode === 'Override' || mode === 'ADMIN_OVERRIDDEN') return 'bg-purple-50 text-purple-700 border-purple-200';
-  if (mode === 'Review' || mode === 'NEEDS_REVIEW') return 'bg-amber-50 text-amber-800 border-amber-200';
-  return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (mode === 'OOD_QUARANTINED') return 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]';
+  if (mode === 'Override' || mode === 'ADMIN_OVERRIDDEN') return 'bg-[#EFF6FF] text-[#1E3A8A] border-[#BFDBFE]';
+  if (mode === 'Review' || mode === 'NEEDS_REVIEW') return 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]';
+  return 'bg-[#F3F4F6] text-[#374151] border-[#E5E7EB]';
 }
 
 function isAbortLikeError(err: unknown): boolean {
@@ -430,50 +433,50 @@ export function QueuePage({
   const animResolved = useCountUp(kpis.resolved_or_approved_today);
 
   return (
-    <div className="space-y-5">
-      {/* Top 5 KPI Strip with subtle lift & count-up */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-transform duration-150 hover:-translate-y-0.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Total Live Emails</p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-slate-900">{animTotalLive}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
+    <div className="space-y-6">
+      {/* Zero-Noise KPI Strip (Smart Alert Rule: 0 stays calm #6B7280) */}
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="cp-card px-6 py-5 transition-colors duration-200">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Total Live Emails</p>
+          <p className="mt-2 text-[28px] font-semibold leading-none tabular-nums text-[#111827]">{animTotalLive}</p>
+          <p className="mt-2 text-xs text-[#6B7280]">
             {totalQuarantined > 0 ? `${totalRouted} routed • ${totalQuarantined} quarantined` : 'Across all 6 departments'}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-transform duration-150 hover:-translate-y-0.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Active Issue Clusters</p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-sky-700">{animClusters}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Semantic MiniLM groups</p>
+        <div className="cp-card px-6 py-5 transition-colors duration-200">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Active Issue Clusters</p>
+          <p className={`mt-2 text-[28px] font-semibold leading-none tabular-nums ${animClusters > 0 ? 'text-[#111827]' : 'text-[#6B7280]'}`}>{animClusters}</p>
+          <p className="mt-2 text-xs text-[#6B7280]">Semantic MiniLM groups</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-transform duration-150 hover:-translate-y-0.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Needs Review / Escalated</p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-amber-600">{animReview}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Review, OOD or Security Hold</p>
+        <div className="cp-card px-6 py-5 transition-colors duration-200">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Needs Review / Escalated</p>
+          <p className={`mt-2 text-[28px] font-semibold leading-none tabular-nums ${animReview > 0 ? 'text-[#B45309]' : 'text-[#6B7280]'}`}>{animReview}</p>
+          <p className="mt-2 text-xs text-[#6B7280]">Review, OOD or Security Hold</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-transform duration-150 hover:-translate-y-0.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Active Spike Alerts</p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-rose-600">{animSpikes}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">3+ burst or Z &gt;= 2.0</p>
+        <div className="cp-card px-6 py-5 transition-colors duration-200">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Active Spike Alerts</p>
+          <p className={`mt-2 text-[28px] font-semibold leading-none tabular-nums ${animSpikes > 0 ? 'text-[#B91C1C]' : 'text-[#6B7280]'}`}>{animSpikes}</p>
+          <p className="mt-2 text-xs text-[#6B7280]">3+ burst or Z &gt;= 2.0</p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-transform duration-150 hover:-translate-y-0.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Resolved / Approved Today</p>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-emerald-600">{animResolved}</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">Human-verified actions</p>
+        <div className="cp-card px-6 py-5 transition-colors duration-200">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">Resolved / Approved Today</p>
+          <p className={`mt-2 text-[28px] font-semibold leading-none tabular-nums ${animResolved > 0 ? 'text-[#065F46]' : 'text-[#6B7280]'}`}>{animResolved}</p>
+          <p className="mt-2 text-xs text-[#6B7280]">Human-verified actions</p>
         </div>
       </section>
 
       {/* Active Spike Jump Banner */}
       {filterTicketIds && filterTicketIds.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FECACA] bg-[#FEE2E2] px-4 py-3 text-xs text-[#B91C1C]">
           <span className="inline-flex items-center gap-2 font-semibold">
-            <AlertTriangle className="h-4 w-4 text-rose-600" aria-hidden="true" />
+            <AlertTriangle className="h-4 w-4 text-[#B91C1C]" aria-hidden="true" />
             Showing {filterTicketIds.length} spike-affected tickets
           </span>
           {onClearTicketIdsFilter && (
             <button
               type="button"
               onClick={onClearTicketIdsFilter}
-              className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+              className="rounded-lg border border-[#FECACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEE2E2]/60"
             >
               Show All Tickets
             </button>
@@ -482,14 +485,16 @@ export function QueuePage({
       )}
 
       {/* Filter Bar */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <section className="cp-card space-y-4 p-4">
         {isAdmin && (
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3">
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-[#F3F4F6] pb-3.5">
             <button
               type="button"
               onClick={() => setDeptFilter('ALL')}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                deptFilter === 'ALL' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
+                deptFilter === 'ALL'
+                  ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
+                  : 'border-[#E5E7EB] bg-white text-[#374151] hover:border-[#D1D5DB] hover:bg-[#F9FAFB]'
               }`}
             >
               All ({totalAll})
@@ -499,8 +504,10 @@ export function QueuePage({
                 key={d}
                 type="button"
                 onClick={() => setDeptFilter(d)}
-                className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  deptFilter === d ? 'bg-sky-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
+                  deptFilter === d
+                    ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
+                    : 'border-[#E5E7EB] bg-white text-[#374151] hover:border-[#D1D5DB] hover:bg-[#F9FAFB]'
                 }`}
               >
                 {DEPT_SHORT[d]} ({byDept[d] ?? 0})
@@ -509,10 +516,10 @@ export function QueuePage({
             <button
               type="button"
               onClick={() => setDeptFilter('UNASSIGNED')}
-              className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
                 deptFilter === 'UNASSIGNED'
-                  ? 'border-amber-600 bg-amber-600 text-white'
-                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
+                  : 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]'
               }`}
             >
               Quarantined / OOD ({totalQuarantined})
@@ -523,7 +530,7 @@ export function QueuePage({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#9CA3AF]" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -531,7 +538,7 @@ export function QueuePage({
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
                 placeholder="Search Ticket ID, Sender, Subject… (/)"
-                className="w-64 rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs focus:border-sky-500 focus:bg-white focus:outline-none sm:w-72"
+                className="w-64 rounded-lg border border-[#E5E7EB] bg-white py-2 pl-8 pr-3 text-xs text-[#111827] placeholder:text-[#9CA3AF] transition-colors focus-visible:border-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]/25 sm:w-72"
               />
             </div>
 
@@ -539,7 +546,7 @@ export function QueuePage({
               aria-label="Filter by priority"
               value={prioFilter}
               onChange={(e) => setPrioFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+              className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-medium text-[#374151] transition-colors hover:border-[#D1D5DB] focus-visible:border-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]/25"
             >
               <option value="ALL">All Priorities</option>
               {PRIORITIES.map((p) => (
@@ -553,7 +560,7 @@ export function QueuePage({
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+              className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-medium text-[#374151] transition-colors hover:border-[#D1D5DB] focus-visible:border-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]/25"
             >
               <option value="ALL">All Statuses</option>
               {STATUSES.map((s) => (
@@ -569,21 +576,21 @@ export function QueuePage({
               <button
                 type="button"
                 onClick={() => setNewArrivalCount(0)}
-                className="whitespace-nowrap rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                className="whitespace-nowrap rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-semibold text-[#1E3A8A] transition-colors hover:bg-[#DBEAFE]"
               >
                 +{newArrivalCount} New Mail
               </button>
             )}
 
             {(syncing || reconnecting) && (
-              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[#E5E7EB] bg-[#F9FAFB] px-2.5 py-0.5 text-[10px] font-semibold text-[#6B7280]">
                 <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
                 {reconnecting ? 'Reconnecting' : 'Syncing…'}
               </span>
             )}
 
             {isAdmin && unmasked && (
-              <span className="whitespace-nowrap rounded-full border border-amber-400 bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-900">
+              <span className="whitespace-nowrap rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[10px] font-semibold text-[#92400E]">
                 PII Unmasked • Audited
               </span>
             )}
@@ -592,10 +599,10 @@ export function QueuePage({
               <button
                 type="button"
                 onClick={toggleAdminUnmask}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all duration-200 ${
                   unmasked
-                    ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]'
+                    : 'border-[#E5E7EB] bg-white text-[#111827] hover:border-[#D1D5DB] hover:bg-[#F9FAFB]'
                 }`}
               >
                 {unmasked ? (
@@ -605,14 +612,14 @@ export function QueuePage({
                   </>
                 ) : (
                   <>
-                    <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    <EyeOff className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
                     Show Original Sender
                   </>
                 )}
               </button>
             )}
 
-            <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-slate-500">
+            <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-[#6B7280]">
               {tickets.length} rows • {queryMs.toFixed(1)} ms
             </span>
           </div>
@@ -620,18 +627,18 @@ export function QueuePage({
       </section>
 
       {errorMsg && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
+        <div role="alert" className="rounded-xl border border-[#FECACA] bg-[#FEE2E2] p-3.5 text-xs font-medium text-[#B91C1C]">
           {errorMsg}
         </div>
       )}
 
-      {/* Single-Line Crisp Master Queue Table */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      {/* Single-Line Crisp Executive Queue Table */}
+      <section className="cp-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1180px] text-left text-xs">
-            <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <thead className="sticky top-0 border-b border-[#E5E7EB] bg-[#F9FAFB] text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
               <tr>
-                <th className="whitespace-nowrap px-3 py-3">Ticket ID</th>
+                <th className="whitespace-nowrap px-4 py-3">Ticket ID</th>
                 <th className="whitespace-nowrap px-3 py-3">Sender (From)</th>
                 <th className="whitespace-nowrap px-3 py-3">Routed To</th>
                 <th className="px-3 py-3">Subject</th>
@@ -641,22 +648,28 @@ export function QueuePage({
                 <th className="whitespace-nowrap px-3 py-3">Routing Conf.</th>
                 <th className="whitespace-nowrap px-3 py-3">Status</th>
                 <th className="whitespace-nowrap px-3 py-3">Received</th>
-                <th className="whitespace-nowrap px-3 py-3 text-right">Actions</th>
+                <th className="whitespace-nowrap px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-[#F3F4F6]">
               {initialLoading && tickets.length === 0 ? (
                 Array.from({ length: 5 }).map((_, i) => (
-                  <tr key={i} className="animate-pulse">
+                  <tr key={i}>
                     <td colSpan={11} className="px-4 py-4">
-                      <div className="h-4 rounded bg-slate-100" />
+                      <div className="cp-shimmer h-4 rounded-md" />
                     </td>
                   </tr>
                 ))
               ) : tickets.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-12 text-center text-sm text-slate-500">
-                    No live tickets match the selected filters.
+                  <td colSpan={11} className="px-4 py-14 text-center">
+                    <div className="mx-auto flex max-w-xs flex-col items-center">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#E5E7EB] bg-[#F9FAFB] text-[#6B7280]">
+                        <Inbox className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <p className="mt-3 text-sm font-semibold text-[#111827]">No matching tickets</p>
+                      <p className="mt-1 text-xs text-[#6B7280]">No live tickets match the selected filters.</p>
+                    </div>
                   </td>
                 </tr>
               ) : (
@@ -666,55 +679,61 @@ export function QueuePage({
                       ? t.sender_display_unmasked
                       : t.sender_masked;
                   const isKbdSel = rowIdx === selectedRowIdx;
+                  const dotColor = DEPT_DOT_COLORS[t.department] ?? '#6B7280';
                   return (
                     <tr
                       key={t.complaint_id}
-                      className={`h-[54px] transition-colors hover:bg-sky-50/50 ${
+                      className={`h-[54px] transition-colors duration-200 hover:bg-[#F9FAFB] ${
                         highlightIds.has(t.complaint_id) ? 'anim-row-arrive' : ''
-                      } ${isKbdSel ? 'ring-2 ring-inset ring-sky-500 bg-sky-50/40' : ''}`}
+                      } ${isKbdSel ? 'bg-[#EFF6FF]/70 ring-2 ring-inset ring-[#1E3A8A]/40' : ''}`}
                     >
-                      <td className="whitespace-nowrap px-3 py-2.5">
+                      <td className="whitespace-nowrap px-4 py-2.5">
                         <button
                           type="button"
                           onClick={() => onSelectTicket(t.complaint_id)}
-                          className="font-mono font-bold text-sky-700 hover:underline"
+                          className="font-mono font-semibold tabular-nums text-[#1E3A8A] hover:underline"
                         >
                           {t.ticket_code}
                         </button>
                       </td>
-                      <td className="max-w-[185px] truncate px-3 py-2.5 text-slate-700" title={senderDisp}>
+                      <td className="max-w-[185px] truncate px-3 py-2.5 text-[#374151]" title={senderDisp}>
                         {senderDisp}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
                         <span
-                          className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${DEPT_BADGE_CLASSES[t.department] ?? 'bg-slate-100 text-slate-700 border-slate-200'}`}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[12px] font-semibold ${DEPT_BADGE_CLASSES[t.department] ?? 'border-[#E5E7EB] bg-[#F9FAFB] text-[#111827]'}`}
                           title={DEPT_LABELS[t.department] ?? t.department}
                         >
+                          <span
+                            className="h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: dotColor }}
+                            aria-hidden="true"
+                          />
                           {t.department_short}
                         </span>
                       </td>
-                      <td className="max-w-[260px] truncate px-3 py-2.5 font-medium text-slate-900" title={t.masked_subject}>
+                      <td className="max-w-[260px] truncate px-3 py-2.5 font-normal text-[#111827]" title={t.masked_subject}>
                         {t.masked_subject}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
-                        <span className="inline-flex items-center gap-1.5 text-slate-700">
+                        <span className="inline-flex items-center gap-1.5 text-[#374151]">
                           <span className="max-w-[140px] truncate" title={t.cluster_label}>
                             {t.cluster_label}
                           </span>
-                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-slate-600">
+                          <span className="rounded-md border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#6B7280]">
                             {t.cluster_size}
                           </span>
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
-                        <span className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-bold ${PRIORITY_BADGE_CLASSES[t.priority_level] ?? 'bg-slate-100 text-slate-700'}`}>
+                        <span className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold ${PRIORITY_BADGE_CLASSES[t.priority_level] ?? 'border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563]'}`}>
                           {PRIORITY_LABELS[t.priority_level] ?? t.priority_level}
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">{renderSlaChip(t, nowMs)}</td>
                       <td className="whitespace-nowrap px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-semibold tabular-nums text-slate-800">
+                          <span className="font-mono font-semibold tabular-nums text-[#111827]">
                             {Math.round(t.routing_confidence * 100)}%
                           </span>
                           <span className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold ${modeBadge(t.routing_mode)}`}>
@@ -723,21 +742,21 @@ export function QueuePage({
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">
-                        <span className={`inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${statusBadge(t.ticket_status)}`}>
+                        <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusBadge(t.ticket_status)}`}>
                           {t.ticket_status}
                         </span>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-[11px] tabular-nums text-slate-500" title={formatIstTimestamp(t.received_at)}>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-[11px] tabular-nums text-[#9CA3AF]" title={formatIstTimestamp(t.received_at)}>
                         {formatRelativeTime(t.received_at)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2.5">
+                      <td className="whitespace-nowrap px-4 py-2.5">
                         <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
                             title="Inspect"
                             aria-label={`Inspect ${t.ticket_code}`}
                             onClick={() => onSelectTicket(t.complaint_id)}
-                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-sky-50 hover:text-sky-700"
+                            className="rounded-full p-1.5 text-[#6B7280] transition-colors duration-200 hover:bg-[#EFF6FF] hover:text-[#1E3A8A]"
                           >
                             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -752,7 +771,7 @@ export function QueuePage({
                                   setReassignDept(String(t.department) === 'UNASSIGNED' ? 'IT_ACCESS' : t.department);
                                   setReassignReason('');
                                 }}
-                                className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                                className="rounded-full p-1.5 text-[#6B7280] transition-colors duration-200 hover:bg-[#EFF6FF] hover:text-[#1E3A8A]"
                               >
                                 <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
@@ -761,7 +780,7 @@ export function QueuePage({
                                 title="Delete"
                                 aria-label={`Delete ${t.ticket_code}`}
                                 onClick={() => setDeleteTarget(t)}
-                                className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
+                                className="rounded-full p-1.5 text-[#6B7280] transition-colors duration-200 hover:bg-[#FEE2E2] hover:text-[#B91C1C]"
                               >
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
@@ -780,23 +799,23 @@ export function QueuePage({
 
       {/* Reassign Department Modal */}
       {reassignTarget && (
-        <div className="anim-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]">
-          <div role="dialog" aria-modal="true" className="anim-palette-in w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
+        <div className="anim-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[3px]">
+          <div role="dialog" aria-modal="true" className="anim-palette-in w-full max-w-md space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Reassign {reassignTarget.ticket_code}</h3>
-              <button type="button" onClick={() => setReassignTarget(null)}>
-                <X className="h-4 w-4 text-slate-500" />
+              <h3 className="text-sm font-semibold text-[#111827]">Reassign {reassignTarget.ticket_code}</h3>
+              <button type="button" onClick={() => setReassignTarget(null)} className="rounded-md p-1 text-[#6B7280] hover:bg-[#F9FAFB]">
+                <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs text-slate-600">
-              Current department: <strong>{DEPT_LABELS[reassignTarget.department]}</strong>. Changes are logged as reversible audit events.
+            <p className="text-xs text-[#6B7280]">
+              Current department: <strong className="text-[#111827]">{DEPT_LABELS[reassignTarget.department]}</strong>. Changes are logged as reversible audit events.
             </p>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-[#374151]">
               New Department
               <select
                 value={reassignDept}
                 onChange={(e) => setReassignDept(e.target.value as Department)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                className="mt-1.5 w-full rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#111827] focus-visible:border-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]/25"
               >
                 {ENTERPRISE_DEPARTMENTS.map((d) => (
                   <option key={d} value={d}>
@@ -805,21 +824,21 @@ export function QueuePage({
                 ))}
               </select>
             </label>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-[#374151]">
               Reason
               <input
                 type="text"
                 value={reassignReason}
                 onChange={(e) => setReassignReason(e.target.value)}
                 placeholder="Explain why this ticket is being reassigned…"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                className="mt-1.5 w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-xs text-[#111827] placeholder:text-[#9CA3AF] focus-visible:border-[#1E3A8A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]/25"
               />
             </label>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setReassignTarget(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setReassignTarget(null)} className="rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB]">
                 Cancel
               </button>
-              <button type="button" disabled={mutating} onClick={() => void handleReassignSubmit()} className="rounded-lg bg-sky-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50">
+              <button type="button" disabled={mutating} onClick={() => void handleReassignSubmit()} className="rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-50">
                 {mutating ? 'Saving…' : 'Confirm Reassign'}
               </button>
             </div>
@@ -829,17 +848,17 @@ export function QueuePage({
 
       {/* Delete Ticket Confirmation Modal */}
       {deleteTarget && (
-        <div className="anim-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px]">
-          <div role="dialog" aria-modal="true" className="anim-palette-in w-full max-w-sm space-y-4 rounded-2xl bg-white p-5 shadow-2xl">
-            <h3 className="text-sm font-bold text-rose-700">Delete Ticket {deleteTarget.ticket_code}?</h3>
-            <p className="text-xs text-slate-600">
-              Removes <strong>&ldquo;{deleteTarget.masked_subject}&rdquo;</strong> from the active queue, updates cluster/spike totals, and writes a permanent audit event.
+        <div className="anim-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[3px]">
+          <div role="dialog" aria-modal="true" className="anim-palette-in w-full max-w-sm space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-6 shadow-2xl">
+            <h3 className="text-sm font-semibold text-[#B91C1C]">Delete Ticket {deleteTarget.ticket_code}?</h3>
+            <p className="text-xs text-[#6B7280]">
+              Removes <strong className="text-[#111827]">&ldquo;{deleteTarget.masked_subject}&rdquo;</strong> from the active queue, updates cluster/spike totals, and writes a permanent audit event.
             </p>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setDeleteTarget(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700">
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] transition-colors hover:bg-[#F9FAFB]">
                 Cancel
               </button>
-              <button type="button" disabled={mutating} onClick={() => void handleDeleteConfirm()} className="rounded-lg bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50">
+              <button type="button" disabled={mutating} onClick={() => void handleDeleteConfirm()} className="rounded-lg bg-[#B91C1C] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-50">
                 {mutating ? 'Deleting…' : 'Confirm Delete'}
               </button>
             </div>

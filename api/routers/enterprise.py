@@ -30,6 +30,7 @@ from api.enterprise import (
     build_v2_intel_dict_from_meta,
     compute_6dept_drift_report,
     compute_ticket_sla_fields,
+    get_webmail_base_url,
     dispatch_nexoramail_event,
     evaluate_enterprise_spikes,
     extract_sender_first_name,
@@ -53,6 +54,11 @@ from api.crypto_vault import (
     safe_decrypt_sender,
     vault_key_source_summary,
 )
+from api.resilience import (
+    aggregate_ttl_cache,
+    bridge_circuit_breaker,
+    runtime_metrics,
+)
 from api.security import (
     check_audit_triggers_active,
     check_xss_payload,
@@ -61,11 +67,12 @@ from api.security import (
     list_active_sessions,
     revoke_session_by_jti,
     sanitize_csv_cell,
+    validate_bridge_url,
     verify_audit_chain,
 )
 from api.state import AppState
 from api.v2_adapter import v2_result_to_pipeline_ticket_result
-from core.db_ops import persist_pipeline_result_atomically
+from core.db_ops import execute_write_with_retry, persist_pipeline_result_atomically
 
 router = APIRouter(tags=["enterprise"])
 
@@ -863,9 +870,21 @@ async def get_enterprise_spikes_summary(
             detail="Access denied: cannot view another department's spikes.",
         )
 
+    cache_dept = (
+        (department.upper() if department and department.upper() != "ALL" else "ALL")
+        if is_admin
+        else str(officer.department)
+    )
+    cache_key = f"spikes_summary:{officer.role}:{cache_dept}"
+    hit, cached_val = aggregate_ttl_cache.get(cache_key)
+    if hit:
+        return cached_val
+
     writer = state.pool.get_writer()
-    # Re-evaluate dual-mode spikes live so newly ingested bursts appear immediately
-    safe_run_enterprise_write(writer, lambda c: evaluate_enterprise_spikes(c), state.ops_config, state.retry_tracker)
+    # Re-evaluate dual-mode spikes live when cache misses (e.g. after any ticket write)
+    execute_write_with_retry(
+        writer, lambda c: evaluate_enterprise_spikes(c), config=state.ops_config, tracker=state.retry_tracker
+    )
 
     reader = state.pool.get_reader()
     if is_admin:
@@ -983,7 +1002,7 @@ async def get_enterprise_spikes_summary(
         for d in ENTERPRISE_DEPTS
     ]
 
-    return {
+    resp_data = {
         "active_spikes": active_spikes,
         "active_spike_count": len(active_spikes),
         "threshold_info": "3+ similar emails / 60 min OR Z-Score >= 2.0",
@@ -991,6 +1010,8 @@ async def get_enterprise_spikes_summary(
         "volume_by_department": volume_by_department,
         "top_clusters": top_clusters[:10],
     }
+    aggregate_ttl_cache.set(cache_key, resp_data)
+    return resp_data
 
 
 @router.get("/api/governance/overview")
@@ -1148,13 +1169,20 @@ async def list_enterprise_sops(
         if is_admin
         else str(officer.department)
     )
+    sop_cache_key = f"sops:{officer.role}:{eff_dept or 'ALL'}"
+    hit_s, cached_s = aggregate_ttl_cache.get(sop_cache_key)
+    if hit_s:
+        return cached_s
+
     kb_path = Path("data/sop_kb_v3_6dept.json")
     if kb_path.is_file():
         data = json.loads(kb_path.read_text(encoding="utf-8"))
         sops = data.get("sops", [])
         if eff_dept:
             sops = [s for s in sops if str(s.get("department", "")).upper() == eff_dept]
-        return {"source": "sop_kb_v3_6dept.json", "count": len(sops), "sops": sops}
+        out = {"source": "sop_kb_v3_6dept.json", "count": len(sops), "sops": sops}
+        aggregate_ttl_cache.set(sop_cache_key, out, ttl_seconds=60.0)
+        return out
 
     flat = []
     for dept, entries in ENTERPRISE_SOPS.items():
@@ -1162,7 +1190,9 @@ async def list_enterprise_sops(
             continue
         for e in entries:
             flat.append({"department": dept, **e})
-    return {"source": "enterprise_sops_builtin", "count": len(flat), "sops": flat}
+    out = {"source": "enterprise_sops_builtin", "count": len(flat), "sops": flat}
+    aggregate_ttl_cache.set(sop_cache_key, out, ttl_seconds=60.0)
+    return out
 
 
 def _load_ticket_for_mutation(
@@ -1901,6 +1931,8 @@ async def reset_clean_starter(
             )
 
         safe_run_enterprise_write(writer, _clear_old, state.ops_config, state.retry_tracker)
+        aggregate_ttl_cache.invalidate_all()
+        bridge_circuit_breaker.reset()
 
         created: list[dict[str, Any]] = []
         run_tag = uuid.uuid4().hex[:6]
@@ -1988,9 +2020,10 @@ async def reset_clean_starter(
             wb_payload = json.dumps({"tickets": created}, ensure_ascii=False).encode("utf-8")
             ts_s, nc_s, sig_s = sign_bridge_payload_v2(wb_payload)
             try:
+                reset_url = validate_bridge_url(f"{get_webmail_base_url()}/api/mail/admin-reset")
                 with httpx.Client(timeout=5.0) as client:
                     rr = client.post(
-                        "http://127.0.0.1:8080/api/mail/admin-reset",
+                        reset_url,
                         content=wb_payload,
                         headers={"Content-Type": "application/json", "X-Nexora-Timestamp": ts_s, "X-Nexora-Nonce": nc_s, "X-Nexora-Signature": sig_s},
                     )
@@ -2104,6 +2137,23 @@ def _build_security_posture(state: AppState) -> dict[str, Any]:
             "passed": True,
             "detail": "SECURITY_HOLD 422 ack lock • Stage 1/2/3/4 defense-in-depth active",
             "meta": {"protected": True},
+        },
+        {
+            "id": "trusted_proxy_and_graceful_wal",
+            "title": "Trusted-Proxy Real-IP, Timing-Safe Login & WAL Shutdown",
+            "passed": True,
+            "detail": "CP_TRUSTED_PROXIES guard • 60s session touch throttle • WAL TRUNCATE checkpoint",
+            "meta": {"session_touch_throttle_sec": 60},
+        },
+        {
+            "id": "resilience_circuit_breaker_and_cache",
+            "title": "Bridge Circuit Breaker, Zero-PII Cache & Runtime Metrics",
+            "passed": bridge_circuit_breaker.state in ("CLOSED", "HALF_OPEN"),
+            "detail": f"Breaker={bridge_circuit_breaker.state} • Cache hit={aggregate_ttl_cache.stats()['hit_rate_percent']}% • p95={runtime_metrics.snapshot()['p95_ms']}ms",
+            "meta": {
+                "circuit_breaker": bridge_circuit_breaker.snapshot(),
+                "cache": aggregate_ttl_cache.stats(),
+            },
         },
     ]
     passed = sum(1 for c in controls if c["passed"])
@@ -2238,3 +2288,63 @@ async def api_security_report(
         media_type="application/json",
         headers={"Content-Disposition": 'attachment; filename="complaint_pulse_security_compliance.json"'},
     )
+
+
+@router.get("/api/governance/resilience")
+@router.get("/api/v1/governance/resilience")
+async def api_governance_resilience(
+    request: Request,
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    state: AppState = request.app.state.app_state
+    reader = state.pool.get_reader()
+    dlq_pending = 0
+    try:
+        dlq_pending = int(
+            reader.execute("SELECT COUNT(*) FROM outbound_dlq WHERE status = 'PENDING';").fetchone()[0]
+        )
+    except Exception:
+        pass
+    return {
+        "circuit_breaker": bridge_circuit_breaker.snapshot(),
+        "cache": aggregate_ttl_cache.stats(),
+        "dlq_pending": dlq_pending,
+        "metrics": runtime_metrics.snapshot(),
+        "checked_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+@router.get("/api/governance/metrics")
+@router.get("/api/v1/governance/metrics")
+async def api_governance_metrics(
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    return runtime_metrics.snapshot()
+
+
+@router.post("/api/governance/cache/flush")
+@router.post("/api/v1/governance/cache/flush")
+async def api_governance_cache_flush(
+    request: Request,
+    admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    state: AppState = request.app.state.app_state
+    actor_name, actor_role = _actor_label(admin)
+    flushed = aggregate_ttl_cache.invalidate_all()
+    safe_run_enterprise_write(
+        state.pool.get_writer(),
+        lambda c: record_audit_event(
+            c,
+            actor_name=actor_name,
+            actor_role=actor_role,
+            event_type="CACHE_FLUSHED",
+            target_id="aggregate_ttl_cache",
+            target_dept="ALL",
+            outcome="SUCCESS",
+            summary=f"{actor_name} flushed non-PII aggregate TTL cache ({flushed} entries cleared)",
+            metadata={"cleared_entries": int(flushed)},
+        ),
+        state.ops_config,
+        state.retry_tracker,
+    )
+    return {"flushed": True, "cleared_entries": int(flushed), "cache": aggregate_ttl_cache.stats()}

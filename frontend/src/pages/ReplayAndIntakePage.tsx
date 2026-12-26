@@ -12,7 +12,7 @@ import {
 import { ApiError, apiClient } from '../api/client';
 import { useToast } from '../components/ToastProvider';
 import { StageLatencyWaterfall } from '../components/SvgCharts';
-import { DEPT_BADGE_CLASSES, DEPT_SHORT, ENTERPRISE_DEPARTMENTS } from '../types/api';
+import { DEPT_BADGE_CLASSES, DEPT_DOT_COLORS, DEPT_SHORT, ENTERPRISE_DEPARTMENTS } from '../types/api';
 import type { IngestionStatusResponse, IntakeEmailResponse } from '../types/api';
 import { formatIstTimestamp } from '../utils/time';
 
@@ -112,8 +112,8 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-bold text-slate-900">Live Ingestion &amp; Diagnostics</h1>
-          <p className="text-xs text-slate-500">
+          <h1 className="text-lg font-semibold tracking-[-0.015em] text-[#111827]">Live Ingestion &amp; Diagnostics</h1>
+          <p className="text-xs text-[#6B7280]">
             Real-time NexoraMail webhook feed monitor, embedding pipeline telemetry &amp; QA simulator
           </p>
         </div>
@@ -121,16 +121,16 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
           <button
             type="button"
             onClick={() => setResetModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#92400E] transition-colors hover:bg-[#FEF3C7]"
           >
             Reset to Clean 6-Dept Starter (6 Tickets)
           </button>
           <button
             type="button"
             onClick={() => void loadStatus()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] transition-all duration-200 hover:border-[#D1D5DB] hover:bg-[#F9FAFB]"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 text-[#6B7280] ${loading ? 'animate-spin' : ''}`} />
             Refresh Feed Status
           </button>
         </div>
@@ -219,8 +219,13 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
             {ENTERPRISE_DEPARTMENTS.map((d) => (
               <span
                 key={d}
-                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${DEPT_BADGE_CLASSES[d] ?? ''}`}
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${DEPT_BADGE_CLASSES[d] ?? ''}`}
               >
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: DEPT_DOT_COLORS[d] ?? '#6B7280' }}
+                  aria-hidden="true"
+                />
                 {DEPT_SHORT[d]}: {status.by_department[d] ?? 0}
               </span>
             ))}
@@ -266,9 +271,14 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
                     type="button"
                     disabled={burstBusy !== null}
                     onClick={() => void handleSimulateBurst(p.preset, p.title)}
-                    className="flex flex-col items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left transition-colors hover:border-sky-400 hover:bg-sky-50 disabled:opacity-50"
+                    className="flex flex-col items-start gap-2 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-4 text-left transition-colors duration-200 hover:border-[#1E3A8A]/40 hover:bg-[#EFF6FF] disabled:opacity-50"
                   >
-                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${DEPT_BADGE_CLASSES[p.department] ?? ''}`}>
+                    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${DEPT_BADGE_CLASSES[p.department] ?? ''}`}>
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: DEPT_DOT_COLORS[p.department] ?? '#6B7280' }}
+                        aria-hidden="true"
+                      />
                       {DEPT_SHORT[p.department] ?? p.department}
                     </span>
                     <span className="text-xs font-bold text-slate-900">
@@ -330,7 +340,7 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
                 type="button"
                 disabled={sendingIntake || !subject.trim() || !body.trim()}
                 onClick={() => void handleManualIntake()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-semibold text-white transition-colors duration-200 hover:bg-[#1E40AF] disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
                 {sendingIntake ? 'Triaging Live…' : 'Send Through Live Pipeline'}
@@ -356,7 +366,7 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
                           <button
                             type="button"
                             onClick={() => onSelectTicket(intakeResult.complaint_id!)}
-                            className="font-mono font-bold text-sky-700 underline decoration-sky-300 hover:text-sky-900"
+                            className="font-mono font-semibold text-[#1E3A8A] underline decoration-[#1E3A8A]/40 hover:text-[#1E40AF]"
                           >
                             {intakeResult.ticket_id ?? `TKT-${intakeResult.complaint_id}`}
                           </button>

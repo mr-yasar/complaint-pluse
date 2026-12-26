@@ -71,7 +71,14 @@ class APISettings:
     hardened: bool = False
     frontend_dist_dir: Path | None = PROJECT_ROOT / "frontend" / "dist"
     serve_frontend: bool = True
-    allowed_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "testserver")
+    allowed_hosts: tuple[str, ...] = (
+        "127.0.0.1",
+        "localhost",
+        "testserver",
+        "complaint-pulse",
+        "nexoramail",
+        "nginx",
+    )
     api_version: str = "1.0.0"
     engine_version: str = "v1"
     v2_models_dir: Path | None = None
@@ -128,7 +135,10 @@ class APISettings:
             "http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:8080,http://localhost:8080",
         )
         origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip())
-        raw_hosts = os.environ.get("CP_ALLOWED_HOSTS", "127.0.0.1,localhost,testserver")
+        raw_hosts = os.environ.get(
+            "CP_ALLOWED_HOSTS",
+            "127.0.0.1,localhost,testserver,complaint-pulse,nexoramail,nginx",
+        )
         hosts = tuple(h.strip().lower() for h in raw_hosts.split(",") if h.strip())
         return cls(
             db_path=Path(os.environ.get("CP_API_DB_PATH", str(PROJECT_ROOT / "data" / "complaint_pulse_live.db"))),

@@ -17,5 +17,6 @@ data/locked_test/*
 frontend/node_modules/
 frontend/dist/
 logs/
+data/.backups/
 data/.secrets.local.json
 data/.secrets.local.json.tmp.*

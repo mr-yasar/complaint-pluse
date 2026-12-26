@@ -1,0 +1,44 @@
+# Version control & local environments
+.git
+.gitignore
+.venv
+venv
+env
+__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Node / Frontend build artifacts (rebuilt cleanly in multi-stage Dockerfile)
+node_modules
+frontend/node_modules
+frontend/dist
+
+# Runtime secrets, SQLite DBs, backups & logs (never bake into images)
+.env
+.env.*
+!.env.example
+data/.secrets.local.json
+data/.secrets.local.json.tmp.*
+data/.backups
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db*
+data/raw
+data/processed
+data/splits
+data/pii_eval
+data/locked_test
+logs
+results/figures
+results/sandbox
+results/v3_6dept_real_eval
+
+# OS / Editor clutter
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

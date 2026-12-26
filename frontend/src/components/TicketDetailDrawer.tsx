@@ -20,6 +20,7 @@ import { CrsScoreBarChart, PriorityScoreGauge } from './SvgCharts';
 import { computeLineDiff, lintOfficerText } from '../utils/securityLint';
 import {
   DEPT_BADGE_CLASSES,
+  DEPT_DOT_COLORS,
   DEPT_LABELS,
   ENTERPRISE_DEPARTMENTS,
   PRIORITY_BADGE_CLASSES,
@@ -546,36 +547,41 @@ export function TicketDetailDrawer({
   const crsData = detail ? extractCrsMap(detail) : null;
 
   return (
-    <div className="anim-backdrop-in fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-[2px]">
+    <div className="anim-backdrop-in fixed inset-0 z-40 flex justify-end bg-slate-900/25 backdrop-blur-[3px]">
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="ticket-drawer-title"
-        className="anim-drawer-in z-50 flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl"
+        className="anim-drawer-in cp-drawer-shadow z-50 flex h-full w-full max-w-3xl flex-col border-l border-[#E5E7EB] bg-white"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] bg-[#0F172A] px-6 py-4 text-white">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 id="ticket-drawer-title" className="text-base font-semibold">
+              <h2 id="ticket-drawer-title" className="text-base font-semibold tracking-[-0.015em]">
                 Ticket #{complaintId}
               </h2>
               {detail && (
                 <>
-                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${DEPT_BADGE_CLASSES[detail.final_dept ?? detail.predicted_dept] ?? 'bg-sky-500/20 text-sky-200 border-sky-400/40'}`}>
+                  <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${DEPT_BADGE_CLASSES[detail.final_dept ?? detail.predicted_dept] ?? 'border-[#E5E7EB] bg-[#F9FAFB] text-[#111827]'}`}>
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: DEPT_DOT_COLORS[detail.final_dept ?? detail.predicted_dept] ?? '#6B7280' }}
+                      aria-hidden="true"
+                    />
                     {DEPT_LABELS[detail.final_dept ?? detail.predicted_dept] ?? (detail.final_dept ?? detail.predicted_dept)}
                   </span>
-                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${PRIORITY_BADGE_CLASSES[detail.priority_level] ?? 'bg-amber-500/20 text-amber-200'}`}>
+                  <span className={`whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold ${PRIORITY_BADGE_CLASSES[detail.priority_level] ?? 'border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563]'}`}>
                     {detail.priority_level}
                   </span>
-                  <span className="rounded-full bg-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-200">
+                  <span className="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-200">
                     {detail.ticket_status}
                   </span>
                 </>
               )}
             </div>
             {detail && (
-              <p className="mt-1 min-w-0 break-words [overflow-wrap:anywhere] text-xs text-slate-300">{detail.masked_subject}</p>
+              <p className="mt-1.5 min-w-0 break-words [overflow-wrap:anywhere] text-xs text-[#CBD5E1]">{detail.masked_subject}</p>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -583,7 +589,7 @@ export function TicketDetailDrawer({
               <button
                 type="button"
                 onClick={() => void handleCopyBrief()}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.08] px-3 py-1.5 text-[11px] font-semibold text-slate-100 transition-colors hover:bg-white/[0.14]"
               >
                 {copiedBrief ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
                 {copiedBrief ? 'Copied ✓' : 'Copy Case Brief'}
@@ -593,15 +599,15 @@ export function TicketDetailDrawer({
               type="button"
               aria-label="Close ticket drawer"
               onClick={requestClose}
-              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+              className="rounded-lg p-1.5 text-[#94A3B8] transition-colors hover:bg-white/[0.08] hover:text-white"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="border-b border-emerald-200 bg-emerald-50 px-5 py-2 text-xs font-medium text-emerald-900">
-          <ShieldCheck className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />
+        <div className="border-b border-[#E5E7EB] bg-[#F9FAFB] px-6 py-2 text-xs font-medium text-[#374151]">
+          <ShieldCheck className="mr-1.5 inline h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
           HITL Safe Mode: Zero auto-send enabled. Every reply draft requires explicit officer approval.
         </div>
 
@@ -633,7 +639,7 @@ export function TicketDetailDrawer({
           </div>
         )}
 
-        <div className="flex-1 min-w-0 space-y-5 overflow-y-auto overflow-x-hidden p-5">
+        <div className="flex-1 min-w-0 space-y-6 overflow-y-auto overflow-x-hidden p-6">
           {loading && <p className="text-sm text-slate-500">Loading masked ticket context…</p>}
 
           {loadError && (
@@ -679,35 +685,35 @@ export function TicketDetailDrawer({
                 const memSim = typeof sig.feedback_memory_sim === 'number' ? sig.feedback_memory_sim : null;
                 const effPct = Math.round(((typeof sig.effective_in_domain_prob === 'number' ? sig.effective_in_domain_prob : senderInfo.inDomainProb) ?? 1) * 100);
                 return (
-                  <section className="min-w-0 space-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                  <section className="min-w-0 space-y-2 rounded-xl border border-[#E5E7EB] bg-white p-4">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                      <span className={`rounded-full border px-2 py-0.5 ${s1 === 'HOLD' ? 'border-rose-300 bg-rose-50 text-rose-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+                      <span className={`rounded-full border px-2.5 py-0.5 ${s1 === 'HOLD' ? 'border-[#FECACA] bg-[#FEE2E2] text-[#B91C1C]' : 'border-[#E5E7EB] bg-[#F9FAFB] text-[#374151]'}`}>
                         S1 Security: {s1 === 'HOLD' ? 'Hold' : 'Clear'}
                       </span>
-                      <span className={`rounded-full border px-2 py-0.5 ${s2 === 'GIBBERISH' ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>
+                      <span className={`rounded-full border px-2.5 py-0.5 ${s2 === 'GIBBERISH' ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]' : 'border-[#E5E7EB] bg-[#F9FAFB] text-[#374151]'}`}>
                         S2 Hygiene: {s2 === 'GIBBERISH' ? 'Gibberish' : 'Clean'}
                       </span>
-                      <span className={`rounded-full border px-2 py-0.5 ${zone === 'ZONE_3_QUARANTINED' ? 'border-amber-400 bg-amber-100 text-amber-900' : zone === 'ZONE_2_GRAY_REVIEW' ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-sky-200 bg-sky-50 text-sky-800'}`}>
+                      <span className={`rounded-full border px-2.5 py-0.5 ${zone === 'ZONE_3_QUARANTINED' ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]' : zone === 'ZONE_2_GRAY_REVIEW' ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]' : 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1E3A8A]'}`}>
                         S3 OOD: {zone === 'ZONE_3_QUARANTINED' ? `Zone 3 Quarantined (${effPct}%)` : zone === 'ZONE_2_GRAY_REVIEW' ? `Zone 2 Gray Review (${effPct}%)` : `Zone 1 In-Domain (${effPct}%)`}
                       </span>
-                      <span className={`rounded-full border px-2 py-0.5 ${zone === 'ZONE_3_QUARANTINED' ? 'border-slate-300 bg-slate-100 text-slate-700' : 'border-indigo-200 bg-indigo-50 text-indigo-800'}`}>
+                      <span className={`rounded-full border px-2.5 py-0.5 ${zone === 'ZONE_3_QUARANTINED' ? 'border-[#E5E7EB] bg-[#F3F4F6] text-[#4B5563]' : 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1E3A8A]'}`}>
                         S4 Routing: {zone === 'ZONE_3_QUARANTINED' ? 'Held' : 'CRS Routed'}
                       </span>
                     </div>
                     {(corrList.length > 0 || winClause || memMatch) && (
                       <div className="flex flex-wrap gap-1.5 text-[10px]">
                         {corrList.slice(0, 6).map((c, idx) => (
-                          <span key={`corr-${idx}`} className="rounded border border-sky-200 bg-sky-50 px-2 py-0.5 font-mono text-sky-900">
+                          <span key={`corr-${idx}`} className="rounded border border-[#E5E7EB] bg-[#F9FAFB] px-2 py-0.5 font-mono text-[#374151]">
                             ML Normalized: {c.from} → {c.to}
                           </span>
                         ))}
                         {winClause && (
-                          <span className="max-w-full break-words [overflow-wrap:anywhere] rounded border border-violet-200 bg-violet-50 px-2 py-0.5 text-violet-900">
+                          <span className="max-w-full break-words [overflow-wrap:anywhere] rounded border border-[#E5E7EB] bg-[#F9FAFB] px-2 py-0.5 text-[#374151]">
                             Matched Clause: &ldquo;{winClause}&rdquo;
                           </span>
                         )}
                         {memMatch && (
-                          <span className="rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-900">
+                          <span className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 font-semibold text-[#065F46]">
                             Learned from Admin Feedback{memSim !== null ? ` (sim: ${memSim.toFixed(2)})` : ''}
                           </span>
                         )}
@@ -804,7 +810,7 @@ export function TicketDetailDrawer({
                             .catch((err) => handleActionError(err, 'Failed to promote ticket.'))
                             .finally(() => setSubmitting(false));
                         }}
-                        className="rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+                        className="rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-50"
                       >
                         Assign to Department
                       </button>
@@ -868,7 +874,7 @@ export function TicketDetailDrawer({
                           type="button"
                           disabled={revealBusy}
                           onClick={() => void handleRevealSender()}
-                          className="rounded border border-sky-300 bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+                          className="rounded-md border border-[#E5E7EB] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1E3A8A] transition-colors hover:border-[#1E3A8A]/40 hover:bg-[#EFF6FF] disabled:opacity-50"
                         >
                           {revealBusy ? 'Revealing…' : 'Reveal Original Sender'}
                         </button>
@@ -890,11 +896,11 @@ export function TicketDetailDrawer({
                 </div>
 
                 {(senderInfo?.attachmentName || senderInfo?.attachmentNotes) && (
-                  <div className="mb-2.5 rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-xs text-indigo-950">
-                    <span className="font-bold">Attachment Reference:</span>{' '}
-                    <span className="font-mono">{senderInfo.attachmentName ?? 'Unnamed attachment'}</span>
+                  <div className="mb-2.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-xs text-[#111827]">
+                    <span className="font-semibold">Attachment Reference:</span>{' '}
+                    <span className="font-mono text-[#1E3A8A]">{senderInfo.attachmentName ?? 'Unnamed attachment'}</span>
                     {senderInfo.attachmentNotes && (
-                      <p className="mt-0.5 text-[11px] text-indigo-800">{senderInfo.attachmentNotes}</p>
+                      <p className="mt-0.5 text-[11px] text-[#6B7280]">{senderInfo.attachmentNotes}</p>
                     )}
                   </div>
                 )}
@@ -942,23 +948,23 @@ export function TicketDetailDrawer({
               {detail.v2_intelligence && (
                 <section
                   data-testid="v2-intelligence-panel"
-                  className="space-y-3 rounded-xl border border-sky-200 bg-sky-50/50 p-4"
+                  className="space-y-3 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-slate-900">
+                    <h3 className="text-sm font-semibold text-[#111827]">
                       v3.7 NLP Explainability &amp; Grounded SOP-RAG
                     </h3>
                     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-                      <span className="rounded-full bg-slate-900 px-2 py-0.5 text-sky-200">
+                      <span className="rounded-full bg-[#0F172A] px-2.5 py-0.5 text-slate-100">
                         {detail.v2_intelligence.gate_decision} (p={detail.v2_intelligence.p_it.toFixed(2)})
                       </span>
                       {detail.v2_intelligence.ood_score !== null && (
-                        <span className="rounded-full border border-slate-300 bg-white px-2 py-0.5 text-slate-700">
+                        <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-0.5 text-[#374151]">
                           OOD={detail.v2_intelligence.ood_score.toFixed(2)}
                         </span>
                       )}
                       {detail.v2_intelligence.novelty_flag && (
-                        <span className="rounded-full bg-amber-600 px-2 py-0.5 font-semibold text-white">
+                        <span className="rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 font-semibold text-[#92400E]">
                           EMERGING_CANDIDATE
                         </span>
                       )}
@@ -966,18 +972,18 @@ export function TicketDetailDrawer({
                   </div>
 
                   <div className="grid gap-3 md:grid-cols-2">
-                    <div className="rounded-lg border border-slate-200 bg-white p-3">
-                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    <div className="rounded-lg border border-[#E5E7EB] bg-white p-3.5">
+                      <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
                         <span>Active Semantic Clustering</span>
                         {detail.v2_intelligence.active_weights && (
-                          <span className="font-mono normal-case text-slate-700">
+                          <span className="font-mono normal-case text-[#374151]">
                             α={detail.v2_intelligence.active_weights.alpha.toFixed(2)} / β=
                             {detail.v2_intelligence.active_weights.beta.toFixed(2)} / γ=
                             {detail.v2_intelligence.active_weights.gamma.toFixed(2)}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 font-mono text-xs text-slate-800">
+                      <p className="mt-1 font-mono text-xs text-[#111827]">
                         {detail.v2_intelligence.matched_subcluster_id ?? 'UNASSIGNED'}
                         {detail.v2_intelligence.nearest_centroid_cos !== null
                           ? ` • cos=${detail.v2_intelligence.nearest_centroid_cos.toFixed(3)}`
@@ -988,7 +994,7 @@ export function TicketDetailDrawer({
                           {detail.v2_intelligence.matched_subcluster_keywords.map((kw, i) => (
                             <span
                               key={`${kw}-${i}`}
-                              className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[10px] text-sky-900"
+                              className="rounded border border-[#E5E7EB] bg-[#F9FAFB] px-1.5 py-0.5 font-mono text-[10px] text-[#374151]"
                             >
                               {kw}
                             </span>
@@ -1055,16 +1061,16 @@ export function TicketDetailDrawer({
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-emerald-200 bg-white p-3">
+                  <div className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold text-slate-900">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold text-[#111827]">
                         <span>Internal Officer Runbook (Grounded SOP-RAG)</span>
-                        <span className="rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 font-sans text-[10px] font-bold text-slate-700">
+                        <span className="rounded-full border border-[#E5E7EB] bg-white px-2 py-0.5 font-sans text-[10px] font-semibold text-[#6B7280]">
                           Internal Only • Hidden from Employee
                         </span>
                       </div>
                       {detail.v2_intelligence.sop_grounding_verified && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-900">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-semibold text-[#065F46]">
                           <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                           {detail.v2_intelligence.sop_id ? `${detail.v2_intelligence.sop_id} • ` : ''}100% Citation Grounded
                         </span>
@@ -1075,7 +1081,7 @@ export function TicketDetailDrawer({
                         {detail.v2_intelligence.sop_citations.map((cit, i) => (
                           <span
                             key={`${cit}-${i}`}
-                            className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] text-emerald-900"
+                            className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#374151]"
                           >
                             [CIT: {cit}]
                           </span>
@@ -1128,30 +1134,30 @@ export function TicketDetailDrawer({
               )}
 
               {detail.draft && (
-                <section className="space-y-3 rounded-xl border border-slate-200 p-4">
+                <section className="space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="text-sm font-semibold text-slate-900">
+                      <h3 className="text-sm font-semibold text-[#111827]">
                         SOP Reply Draft #{detail.draft.draft_id}
                       </h3>
-                      <p className="font-mono text-[11px] text-slate-500">
+                      <p className="font-mono text-[11px] text-[#6B7280]">
                         mode={detail.draft.draft_mode} • sim={detail.draft.similarity_score.toFixed(3)} •{' '}
                         {detail.draft.officer_approved ? 'APPROVED' : 'PENDING_REVIEW'}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-[11px] font-semibold">
+                      <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-0.5 text-[11px] font-semibold">
                         <button
                           type="button"
                           onClick={() => { setEditMode(false); setReplyTab('preview'); }}
-                          className={`rounded-md px-2.5 py-1 transition-colors ${!editMode && replyTab === 'preview' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+                          className={`rounded-md px-2.5 py-1 transition-colors ${!editMode && replyTab === 'preview' ? 'bg-[#1E3A8A] text-white' : 'text-[#6B7280] hover:text-[#111827]'}`}
                         >
                           Employee Preview
                         </button>
                         <button
                           type="button"
                           onClick={() => { setEditMode(true); setReplyTab('edit'); }}
-                          className={`rounded-md px-2.5 py-1 transition-colors ${editMode ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
+                          className={`rounded-md px-2.5 py-1 transition-colors ${editMode ? 'bg-[#1E3A8A] text-white' : 'text-[#6B7280] hover:text-[#111827]'}`}
                         >
                           Edit Draft
                         </button>
@@ -1160,7 +1166,7 @@ export function TicketDetailDrawer({
                         <button
                           type="button"
                           onClick={() => setShowDiff((v) => !v)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#374151] transition-colors hover:bg-[#F9FAFB]"
                         >
                           <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
                           {showDiff ? 'Hide Diff' : 'Diff Preview'}
@@ -1192,10 +1198,10 @@ export function TicketDetailDrawer({
                   )}
 
                   {!editMode ? (
-                    <div className="min-w-0 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
-                      <div className="mb-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-sky-800">
+                    <div className="min-w-0 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-4">
+                      <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
                         <span>Employee Reply Preview (Sent to NexoraMail)</span>
-                        <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-800">Zero Internal Jargon</span>
+                        <span className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[#065F46]">Zero Internal Jargon</span>
                       </div>
                       <pre className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-sm leading-relaxed text-slate-800">
                         {(editedBody || detail.draft.draft_text).replace(/\[\s*CIT\s*:[^\]]*\]\s*/gi, '').replace(/\[\s*SECURITY_HOLD_ESCALATION\s*\]\s*/gi, '')}
@@ -1300,8 +1306,8 @@ export function TicketDetailDrawer({
                       type="button"
                       disabled={submitting || (isSecurityHold && !ackSecurityHold)}
                       onClick={() => void handleApproveAndSend()}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                        sendStage === 'delivered' ? 'bg-emerald-600' : 'bg-emerald-700 hover:bg-emerald-800'
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-white transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${
+                        sendStage === 'delivered' ? 'bg-[#059669]' : 'bg-[#1E3A8A] hover:bg-[#1E40AF]'
                       }`}
                     >
                       {sendStage === 'sending' ? (
@@ -1326,9 +1332,9 @@ export function TicketDetailDrawer({
                           (isSecurityHold && !ackSecurityHold)
                         }
                         onClick={() => void submitDraftDecision('EDIT_AND_APPROVE')}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] transition-all duration-200 hover:border-[#D1D5DB] hover:bg-[#F9FAFB] disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                        <CheckCircle2 className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
                         Save Draft Only
                       </button>
                     )}
@@ -1336,7 +1342,7 @@ export function TicketDetailDrawer({
                       type="button"
                       disabled={submitting || (isSecurityHold && !ackSecurityHold)}
                       onClick={() => void submitDraftDecision('REJECT')}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEE2E2] px-3.5 py-2 text-xs font-semibold text-[#B91C1C] transition-all duration-200 hover:bg-[#FECACA]/70 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <XCircle className="h-4 w-4" aria-hidden="true" />
                       Reject Draft
@@ -1464,7 +1470,7 @@ export function TicketDetailDrawer({
                     type="button"
                     disabled={submitting || !resolutionLint.safe}
                     onClick={() => void submitResolve()}
-                    className="w-full rounded-lg bg-sky-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
+                    className="w-full rounded-lg bg-[#1E3A8A] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#1E40AF] disabled:opacity-50"
                   >
                     Mark Resolved
                   </button>

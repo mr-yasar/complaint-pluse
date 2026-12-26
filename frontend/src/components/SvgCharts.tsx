@@ -1,12 +1,12 @@
 import type { PriorityLevel } from '../types/api';
 
 const DEPT_COLORS: Record<string, string> = {
-  IT_ACCESS: '#0284c7',
-  NETWORK: '#4f46e5',
-  APPLICATION: '#7c3aed',
-  SECURITY: '#e11d48',
+  IT_ACCESS: '#1E3A8A',
+  NETWORK: '#475569',
+  APPLICATION: '#4338CA',
+  SECURITY: '#DC2626',
   PAYMENT: '#059669',
-  NON_IT: '#d97706',
+  NON_IT: '#6B7280',
 };
 
 const DEPT_SHORT_LABELS: Record<string, string> = {
