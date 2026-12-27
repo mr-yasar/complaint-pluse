@@ -460,19 +460,19 @@ HTML_PAGE = r"""<!DOCTYPE html>
 <div class="layout">
   <aside>
     <div class="aside-nav">
-      <button id="nav-compose" class="nav-btn active" onclick="showTab('compose')"><span>Compose Mail</span></button>
-      <button id="nav-sent" class="nav-btn" onclick="showTab('sent')"><span>Sent Complaints</span><span id="sentCnt" class="cnt-badge">0</span></button>
-      <button id="nav-inbox" class="nav-btn" onclick="showTab('inbox')"><span>Support Inbox</span><span id="inboxUnread" class="cnt-badge">0</span></button>
+      <button id="nav-compose" class="nav-btn active" data-action="show-tab" data-tab="compose"><span>Compose Mail</span></button>
+      <button id="nav-sent" class="nav-btn" data-action="show-tab" data-tab="sent"><span>Sent Complaints</span><span id="sentCnt" class="cnt-badge">0</span></button>
+      <button id="nav-inbox" class="nav-btn" data-action="show-tab" data-tab="inbox"><span>Support Inbox</span><span id="inboxUnread" class="cnt-badge">0</span></button>
     </div>
 
     <div class="sec-lbl">6-Dept Demo Presets</div>
     <div class="aside-presets">
-      <button class="preset-btn" onclick="loadPreset('acc')">IT Access • MFA Reset</button>
-      <button class="preset-btn" onclick="loadPreset('net')">Network • VPN Outage</button>
-      <button class="preset-btn" onclick="loadPreset('app')">Application • ERP 502</button>
-      <button class="preset-btn" onclick="loadPreset('sec')">Security • Ransomware</button>
-      <button class="preset-btn" onclick="loadPreset('pay')">Payment • Gateway Failure</button>
-      <button class="preset-btn" onclick="loadPreset('nit')">Non-IT • Broken Chair</button>
+      <button class="preset-btn" data-action="load-preset" data-preset="acc">IT Access • MFA Reset</button>
+      <button class="preset-btn" data-action="load-preset" data-preset="net">Network • VPN Outage</button>
+      <button class="preset-btn" data-action="load-preset" data-preset="app">Application • ERP 502</button>
+      <button class="preset-btn" data-action="load-preset" data-preset="sec">Security • Ransomware</button>
+      <button class="preset-btn" data-action="load-preset" data-preset="pay">Payment • Gateway Failure</button>
+      <button class="preset-btn" data-action="load-preset" data-preset="nit">Non-IT • Broken Chair</button>
     </div>
 
     <div class="aside-footer">
@@ -511,8 +511,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
           </label>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <button class="btn-ghost" onclick="clearCompose()">Clear Form</button>
-          <button id="sendBtn" class="btn-primary" onclick="sendMail()">Send to Support</button>
+          <button class="btn-ghost" data-action="clear-compose">Clear Form</button>
+          <button id="sendBtn" class="btn-primary" data-action="send-mail">Send to Support</button>
         </div>
         <div id="preflightPanel" class="hidden" style="margin-top:12px;border:1px solid #cbd5e1;border-radius:10px;padding:14px;background:#f8fafc;"></div>
         <div id="receiptBox" class="hidden"></div>
@@ -522,7 +522,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <div id="tab-sent" class="card hidden">
       <div class="card-hd">
         <h2>Sent Complaints</h2>
-        <button class="btn-ghost" onclick="loadSent()">Refresh</button>
+        <button class="btn-ghost" data-action="load-sent">Refresh</button>
       </div>
       <div style="overflow-x:auto;">
         <table class="sent-tbl">
@@ -535,18 +535,18 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <div id="tab-inbox" class="card hidden">
       <div class="card-hd">
         <h2>Support Inbox (Auto-Refreshes Every 5s)</h2>
-        <button class="btn-ghost" onclick="loadInbox()">Refresh Inbox</button>
+        <button class="btn-ghost" data-action="load-inbox">Refresh Inbox</button>
       </div>
       <div id="inboxList"></div>
     </div>
   </main>
 </div>
 
-<div id="threadModal" class="drawer-bg hidden" onclick="if(event.target===this) closeThread()">
+<div id="threadModal" class="drawer-bg hidden" data-action="close-thread-bg">
   <div class="drawer">
     <div class="drawer-hd">
       <div style="min-width:0;"><strong id="threadTitle">Ticket Thread</strong><div id="threadSub" style="font-size:11px;color:#94a3b8;margin-top:2px;"></div></div>
-      <button class="btn-ghost" style="padding:4px 10px;flex-shrink:0;" onclick="closeThread()">Close (Esc)</button>
+      <button class="btn-ghost" style="padding:4px 10px;flex-shrink:0;" data-action="close-thread">Close (Esc)</button>
     </div>
     <div id="threadBody" class="drawer-bd"></div>
   </div>
@@ -719,7 +719,7 @@ async function sendMail() {
       box.innerHTML = `<div class="pipe-steps"><span class="pipe-chip warn">✓ Sent</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">✓ HMAC Verified</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">✓ AI Triaged (${escHtml(ms)})</span><span class="pipe-arrow">→</span><span class="pipe-chip warn">⚠ Held for Admin Review</span></div>
       <strong>${escHtml(d.ticket_id)}</strong> &bull; <span class="dept-tag dept-UNASSIGNED">Needs Review • OOD</span>
       <div style="margin-top:6px;">${escHtml(d.quarantine_reason || 'This message appeared unrelated to enterprise support and was held for review.')}</div>
-      <div><button class="btn-amber" onclick="openThread('${escHtml(d.ticket_id)}')">Edit &amp; Resend with More Details</button></div>`;
+      <div><button class="btn-amber" data-action="open-thread" data-ticket="${escHtml(d.ticket_id)}">Edit &amp; Resend with More Details</button></div>`;
       btn.textContent = "Held for Review";
       loadCounts();
     } else {
@@ -760,7 +760,7 @@ async function loadSent() {
   tb.innerHTML = rows.map(m => {
     const stCls = m.status === "HELD FOR REVIEW" ? "st-HELD" : (m.status === "DISMISSED" ? "st-DISMISSED" : ("st-" + m.status));
     return `
-    <tr class="clickable" onclick="openThread('${esc(m.ticket_id)}')">
+    <tr class="clickable" data-action="open-thread" data-ticket="${esc(m.ticket_id)}">
       <td><strong style="color:#1E3A8A;font-family:Consolas,monospace;font-variant-numeric:tabular-nums;">${esc(m.ticket_id)}</strong></td>
       <td><span class="dept-tag dept-${esc(m.routed_department)}">${esc(m.department_label || m.routed_department)}</span></td>
       <td><span class="prio-pill prio-${esc(m.priority)}">${esc(m.priority)}</span></td>
@@ -809,7 +809,7 @@ async function loadInbox() {
   const box = document.getElementById("inboxList");
   if (!items.length) { box.innerHTML = '<div style="padding:36px;text-align:center;color:#94a3b8;font-size:13px;">No support replies received yet.</div>'; return; }
   box.innerHTML = items.map(m => `
-    <div class="inbox-item ${m.is_read ? '' : 'unread'}" onclick="markRead(${m.id}, '${esc(m.ticket_id)}')">
+    <div class="inbox-item ${m.is_read ? '' : 'unread'}" data-action="mark-read" data-id="${m.id}" data-ticket="${esc(m.ticket_id)}">
       ${renderStepper(m.status, false)}
       ${renderReplyCard(m)}
     </div>`).join("");
@@ -833,7 +833,7 @@ async function openThread(ticketId) {
     nodes.push(renderStepper(d.sent.status, isQuar));
     nodes.push(`<div class="timeline">`);
     if (isQuar || d.sent.status === "DISMISSED") {
-      const resendBtn = d.sent.status === "HELD FOR REVIEW" ? `<div><button class="btn-amber" onclick="editAndResend()">Edit &amp; Resend with More Details</button></div>` : "";
+      const resendBtn = d.sent.status === "HELD FOR REVIEW" ? `<div><button class="btn-amber" data-action="edit-resend">Edit &amp; Resend with More Details</button></div>` : "";
       nodes.push(`<div class="tl-item"><span class="tl-dot warn"></span><div class="timeline-card quarantined"><div style="font-weight:700;margin-bottom:4px;">${esc(d.sent.status === "DISMISSED" ? "Dismissed by System Admin" : "Held for Admin Review (Out-of-Domain)")}</div><div>${esc(d.sent.quarantine_reason || "This email did not enter an automated department queue.")}</div>${resendBtn}</div></div>`);
     }
     nodes.push(`<div class="tl-item"><span class="tl-dot"></span><div class="timeline-card"><div style="font-weight:600;margin-bottom:4px;color:#111827;">Complaint Submitted • ${escHtml(fmtIst(d.sent.sent_at))}</div><div style="font-size:11px;color:#6B7280;margin-bottom:6px;">From: ${escHtml(d.sent.sender_name)} (${escHtml(d.sent.sender_email)})</div><div style="font-weight:600;margin-bottom:4px;overflow-wrap:anywhere;word-break:break-word;color:#111827;">${escHtml(d.sent.subject)}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:#374151;">${escHtml(d.sent.body)}</div>${d.sent.attachment_name ? `<div style="margin-top:8px;font-size:11px;color:#1E3A8A;font-family:Consolas,monospace;">Attachment: ${escHtml(d.sent.attachment_name)} ${d.sent.attachment_notes ? '— ' + escHtml(d.sent.attachment_notes) : ''}</div>` : ''}</div></div>`);
@@ -844,7 +844,7 @@ async function openThread(ticketId) {
     const isRes = r.status === "RESOLVED";
     const cls = isRes ? "timeline-card resolved" : "timeline-card reply";
     const dotCls = isRes ? "tl-dot resolved" : "tl-dot";
-    const followBtn = isRes ? `<div><button class="btn-green" onclick="sendFollowUp('${escHtml(ticketId)}')">Need More Help? Send Follow-Up</button></div>` : "";
+    const followBtn = isRes ? `<div><button class="btn-green" data-action="send-followup" data-ticket="${escHtml(ticketId)}">Need More Help? Send Follow-Up</button></div>` : "";
     const banner = isRes ? `<div style="font-weight:800;color:#065f46;margin-bottom:4px;">Resolved ✓</div>` : "";
     nodes.push(`<div class="tl-item"><span class="${dotCls}"></span><div class="${cls}">${banner}<div style="font-weight:700;margin-bottom:4px;">${escHtml(r.status)} • ${escHtml(r.officer_name)} (${escHtml(r.department_label)}) • ${escHtml(fmtIst(r.received_at))}</div><div style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;">${escHtml(cleanEmpText(r.reply_body))}</div>${followBtn}</div></div>`);
   });
@@ -983,6 +983,25 @@ async function confirmPreflight(action) {
   });
 });
 
+document.addEventListener("click", (e) => {
+  const modalBg = e.target && e.target.id === "threadModal" && e.target.dataset.action === "close-thread-bg";
+  if (modalBg) { closeThread(); return; }
+  const el = e.target && e.target.closest ? e.target.closest("[data-action]") : null;
+  if (!el) return;
+  const act = el.dataset.action;
+  if (act === "show-tab") showTab(el.dataset.tab);
+  else if (act === "load-preset") loadPreset(el.dataset.preset);
+  else if (act === "clear-compose") clearCompose();
+  else if (act === "send-mail") sendMail();
+  else if (act === "load-sent") loadSent();
+  else if (act === "load-inbox") loadInbox();
+  else if (act === "close-thread") closeThread();
+  else if (act === "open-thread") openThread(el.dataset.ticket || "");
+  else if (act === "mark-read") markRead(Number(el.dataset.id || 0), el.dataset.ticket || "");
+  else if (act === "edit-resend") editAndResend();
+  else if (act === "send-followup") sendFollowUp(el.dataset.ticket || "");
+});
+
 updateClock(); setInterval(updateClock, 1000);
 checkHealth(); setInterval(checkHealth, 8000);
 loadCounts(); setInterval(() => { loadCounts(); if (!document.getElementById("tab-inbox").classList.contains("hidden")) loadInbox(); }, 5000);
@@ -1009,7 +1028,7 @@ class Handler(BaseHTTPRequestHandler):
         if csp_nonce:
             self.send_header(
                 "Content-Security-Policy",
-                f"default-src 'self'; script-src 'self' 'nonce-{csp_nonce}'; script-src-attr 'unsafe-inline'; "
+                f"default-src 'self'; script-src 'self' 'nonce-{csp_nonce}'; script-src-attr 'none'; "
                 f"style-src 'self' 'nonce-{csp_nonce}' 'unsafe-inline'; img-src 'self' data:; "
                 "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
             )

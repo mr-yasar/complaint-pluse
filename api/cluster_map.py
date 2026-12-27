@@ -13,6 +13,7 @@ Invariants:
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import math
 import sqlite3
@@ -25,16 +26,13 @@ from typing import Any
 import numpy as np
 
 from api.ml_v3.engine import DEPTS_V3
+from api.v51_integrity import ModelIntegrityError
 from core.pii_masker import mask_text
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_NPZ_PATH = ROOT / "results" / "models" / "v5_onnx" / "cluster_map_projector.npz"
 DEFAULT_MANIFEST_PATH = ROOT / "results" / "models" / "v5_onnx" / "cluster_map_manifest.json"
 GOLDEN_ANGLE = 2.399963229728653
-
-
-class ModelIntegrityError(RuntimeError):
-    """Raised when frozen cluster_map_projector.npz SHA-256 fails manifest check."""
 
 
 class FrozenClusterMapProjector:
@@ -46,7 +44,7 @@ class FrozenClusterMapProjector:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         actual_sha = hashlib.sha256(npz_path.read_bytes()).hexdigest()
         expected_sha = str(manifest.get("projector_sha256") or "")
-        if not expected_sha or actual_sha != expected_sha:
+        if not expected_sha or not hmac.compare_digest(actual_sha.lower(), expected_sha.lower()):
             raise ModelIntegrityError(
                 f"SHA-256 mismatch for {npz_path.name}: expected {expected_sha[:12]}..., got {actual_sha[:12]}..."
             )

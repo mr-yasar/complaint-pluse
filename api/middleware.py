@@ -476,7 +476,20 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _val_exc_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        import asyncio
+        import os
+        import time
+
         rid = getattr(request.state, "request_id", "unknown")
+        # Timing-safe 422 floor pacing on anti-oracle pre-flight endpoints!
+        req_path = str(request.url.path or "")
+        if req_path.endswith("/bridge/preflight") or req_path.endswith("/bridge/preflight-deflect"):
+            try:
+                floor_ms = float(os.environ.get("CP_PREFLIGHT_MIN_FLOOR_MS", "25").strip())
+            except Exception:
+                floor_ms = 25.0
+            if floor_ms > 0:
+                await asyncio.sleep(floor_ms / 1000.0)
         # Never echo raw rejected input values (could contain PII)
         fields = [
             ".".join(str(p) for p in err.get("loc", []))

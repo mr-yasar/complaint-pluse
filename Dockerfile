@@ -32,8 +32,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Slim zero-torch runtime dependencies (NO torch, NO sentence-transformers, NO transformers)
-COPY requirements-runtime-onnx.txt ./requirements-runtime-onnx.txt
-RUN pip install --no-cache-dir -r requirements-runtime-onnx.txt "scikit-learn==1.8.0" "joblib==1.6.0"
+ARG CP_REQUIREMENTS_FILE=requirements-runtime-onnx.txt
+COPY requirements-runtime-onnx.txt requirements-runtime-saas.txt ./
+RUN pip install --no-cache-dir -r "${CP_REQUIREMENTS_FILE}" "scikit-learn==1.8.0" "joblib==1.6.0"
 
 # Backend code, SHA-256-manifest-verified ONNX INT8 + engine artifacts, SOP KBs, DB schema
 COPY api ./api

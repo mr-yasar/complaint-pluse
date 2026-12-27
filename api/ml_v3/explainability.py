@@ -66,11 +66,14 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def load_conformal_calibration(path: Path | None = None) -> dict[str, Any]:
+def load_conformal_calibration(path: Path | None = None, *, bypass_cache: bool = False) -> dict[str, Any]:
+    from api.v51_integrity import verify_v51_artifact_sha256
+
     p = path or DEFAULT_CONFORMAL_PATH
     key = str(p.resolve())
-    if key in _CALIB_CACHE:
+    if not bypass_cache and key in _CALIB_CACHE:
         return _CALIB_CACHE[key]
+    verify_v51_artifact_sha256(p, "mondrian_raps_oof.json", bypass_cache=bypass_cache)
     data = json.loads(p.read_text(encoding="utf-8"))
     _CALIB_CACHE[key] = data
     return data
@@ -557,6 +560,19 @@ def explain_ticket_full(
                 "shapley": None,
                 "counterfactual": None,
             }
+
+    # Explicit custom dynamic tenant department guard (preserves UNASSIGNED OOD behavior!)
+    pd_up = str(predicted_dept or "").strip().upper()
+    if pd_up and pd_up not in DEPTS_V3 and pd_up != "UNASSIGNED":
+        return {
+            "mode": "CUSTOM_DEPT_CENTROID_ONLY",
+            "predicted_dept": pd_up,
+            "conformal": None,
+            "top_supporting_spans": [],
+            "top_contrasting_spans": [],
+            "counterfactual": None,
+            "note": "Routed via dynamic tenant centroid embedding; 6-class canonical Mondrian-RAPS calibrator does not apply.",
+        }
 
     cfg = calib or load_conformal_calibration()
     shap = compute_antithetic_crs_shapley(engine, text, target_dept=predicted_dept, calib=cfg)

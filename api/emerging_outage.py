@@ -252,6 +252,7 @@ def detect_emerging_outages(
     # Never select sender_original or sender_masked PII fields!
     meta_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(ticket_enterprise_meta);").fetchall()}
     emb_col_sql = "m.embedding_vec" if "embedding_vec" in meta_cols else "NULL AS embedding_vec"
+    ten_sql = "AND COALESCE(m.tenant_id, 'default') = 'default'" if "tenant_id" in meta_cols else ""
     rows = conn.execute(
         f"""
         SELECT m.complaint_id, m.ticket_code, m.final_dept, m.routing_mode, m.ticket_status,
@@ -260,6 +261,7 @@ def detect_emerging_outages(
         FROM ticket_enterprise_meta m
         JOIN complaints c ON c.complaint_id = m.complaint_id
         WHERE m.is_deleted = 0
+          {ten_sql}
           AND m.final_dept = 'UNASSIGNED'
           AND m.ticket_status NOT IN ('Resolved', 'Closed', 'ROUTED')
           AND m.received_at >= ?

@@ -50,8 +50,44 @@ from api.enterprise import (
     utc_now_iso,
 )
 
-# Throttle background Admin queue-unmask audit events (1 event / 60s / admin jti)
-_UNMASK_AUDIT_THROTTLE: dict[str, float] = {}
+import threading
+from collections import OrderedDict
+
+# Thread-safe bounded TTL throttle for background Admin queue-unmask audit events (1 event / 60s / admin jti)
+_UNMASK_AUDIT_LOCK = threading.Lock()
+_UNMASK_AUDIT_MAX_ENTRIES = 4096
+_UNMASK_AUDIT_THROTTLE: OrderedDict[str, float] = OrderedDict()
+
+
+def _should_log_unmask_audit(throttle_k: str, *, manual_toggle: bool, now_m: float | None = None) -> bool:
+    ts = float(time.monotonic() if now_m is None else now_m)
+    with _UNMASK_AUDIT_LOCK:
+        if len(_UNMASK_AUDIT_THROTTLE) > 512:
+            cutoff = ts - 60.0
+            stale = [k for k, v in _UNMASK_AUDIT_THROTTLE.items() if v <= cutoff]
+            for k in stale:
+                _UNMASK_AUDIT_THROTTLE.pop(k, None)
+        last_log = _UNMASK_AUDIT_THROTTLE.get(throttle_k, 0.0)
+        if manual_toggle or (ts - last_log) >= 60.0:
+            if throttle_k not in _UNMASK_AUDIT_THROTTLE:
+                while len(_UNMASK_AUDIT_THROTTLE) >= _UNMASK_AUDIT_MAX_ENTRIES:
+                    _UNMASK_AUDIT_THROTTLE.popitem(last=False)
+            else:
+                _UNMASK_AUDIT_THROTTLE.move_to_end(throttle_k)
+            _UNMASK_AUDIT_THROTTLE[throttle_k] = ts
+            return True
+        _UNMASK_AUDIT_THROTTLE.move_to_end(throttle_k)
+        return False
+
+
+def _reset_unmask_audit_throttle() -> None:
+    with _UNMASK_AUDIT_LOCK:
+        _UNMASK_AUDIT_THROTTLE.clear()
+
+
+def _unmask_audit_throttle_size() -> int:
+    with _UNMASK_AUDIT_LOCK:
+        return len(_UNMASK_AUDIT_THROTTLE)
 from api.crypto_vault import (
     blind_index_pii,
     count_plaintext_pii_rows,
@@ -350,11 +386,8 @@ def _handle_list_enterprise_tickets(
     # STRICT ZERO OFFICER PII LEAKAGE: ignore unmask=true for ALL non-Admin roles!
     allow_unmask = bool(is_admin and unmask)
     if allow_unmask:
-        now_m = time.monotonic()
         throttle_k = str(officer.jti or officer.officer_id)
-        last_log = _UNMASK_AUDIT_THROTTLE.get(throttle_k, 0.0)
-        if manual_toggle or (now_m - last_log) >= 60.0:
-            _UNMASK_AUDIT_THROTTLE[throttle_k] = now_m
+        if _should_log_unmask_audit(throttle_k, manual_toggle=bool(manual_toggle)):
             actor_name, actor_role = _actor_label(officer)
             try:
                 safe_run_enterprise_write(
@@ -390,8 +423,9 @@ def _handle_list_enterprise_tickets(
             detail="Access denied: cannot query another department's tickets.",
         )
 
-    where_parts = ["m.is_deleted = 0"]
-    params: list[Any] = []
+    eff_tenant = str(request.query_params.get("tenant_id") or "default") if is_admin else "default"
+    where_parts = ["m.is_deleted = 0", "COALESCE(m.tenant_id, 'default') = ?"]
+    params: list[Any] = [eff_tenant]
 
     if not is_admin and officer.department:
         where_parts.append("m.final_dept = ?")
@@ -450,9 +484,9 @@ def _handle_list_enterprise_tickets(
     cluster_counts = _fetch_cluster_counts(reader)
     items = [_row_to_ticket_dict(r, cluster_counts=cluster_counts, include_unmasked_sender=allow_unmask) for r in rows]
 
-    # Department counts across all active tickets (single source of truth!)
-    cnt_where = "is_deleted = 0" if is_admin else "is_deleted = 0 AND final_dept = ? AND routing_mode != 'OOD_QUARANTINED'"
-    cnt_params = () if is_admin else (str(officer.department),)
+    # Department counts across all active tickets (single source of truth, tenant-isolated!)
+    cnt_where = "is_deleted = 0 AND COALESCE(tenant_id, 'default') = ?" if is_admin else "is_deleted = 0 AND COALESCE(tenant_id, 'default') = ? AND final_dept = ? AND routing_mode != 'OOD_QUARANTINED'"
+    cnt_params = (eff_tenant,) if is_admin else (eff_tenant, str(officer.department))
     d_rows = reader.execute(
         f"SELECT final_dept, COUNT(*) AS cnt FROM ticket_enterprise_meta WHERE {cnt_where} GROUP BY final_dept;",
         cnt_params,
@@ -567,6 +601,12 @@ async def get_enterprise_ticket_detail(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found.")
     is_admin = officer.role == ROLE_TRIAGE_ADMIN
+    req_tenant = request.query_params.get("tenant_id")
+    row_tenant = str(row["tenant_id"] or "default") if "tenant_id" in set(row.keys()) else "default"
+    if req_tenant and str(req_tenant) != row_tenant:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found.")
+    if not is_admin and row_tenant != "default":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-tenant access denied.")
     if not is_admin and str(row["final_dept"]) != str(officer.department):
         _log_rbac_block(
             state,
@@ -1721,6 +1761,12 @@ async def resolve_enterprise_ticket(
             pass
 
     safe_run_enterprise_write(state.pool.get_writer(), _resolve, state.ops_config, state.retry_tracker)
+    # F-10: Post-commit best-effort inline outbox relay (strictly outside SQLite write transaction!)
+    try:
+        from api.deflection_shield import dispatch_pending_outbox_inline
+        dispatch_pending_outbox_inline(state.pool.get_writer(), limit=25, timeout_seconds=3.0)
+    except Exception:
+        pass
     try:
         xai_res = _get_or_compute_xai_conformal(state, row)
         conf_obj = (xai_res or {}).get("conformal") or {}
@@ -2190,6 +2236,12 @@ async def reset_clean_starter(
         safe_run_enterprise_write(writer, _clear_old, state.ops_config, state.retry_tracker)
         aggregate_ttl_cache.invalidate_all()
         bridge_circuit_breaker.reset()
+        try:
+            from api.deflection_shield import preflight_rate_limiter
+            preflight_rate_limiter.reset()
+        except Exception:
+            pass
+        _reset_unmask_audit_throttle()
 
         created: list[dict[str, Any]] = []
         run_tag = uuid.uuid4().hex[:6]

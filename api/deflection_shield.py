@@ -105,21 +105,21 @@ class DeflectionParams:
     bounce_cos_threshold: float = 0.70
 
     @classmethod
-    def from_json(cls, path: Path | None = None) -> "DeflectionParams":
+    def from_json(cls, path: Path | None = None, *, bypass_cache: bool = False) -> "DeflectionParams":
+        from api.v51_integrity import verify_v51_artifact_sha256
+
         p = path or DEFAULT_DEFLECTION_CALIB_PATH
         if p.is_file():
-            try:
-                raw = json.loads(p.read_text(encoding="utf-8"))
-                cp = raw.get("calibrated_params") or raw
-                return cls(
-                    theta_crs_conf=float(cp.get("theta_crs_conf", 0.65)),
-                    theta_margin=float(cp.get("theta_margin", 0.16)),
-                    theta_sop_cos=float(cp.get("theta_sop_cos", 0.28)),
-                    theta_outage_cos=max(0.74, float(cp.get("theta_outage_cos", 0.74))),
-                    bounce_cos_threshold=float(cp.get("bounce_cos_threshold", 0.70)),
-                )
-            except Exception:
-                pass
+            verify_v51_artifact_sha256(p, "deflection_calibration.json", bypass_cache=bypass_cache)
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            cp = raw.get("calibrated_params") or raw
+            return cls(
+                theta_crs_conf=float(cp.get("theta_crs_conf", 0.65)),
+                theta_margin=float(cp.get("theta_margin", 0.16)),
+                theta_sop_cos=float(cp.get("theta_sop_cos", 0.28)),
+                theta_outage_cos=max(0.74, float(cp.get("theta_outage_cos", 0.74))),
+                bounce_cos_threshold=float(cp.get("bounce_cos_threshold", 0.70)),
+            )
         return cls()
 
     def to_dict(self) -> dict[str, float]:
@@ -185,6 +185,13 @@ def ensure_deflection_tables(conn: sqlite3.Connection) -> None:
     )
     conn.execute(
         """
+        CREATE INDEX IF NOT EXISTS idx_incident_subscribers_pending
+        ON incident_subscribers(tenant_id, cluster_key)
+        WHERE notified_at IS NULL;
+        """
+    )
+    conn.execute(
+        """
         CREATE TABLE IF NOT EXISTS sop_deflection_health (
             sop_id                TEXT PRIMARY KEY,
             tenant_id             TEXT NOT NULL DEFAULT 'default',
@@ -212,23 +219,44 @@ def clear_deflection_tables(conn: sqlite3.Connection) -> None:
 
 
 class PreflightRateLimiter:
-    def __init__(self) -> None:
+    """Thread-safe bounded LRU/TTL sliding-window rate limiter (prevents OOM under spoofed senders)."""
+
+    def __init__(self, max_keys: int = 10_000, window_seconds: float = 60.0) -> None:
+        from collections import OrderedDict
+
         self._lock = threading.Lock()
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._max_keys = max(16, int(max_keys))
+        self._window_seconds = float(window_seconds)
+        self._hits: OrderedDict[str, deque[float]] = OrderedDict()
 
     def check(self, sender_hash: str, *, max_rpm: int | None = None, now_ts: float | None = None) -> tuple[bool, int]:
         limit = max(1, int(max_rpm if max_rpm is not None else _env_int("CP_PREFLIGHT_RPM", 30)))
         now = float(time.monotonic() if now_ts is None else now_ts)
-        cutoff = now - 60.0
+        cutoff = now - self._window_seconds
         with self._lock:
-            q = self._hits[sender_hash]
+            if len(self._hits) > 4096:
+                stale = [k for k, dq in self._hits.items() if (not dq or dq[-1] <= cutoff)]
+                for k in stale:
+                    self._hits.pop(k, None)
+            q = self._hits.get(sender_hash)
+            if q is None:
+                while len(self._hits) >= self._max_keys:
+                    self._hits.popitem(last=False)
+                q = deque()
+                self._hits[sender_hash] = q
+            else:
+                self._hits.move_to_end(sender_hash)
             while q and q[0] <= cutoff:
                 q.popleft()
             if len(q) >= limit:
-                retry_after = max(1, int(round(60.0 - (now - q[0]))))
+                retry_after = max(1, int(round(self._window_seconds - (now - q[0]))))
                 return False, retry_after
             q.append(now)
             return True, 0
+
+    def size(self) -> int:
+        with self._lock:
+            return len(self._hits)
 
     def reset(self) -> None:
         with self._lock:
@@ -1096,3 +1124,71 @@ def resume_sop_deflection(
         timestamp=now_iso,
     )
     return {"sop_id": str(sop_id), "paused": False, "resumed_by": str(actor_name), "resumed_at": now_iso}
+
+
+def dispatch_pending_outbox_inline(
+    conn: sqlite3.Connection,
+    *,
+    limit: int = 25,
+    timeout_seconds: float = 3.0,
+) -> dict[str, int]:
+    """Post-commit best-effort inline outbox relay for local zero-Redis mode (NEVER called inside open write tx!)."""
+    import asyncio
+    import httpx
+    from api.enterprise import extract_sender_first_name, get_webmail_base_url, sanitize_employee_reply
+    from api.security import sign_bridge_payload_v2
+    from api.worker import relay_outbox_batch_sqlite
+
+    class _InlineNexoraAdapter:
+        async def send_reply(self, env: Any) -> None:
+            meta = dict(env.metadata or {})
+            fname = extract_sender_first_name(str(env.to_email or ""))
+            clean_body = sanitize_employee_reply(
+                str(env.body or ""),
+                first_name=fname,
+                department=str(meta.get("from_department") or ""),
+            )
+            wb_payload = {
+                "delivery_id": str(env.delivery_id),
+                "event_kind": "OUTAGE_RESOLVED",
+                "ticket_id": str(env.ticket_id),
+                "to_email": str(env.to_email),
+                "from_department": str(meta.get("from_department") or "APPLICATION"),
+                "subject": str(env.subject),
+                "reply_body": clean_body,
+                "ticket_status": "RESOLVED",
+                "status": "RESOLVED",
+                "sent_at": _utc_now_iso(),
+            }
+            raw = json.dumps(wb_payload, ensure_ascii=False).encode("utf-8")
+            ts_s, nc_s, sig_s = sign_bridge_payload_v2(raw)
+            url = f"{get_webmail_base_url().rstrip('/')}/api/inbox/receive"
+            async with httpx.AsyncClient(timeout=float(timeout_seconds)) as client:
+                r = await client.post(
+                    url,
+                    content=raw,
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Bridge-Timestamp": ts_s,
+                        "X-Bridge-Nonce": nc_s,
+                        "X-Bridge-Signature": sig_s,
+                    },
+                )
+                if r.status_code >= 400:
+                    raise RuntimeError(f"NexoraMail HTTP {r.status_code}")
+
+    if os.environ.get("CP_QUEUE_BACKEND", "inline").strip().lower() != "inline":
+        return {"dispatched": 0, "retried": 0, "dlq_isolated": 0}
+    try:
+        coro = relay_outbox_batch_sqlite(conn, _InlineNexoraAdapter(), limit=limit, ignore_schedule=False)
+        try:
+            loop = asyncio.get_running_loop()
+            _ = loop
+            # Caller is inside async loop — schedule in isolated worker thread cleanly
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                return ex.submit(asyncio.run, coro).result(timeout=float(timeout_seconds) + 2.0)
+        except RuntimeError:
+            return asyncio.run(coro)
+    except Exception:
+        return {"dispatched": 0, "retried": 0, "dlq_isolated": 0}

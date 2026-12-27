@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ErrorInfo, ReactNode } from 'react';
 import { RefreshCw, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { apiClient } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -23,7 +24,55 @@ function toSvgY(y: number): number {
   return PAD + (1 - y) * (VIEW_H - 2 * PAD);
 }
 
-export function SemanticClusterMap({
+export class ClusterMapErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error): { hasError: boolean; message: string } {
+    return { hasError: true, message: error?.message || 'Unable to render cluster map.' };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Isolated strictly to the map card without breaking SpikesPage
+  }
+
+  render(): ReactNode {
+    if (this.state.hasError) {
+      return (
+        <section
+          data-testid="cluster-map-error-fallback"
+          className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-5 text-xs text-[#991B1B]"
+        >
+          <p className="font-semibold">2D Semantic Cluster Map temporarily unavailable</p>
+          <p className="mt-1 text-[#7F1D1D]">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="mt-3 rounded-md border border-[#FCA5A5] bg-white px-3 py-1 font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+          >
+            Retry Map
+          </button>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export function SemanticClusterMap(props: SemanticClusterMapProps) {
+  return (
+    <ClusterMapErrorBoundary>
+      <SemanticClusterMapInner {...props} />
+    </ClusterMapErrorBoundary>
+  );
+}
+
+function SemanticClusterMapInner({
   refreshSignal,
   onSelectTicket,
   onFocusEmergingCluster,

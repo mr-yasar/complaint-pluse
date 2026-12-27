@@ -1,0 +1,8 @@
+{
+  "schema_version": "v5.1-calibration-manifest",
+  "artifacts": {
+    "multi_intent_calibration.json": "88123dae1a5eb921f45ba3b69ed4853d114a5612bc1cf4d1279a1c395c6f1ad3",
+    "deflection_calibration.json": "7ca5bcfe549b944b7d498ccecb533ad006b517f5bf289a602320d476d49ac6de",
+    "mondrian_raps_oof.json": "469f4e02a672cda03ec3947907dcc269008b3956e24f496c089e7184d6e59a79"
+  }
+}

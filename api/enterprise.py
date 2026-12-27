@@ -941,10 +941,19 @@ def compute_3regime_spike_stats(
 
 
 def _ensure_v41_additive_columns(conn: sqlite3.Connection) -> None:
-    """Idempotent additive migrations for v4.1 (embedding_vec BLOB + 3-regime spike metadata)."""
+    """Idempotent additive migrations for v4.1/v5.1 (embedding_vec, tenant_id + covering index, spike metadata)."""
     meta_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(ticket_enterprise_meta);").fetchall()}
     if "embedding_vec" not in meta_cols:
         conn.execute("ALTER TABLE ticket_enterprise_meta ADD COLUMN embedding_vec BLOB;")
+    if "tenant_id" not in meta_cols:
+        conn.execute("ALTER TABLE ticket_enterprise_meta ADD COLUMN tenant_id TEXT DEFAULT 'default';")
+        conn.execute("UPDATE ticket_enterprise_meta SET tenant_id = 'default' WHERE tenant_id IS NULL;")
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_meta_tenant_deleted_dept_ts
+        ON ticket_enterprise_meta(tenant_id, is_deleted, final_dept, received_at);
+        """
+    )
 
     spike_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(enterprise_spikes);").fetchall()}
     if "detector_mode" not in spike_cols:
@@ -1527,6 +1536,7 @@ def persist_enterprise_ticket(
     received_at: str | None = None,
     latency_ms: float = 0.0,
     source_channel: str = "LIVE_API",
+    tenant_id: str = "default",
 ) -> dict[str, Any]:
     """Persist 6-dept metadata, semantic cluster, reply draft override & audit_events cleanly."""
     now_iso = received_at or utc_now_iso()
@@ -1596,8 +1606,8 @@ def persist_enterprise_ticket(
             sop_preconditions_json, sop_verification_json, sop_rollback_json,
             sla_target_minutes, received_at, updated_at, is_deleted, latency_ms, source_channel,
             attachment_name, attachment_notes,
-            quarantine_category, quarantine_reason, in_domain_prob, ood_signals_json, embedding_vec
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            quarantine_category, quarantine_reason, in_domain_prob, ood_signals_json, embedding_vec, tenant_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         (
             int(complaint_id),
@@ -1644,6 +1654,7 @@ def persist_enterprise_ticket(
             float(analysis.get("in_domain_prob", 1.0)),
             json.dumps(analysis.get("ood_signals") or {}, separators=(",", ":")),
             emb_blob,
+            str(tenant_id or "default"),
         ),
     )
 

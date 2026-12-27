@@ -1027,6 +1027,7 @@ def create_app(
                                     received_at=now_iso_mi,
                                     latency_ms=float(_san["timings_ms"]["total_ms"]),
                                     source_channel="NEXORAMAIL_LIVE" if auth_actor_name == "NexoraMail Bridge" else "ADMIN_LIVE_INTAKE",
+                                    tenant_id=eff_tenant,
                                 ),
                                 attach_child_to_split_group(
                                     c,
@@ -1230,6 +1231,7 @@ def create_app(
                         received_at=now_iso,
                         latency_ms=float(analysis["timings_ms"]["total_ms"]),
                         source_channel="NEXORAMAIL_LIVE" if auth_actor_name == "NexoraMail Bridge" else "ADMIN_LIVE_INTAKE",
+                        tenant_id=eff_tenant,
                     ),
                     config=state.ops_config,
                     tracker=state.retry_tracker,

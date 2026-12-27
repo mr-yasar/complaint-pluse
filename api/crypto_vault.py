@@ -368,33 +368,89 @@ def rotate_pii_key(conn: sqlite3.Connection) -> dict[str, Any]:
             )
             reencrypted += 1
 
+        # Also rotate v5.1 split_parent_groups.sender_enc & incident_subscribers.sender_enc!
+        split_groups_rotated = 0
+        sg_tbl = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='split_parent_groups';"
+        ).fetchone()
+        if sg_tbl is not None:
+            sg_rows = conn.execute(
+                "SELECT group_id, pii_record_uid, sender_enc, sender_hash FROM split_parent_groups;"
+            ).fetchall()
+            for r in sg_rows:
+                val = str(r["sender_enc"] or "")
+                if not val:
+                    continue
+                uid = str(r["pii_record_uid"] or "").strip() or uuid.uuid4().hex
+                aad = build_sender_aad(uid)
+                pt = decrypt_pii(val, aad) if is_encrypted_pii(val) else val
+                new_ct = encrypt_pii(pt, aad)
+                bidx = str(r["sender_hash"] or "") or blind_index_pii(pt)
+                conn.execute(
+                    "UPDATE split_parent_groups SET pii_record_uid = ?, sender_enc = ?, sender_hash = ? WHERE group_id = ?;",
+                    (uid, new_ct, bidx, str(r["group_id"])),
+                )
+                split_groups_rotated += 1
+
+        subscribers_rotated = 0
+        is_tbl = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='incident_subscribers';"
+        ).fetchone()
+        if is_tbl is not None:
+            is_rows = conn.execute(
+                "SELECT id, pii_record_uid, sender_enc, sender_hash FROM incident_subscribers;"
+            ).fetchall()
+            for r in is_rows:
+                val = str(r["sender_enc"] or "")
+                if not val:
+                    continue
+                uid = str(r["pii_record_uid"] or "").strip() or uuid.uuid4().hex
+                aad = build_sender_aad(uid)
+                pt = decrypt_pii(val, aad) if is_encrypted_pii(val) else val
+                new_ct = encrypt_pii(pt, aad)
+                bidx = str(r["sender_hash"] or "") or blind_index_pii(pt)
+                conn.execute(
+                    "UPDATE incident_subscribers SET pii_record_uid = ?, sender_enc = ?, sender_hash = ? WHERE id = ?;",
+                    (uid, new_ct, bidx, int(r["id"])),
+                )
+                subscribers_rotated += 1
+
         return {
             "old_kid": old_kid,
             "new_kid": new_kid,
             "rows_reencrypted": reencrypted,
+            "split_groups_rotated": split_groups_rotated,
+            "subscribers_rotated": subscribers_rotated,
             "key_count": len(keys_map),
         }
 
 
 def count_plaintext_pii_rows(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Live disk audit: count plaintext '@' rows and verify enc:v1 prefix across all tickets."""
-    tbl = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name='ticket_enterprise_meta';"
-    ).fetchone()
-    if tbl is None:
-        return {"total_rows": 0, "encrypted_rows": 0, "plaintext_rows": 0, "active_kid": get_active_pii_kid()}
-    rows = conn.execute("SELECT sender_original FROM ticket_enterprise_meta;").fetchall()
-    total = len(rows)
+    """Live disk audit: count plaintext '@' rows and verify enc:v1 prefix across ALL encrypted PII tables."""
+    total = 0
     encrypted = 0
     plaintext = 0
-    for r in rows:
-        v = str(r[0] or "")
-        if not v:
+    for tbl_name, col_name in (
+        ("ticket_enterprise_meta", "sender_original"),
+        ("split_parent_groups", "sender_enc"),
+        ("incident_subscribers", "sender_enc"),
+    ):
+        tbl = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name=?;",
+            (tbl_name,),
+        ).fetchone()
+        if tbl is None:
             continue
-        if is_encrypted_pii(v):
-            encrypted += 1
-        elif "@" in v or v != "":
-            plaintext += 1
+        rows = conn.execute(f"SELECT {col_name} FROM {tbl_name};").fetchall()
+        total += len(rows)
+        for r in rows:
+            v = str(r[0] or "")
+            if not v:
+                continue
+            if is_encrypted_pii(v):
+                encrypted += 1
+            elif "@" in v or v != "":
+                plaintext += 1
     return {
         "total_rows": total,
         "encrypted_rows": encrypted,

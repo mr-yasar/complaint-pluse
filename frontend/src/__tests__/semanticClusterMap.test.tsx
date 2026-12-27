@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SemanticClusterMap } from '../components/SemanticClusterMap';
+import { ClusterMapErrorBoundary, SemanticClusterMap } from '../components/SemanticClusterMap';
 import { AuthProvider } from '../context/AuthContext';
 import { apiClient } from '../api/client';
 import type { ClusterMapResponse } from '../types/api';
@@ -102,5 +102,25 @@ describe('SemanticClusterMap pure-SVG console', () => {
 
     // Compact manifold fidelity footer visible
     expect(screen.getByText(/T\(10\) 0\.91/)).toBeInTheDocument();
+  });
+
+  it('isolates SVG render faults cleanly via ClusterMapErrorBoundary without breaking sibling UI', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    function Boom(): JSX.Element {
+      throw new Error('Malformed SVG frame');
+    }
+    render(
+      <div>
+        <div data-testid="surrounding-page">Spikes Header Intact</div>
+        <ClusterMapErrorBoundary>
+          <Boom />
+        </ClusterMapErrorBoundary>
+      </div>,
+    );
+    expect(screen.getByTestId('surrounding-page')).toBeInTheDocument();
+    expect(screen.getByTestId('cluster-map-error-fallback')).toBeInTheDocument();
+    expect(screen.getByText('Malformed SVG frame')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry Map' })).toBeInTheDocument();
+    spy.mockRestore();
   });
 });

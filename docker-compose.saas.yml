@@ -44,6 +44,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        CP_REQUIREMENTS_FILE: requirements-runtime-saas.txt
     container_name: cp_saas_api
     init: true
     stop_grace_period: 25s
@@ -84,6 +86,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        CP_REQUIREMENTS_FILE: requirements-runtime-saas.txt
     container_name: cp_saas_worker
     init: true
     stop_grace_period: 25s

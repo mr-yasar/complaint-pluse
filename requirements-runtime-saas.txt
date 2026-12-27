@@ -1,0 +1,9 @@
+# Complaint Pulse v5.1 — Full SaaS Production Runtime Dependencies (Zero-Torch)
+-r requirements-runtime-onnx.txt
+aioimaplib>=1.1,<2.0
+aiosmtplib>=3.0,<4.0
+sqlalchemy[asyncio]>=2.0,<3.0
+asyncpg>=0.29,<1.0
+pgvector>=0.3,<1.0
+arq>=0.26,<1.0
+redis>=5.0,<6.0

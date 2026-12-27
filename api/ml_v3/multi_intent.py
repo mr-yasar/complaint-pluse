@@ -278,25 +278,25 @@ class MultiIntentParams:
     theta_runner: float = 0.22
 
     @classmethod
-    def from_json(cls, path: Path | None = None) -> MultiIntentParams:
+    def from_json(cls, path: Path | None = None, *, bypass_cache: bool = False) -> MultiIntentParams:
+        from api.v51_integrity import verify_v51_artifact_sha256
+
         p = path or DEFAULT_CALIB_PATH
         if not p.is_file():
             return cls()
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            cfg = data.get("calibrated_params") or data
-            return cls(
-                lambda_split=float(cfg.get("lambda_split", cls.lambda_split)),
-                alpha_disp=float(cfg.get("alpha_disp", cls.alpha_disp)),
-                gamma_causal=float(cfg.get("gamma_causal", cls.gamma_causal)),
-                theta_js=float(cfg.get("theta_js", cls.theta_js)),
-                theta_delta_h=float(cfg.get("theta_delta_h", cls.theta_delta_h)),
-                theta_conf=float(cfg.get("theta_conf", cls.theta_conf)),
-                theta_margin=float(cfg.get("theta_margin", cls.theta_margin)),
-                theta_runner=float(cfg.get("theta_runner", cls.theta_runner)),
-            )
-        except Exception:
-            return cls()
+        verify_v51_artifact_sha256(p, "multi_intent_calibration.json", bypass_cache=bypass_cache)
+        data = json.loads(p.read_text(encoding="utf-8"))
+        cfg = data.get("calibrated_params") or data
+        return cls(
+            lambda_split=float(cfg.get("lambda_split", cls.lambda_split)),
+            alpha_disp=float(cfg.get("alpha_disp", cls.alpha_disp)),
+            gamma_causal=float(cfg.get("gamma_causal", cls.gamma_causal)),
+            theta_js=float(cfg.get("theta_js", cls.theta_js)),
+            theta_delta_h=float(cfg.get("theta_delta_h", cls.theta_delta_h)),
+            theta_conf=float(cfg.get("theta_conf", cls.theta_conf)),
+            theta_margin=float(cfg.get("theta_margin", cls.theta_margin)),
+            theta_runner=float(cfg.get("theta_runner", cls.theta_runner)),
+        )
 
     def to_dict(self) -> dict[str, float]:
         return {
