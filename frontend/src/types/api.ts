@@ -211,10 +211,17 @@ export interface OutboundDlqResponse {
 
 export interface FeedbackMemoryItem {
   id: string;
+  entry_id?: string;
   preview: string;
   target_department: Department;
+  override_dept?: Department;
+  previous_dept?: string;
   approved_by: string;
+  actor?: string;
   source_ticket_id: string;
+  active?: boolean;
+  revoked_by?: string | null;
+  revoked_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -222,6 +229,49 @@ export interface FeedbackMemoryItem {
 export interface FeedbackMemoryListResponse {
   items: FeedbackMemoryItem[];
   count: number;
+  active_count?: number;
+  revoked_count?: number;
+}
+
+export interface EmergingOutageSampleTicket {
+  complaint_id: number;
+  ticket_code: string;
+  masked_subject: string;
+  received_at: string;
+}
+
+export interface EmergingOutageCluster {
+  cluster_id: string;
+  label: string;
+  ticket_count: number;
+  ticket_ids: number[];
+  ticket_codes: string[];
+  mean_pairwise_cosine: number;
+  min_centroid_cosine: number;
+  top_terms: string[];
+  first_seen_at: string;
+  last_seen_at: string;
+  window_minutes: number;
+  sample_tickets: EmergingOutageSampleTicket[];
+}
+
+export interface EmergingOutageListResponse {
+  clusters: EmergingOutageCluster[];
+  count: number;
+  window_minutes: number;
+  scanned_unassigned: number;
+  eligible_count: number;
+  excluded_counts: Record<string, number>;
+}
+
+export interface PromoteEmergingOutageResponse {
+  promoted: boolean;
+  cluster_id: string;
+  target_department: Department;
+  promoted_count: number;
+  ticket_ids: number[];
+  ticket_codes: string[];
+  audit_event_id: number;
 }
 
 export interface RevealSenderResponse {
@@ -268,6 +318,9 @@ export interface EnterpriseSpikeItem {
   severity: string;
   z_score: number;
   trigger_mode: string;
+  detector_mode?: string;
+  statistical_confidence?: number;
+  p_value?: number | null;
   started_at: string;
   ticket_ids: number[];
   status: string;

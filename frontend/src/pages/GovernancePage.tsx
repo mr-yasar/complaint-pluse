@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { ApiError, apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ToastProvider';
 import { DEPT_BADGE_CLASSES, DEPT_DOT_COLORS, DEPT_SHORT } from '../types/api';
 import type {
@@ -25,6 +26,7 @@ import type {
   DriftHistoryEntry,
   DriftReport,
   EnterpriseSecurityPosture,
+  FeedbackMemoryItem,
   GovernanceOverviewResponse,
   OutboundDlqItem,
   RegistrySnapshot,
@@ -67,6 +69,7 @@ function outcomeBadge(out: string): string {
 }
 
 export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageProps) {
+  const { isAdmin } = useAuth();
   const { pushToast } = useToast();
   const [subTab, setSubTab] = useState<SubTab>('audit');
   const [overview, setOverview] = useState<GovernanceOverviewResponse | null>(null);
@@ -82,7 +85,7 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
   const [rotateBusy, setRotateBusy] = useState(false);
   const [activeSessions, setActiveSessions] = useState<ActiveSessionItem[]>([]);
   const [revokeSessBusy, setRevokeSessBusy] = useState<string | null>(null);
-  const [feedbackMem, setFeedbackMem] = useState<Array<{ id: string; preview: string; target_department: string; approved_by: string; source_ticket_id: string; created_at: string; updated_at: string }>>([]);
+  const [feedbackMem, setFeedbackMem] = useState<FeedbackMemoryItem[]>([]);
   const [memRevokeBusy, setMemRevokeBusy] = useState<string | null>(null);
   const [eventFilter, setEventFilter] = useState('ALL');
   const [outcomeFilter, setOutcomeFilter] = useState('ALL');
@@ -122,19 +125,20 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
   }, []);
 
   const loadFeedbackMemory = useCallback(async (signal?: AbortSignal) => {
+    if (!isAdmin) return;
     try {
       const res = await apiClient.getFeedbackMemory(signal);
       setFeedbackMem(Array.isArray(res.data?.items) ? res.data.items : []);
     } catch {
       // Non-blocking
     }
-  }, []);
+  }, [isAdmin]);
 
   const handleRevokeMemory = async (memoryId: string) => {
     setMemRevokeBusy(memoryId);
     try {
       await apiClient.revokeFeedbackMemory(memoryId);
-      pushToast('success', 'Memory Revoked', `Removed pattern ${memoryId} immediately.`);
+      pushToast('success', 'Memory Revoked', `Soft-revoked pattern ${memoryId} immediately.`);
       await Promise.all([loadFeedbackMemory(), loadAuditEvents()]);
     } catch (err) {
       if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
@@ -859,15 +863,16 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
             </div>
           </div>
 
-          {/* Phase 3.2: Active-Learning Feedback Memory Governance Card */}
+          {/* Phase 3.2 + v4.1: Active-Learning Feedback Memory Governance Card (Admin-Only) */}
+          {isAdmin && (
           <div className="cp-card overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F9FAFB] px-4 py-3">
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#111827]">
-                  Active-Learning Feedback Memory ({feedbackMem.length} learned patterns)
+                  Active-Learning Feedback Memory ({feedbackMem.filter((m) => m.active !== false).length} active / {feedbackMem.length} total)
                 </h3>
                 <p className="text-[11px] text-[#6B7280]">
-                  Deduplicated, conflict-safe patterns learned from Admin overrides of quarantined / gray-zone tickets.
+                  Deduplicated, conflict-safe patterns learned from Admin overrides with soft-revoke audit retention.
                 </p>
               </div>
               <button
@@ -879,63 +884,85 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
               </button>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] text-left text-xs">
+              <table className="w-full min-w-[820px] text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-3.5 py-2">Learned Pattern Preview</th>
-                    <th className="px-3.5 py-2">Target Dept</th>
-                    <th className="px-3.5 py-2">Approved By</th>
+                    <th className="px-3.5 py-2">Transition</th>
+                    <th className="px-3.5 py-2">Status</th>
+                    <th className="px-3.5 py-2">Actor</th>
                     <th className="px-3.5 py-2">Source Ticket</th>
-                    <th className="px-3.5 py-2">Learned At (IST)</th>
+                    <th className="px-3.5 py-2">Updated (IST)</th>
                     <th className="px-3.5 py-2 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {feedbackMem.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-6 text-center text-xs text-slate-500">
+                      <td colSpan={7} className="px-4 py-6 text-center text-xs text-slate-500">
                         No learned patterns stored yet. Override a quarantined/gray-zone ticket to teach the router.
                       </td>
                     </tr>
                   ) : (
-                    feedbackMem.map((m) => (
-                      <tr key={m.id} className="hover:bg-slate-50">
-                        <td className="max-w-md min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-2.5 text-slate-800">
-                          {m.preview}
-                        </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap">
-                          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${DEPT_BADGE_CLASSES[m.target_department] ?? 'border-[#E5E7EB] bg-[#F9FAFB] text-[#111827]'}`}>
+                    feedbackMem.map((m) => {
+                      const isActive = m.active !== false;
+                      const dept = m.override_dept ?? m.target_department;
+                      const prev = m.previous_dept ?? 'UNASSIGNED';
+                      return (
+                        <tr key={m.id} className={isActive ? 'hover:bg-slate-50' : 'bg-slate-50/60 opacity-75'}>
+                          <td className="max-w-md min-w-0 break-words [overflow-wrap:anywhere] px-3.5 py-2.5 text-slate-800">
+                            {m.preview}
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[10px] text-[#6B7280]">{DEPT_SHORT[prev] ?? prev}</span>
+                              <span className="text-[#9CA3AF]">→</span>
+                              <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${DEPT_BADGE_CLASSES[dept] ?? 'border-[#E5E7EB] bg-[#F9FAFB] text-[#111827]'}`}>
+                                <span
+                                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: DEPT_DOT_COLORS[dept] ?? '#6B7280' }}
+                                  aria-hidden="true"
+                                />
+                                {DEPT_SHORT[dept] ?? dept}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
                             <span
-                              className="h-1.5 w-1.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: DEPT_DOT_COLORS[m.target_department] ?? '#6B7280' }}
-                              aria-hidden="true"
-                            />
-                            {DEPT_SHORT[m.target_department] ?? m.target_department}
-                          </span>
-                        </td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap text-[#374151]">{m.approved_by}</td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[#1E3A8A]">{m.source_ticket_id || '—'}</td>
-                        <td className="px-3.5 py-2.5 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
-                          {formatIstTimestamp(m.updated_at || m.created_at)}
-                        </td>
-                        <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            disabled={memRevokeBusy === m.id}
-                            onClick={() => void handleRevokeMemory(m.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            {memRevokeBusy === m.id ? 'Revoking…' : 'Revoke'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))
+                              className={`inline-flex rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                                isActive
+                                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                                  : 'border-[#E5E7EB] bg-[#F3F4F6] text-[#6B7280]'
+                              }`}
+                            >
+                              {isActive ? 'ACTIVE' : 'REVOKED'}
+                            </span>
+                          </td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap text-[#374151]">{m.actor ?? m.approved_by}</td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap font-mono text-[#1E3A8A]">{m.source_ticket_id || '—'}</td>
+                          <td className="px-3.5 py-2.5 whitespace-nowrap text-[11px] tabular-nums text-slate-500">
+                            {formatIstTimestamp(m.updated_at || m.created_at)}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              disabled={!isActive || memRevokeBusy === m.id}
+                              onClick={() => void handleRevokeMemory(m.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              {!isActive ? 'Revoked' : memRevokeBusy === m.id ? 'Revoking…' : 'Revoke'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
           </div>
+          )}
         </section>
       )}
 

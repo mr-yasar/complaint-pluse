@@ -849,6 +849,108 @@ def mask_sender_display(sender_raw: str | None) -> tuple[str, str]:
     return clean[:160], f"{mloc}@{dom}"
 
 
+class FeedbackSafetyBlockedError(ValueError):
+    """Raised when attempting to teach feedback memory from SECURITY_HOLD or Stage-2 junk (HTTP 422)."""
+
+
+def compute_3regime_spike_stats(
+    current_count: int,
+    hist_counts: list[int | float],
+    *,
+    cluster_cohesion: float = 1.0,
+) -> dict[str, Any]:
+    """3-Regime Statistical Spike Detector (zero NaN/Inf, zero divide-by-zero).
+
+    - Regime 1 (NORMAL_Z): n_hist >= 8 and std > 0.25
+      Standard rolling Z-score; triggers on current_count >= 3 and Z >= 2.0.
+    - Regime 2 (ZERO_VAR_MODIFIED_Z_POISSON): n_hist >= 8 and std <= 0.25
+      Modified Z-score (Median/MAD) + Poisson upper-tail p < 0.01; avoids 0/0 explosions.
+    - Regime 3 (COLD_START_GAMMA_POISSON): n_hist < 8
+      Bayesian Gamma-Poisson conjugate shrinkage (prior alpha_0=1, beta_0=1 -> NegBin predictive)
+      requiring current_count >= 3 AND posterior predictive p < 0.01 AND cohesion >= 0.65.
+    """
+    from scipy.stats import nbinom, norm, poisson
+
+    k = max(0, int(current_count))
+    hist = [max(0.0, float(x)) for x in hist_counts]
+    n_hist = len(hist)
+    coh = float(max(0.0, min(1.0, cluster_cohesion if math.isfinite(cluster_cohesion) else 0.0)))
+
+    if n_hist > 0:
+        arr = np.asarray(hist, dtype=np.float64)
+        mean = float(np.mean(arr))
+        std = float(np.std(arr))
+        med = float(np.median(arr))
+        mad = float(np.median(np.abs(arr - med)))
+    else:
+        mean = 0.0
+        std = 0.0
+        med = 0.0
+        mad = 0.0
+
+    if n_hist >= 8 and std > 0.25:
+        detector_mode = "NORMAL_Z"
+        score = float((k - mean) / std)
+        p_value = float(norm.sf(score))
+        is_spike = bool(k >= 3 and score >= 2.0)
+        stat_hit = is_spike
+    elif n_hist >= 8:
+        detector_mode = "ZERO_VAR_MODIFIED_Z_POISSON"
+        denom = max(mad, 0.5)
+        score = float(0.6745 * (k - med) / denom)
+        lam = max(mean, 0.5)
+        p_value = float(poisson.sf(k - 1, mu=lam)) if k > 0 else 1.0
+        is_spike = bool(k >= 3 and score >= 3.5 and p_value < 0.01)
+        stat_hit = is_spike
+    else:
+        detector_mode = "COLD_START_GAMMA_POISSON"
+        alpha_post = 1.0 + float(sum(hist))
+        beta_post = 1.0 + float(n_hist)
+        p_nb = beta_post / (beta_post + 1.0)
+        post_mean = alpha_post / beta_post
+        post_var = post_mean + (post_mean ** 2) / max(alpha_post, 1e-6)
+        score = float((k - post_mean) / math.sqrt(max(post_var, 0.25)))
+        p_value = float(nbinom.sf(k - 1, n=alpha_post, p=p_nb)) if k > 0 else 1.0
+        is_spike = bool(k >= 3 and p_value < 0.01 and coh >= 0.65)
+        stat_hit = is_spike
+
+    if not math.isfinite(score):
+        score = 0.0
+    if not math.isfinite(p_value):
+        p_value = 1.0
+    p_value = max(0.0, min(1.0, p_value))
+    conf = max(0.0, min(1.0, 1.0 - p_value))
+
+    return {
+        "is_spike": is_spike,
+        "stat_hit": stat_hit,
+        "detector_mode": detector_mode,
+        "score": round(score, 2),
+        "p_value": round(p_value, 6),
+        "statistical_confidence": round(conf, 4),
+        "baseline_n": n_hist,
+        "baseline_mean": round(mean, 3),
+        "baseline_std": round(std, 3),
+        "cluster_cohesion": round(coh, 4),
+    }
+
+
+def _ensure_v41_additive_columns(conn: sqlite3.Connection) -> None:
+    """Idempotent additive migrations for v4.1 (embedding_vec BLOB + 3-regime spike metadata)."""
+    meta_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(ticket_enterprise_meta);").fetchall()}
+    if "embedding_vec" not in meta_cols:
+        conn.execute("ALTER TABLE ticket_enterprise_meta ADD COLUMN embedding_vec BLOB;")
+
+    spike_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(enterprise_spikes);").fetchall()}
+    if "detector_mode" not in spike_cols:
+        conn.execute("ALTER TABLE enterprise_spikes ADD COLUMN detector_mode TEXT NOT NULL DEFAULT 'NORMAL_Z';")
+    if "statistical_confidence" not in spike_cols:
+        conn.execute("ALTER TABLE enterprise_spikes ADD COLUMN statistical_confidence REAL NOT NULL DEFAULT 0.0;")
+    if "p_value" not in spike_cols:
+        conn.execute("ALTER TABLE enterprise_spikes ADD COLUMN p_value REAL;")
+    conn.commit()
+
+
 def ensure_enterprise_tables(conn: sqlite3.Connection) -> None:
     """Safely create all Phase 1 upgrade tables + security tables + PII AES-256-GCM migration + HMAC audit triggers."""
     for ddl in _ENTERPRISE_DDL:
@@ -857,6 +959,7 @@ def ensure_enterprise_tables(conn: sqlite3.Connection) -> None:
     backfill_missing_audit_hashes(conn)
     migrate_encrypt_plaintext_pii(conn)
     migrate_to_native_6dept_schema(conn)
+    _ensure_v41_additive_columns(conn)
 
 
 def record_audit_event(
@@ -1466,6 +1569,10 @@ def persist_enterprise_ticket(
     raw_sender_plain = str(analysis["sender_original"])
     enc_sender = encrypt_pii(raw_sender_plain, build_sender_aad(pii_uid))
     sender_bidx = blind_index_pii(raw_sender_plain)
+    emb_arr = np.asarray(analysis.get("embedding"), dtype=np.float32).reshape(-1)
+    emb_blob: bytes | None = None
+    if emb_arr.size == 384 and float(np.linalg.norm(emb_arr)) > 1e-6:
+        emb_blob = serialize_vector_blob((emb_arr / float(np.linalg.norm(emb_arr))).astype(np.float32))
     conn.execute(
         """
         INSERT INTO ticket_enterprise_meta (
@@ -1478,8 +1585,8 @@ def persist_enterprise_ticket(
             sop_preconditions_json, sop_verification_json, sop_rollback_json,
             sla_target_minutes, received_at, updated_at, is_deleted, latency_ms, source_channel,
             attachment_name, attachment_notes,
-            quarantine_category, quarantine_reason, in_domain_prob, ood_signals_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?);
+            quarantine_category, quarantine_reason, in_domain_prob, ood_signals_json, embedding_vec
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         (
             int(complaint_id),
@@ -1525,6 +1632,7 @@ def persist_enterprise_ticket(
             str(analysis.get("quarantine_reason") or ""),
             float(analysis.get("in_domain_prob", 1.0)),
             json.dumps(analysis.get("ood_signals") or {}, separators=(",", ":")),
+            emb_blob,
         ),
     )
 
@@ -1690,23 +1798,46 @@ def evaluate_enterprise_spikes(
         ck = str(r["cluster_key"] or f"{r['final_dept']}_misc")
         by_cluster.setdefault(ck, []).append(r)
 
-    # Historical hourly counts for Z-score baseline (last 24h excluding current window)
+    # Historical hourly counts for 3-regime statistical baseline (last 24h excluding current window)
+    # Strictly excludes UNASSIGNED / OOD_QUARANTINED and soft-deleted rows!
     hist_start = (ref_dt - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
     hist_rows = conn.execute(
         """
         SELECT cluster_key, substr(received_at, 1, 13) AS hr, COUNT(*) AS cnt
         FROM ticket_enterprise_meta
-        WHERE is_deleted = 0 AND received_at >= ? AND received_at < ?
+        WHERE is_deleted = 0
+          AND final_dept != 'UNASSIGNED'
+          AND routing_mode != 'OOD_QUARANTINED'
+          AND received_at >= ? AND received_at < ?
         GROUP BY cluster_key, hr;
         """,
         (hist_start, win_start),
     ).fetchall()
-    hist_by_cluster: dict[str, list[int]] = {}
+    hist_by_cluster: dict[str, dict[str, int]] = {}
     for hr in hist_rows:
-        hist_by_cluster.setdefault(str(hr["cluster_key"]), []).append(int(hr["cnt"]))
+        hist_by_cluster.setdefault(str(hr["cluster_key"]), {})[str(hr["hr"])] = int(hr["cnt"])
+
+    # Compute cluster cohesion from stored 384-d embeddings when available
+    meta_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(ticket_enterprise_meta);").fetchall()}
+    emb_by_id: dict[int, np.ndarray] = {}
+    if "embedding_vec" in meta_cols and rows:
+        id_list = [int(r["complaint_id"]) for r in rows]
+        ph = ",".join("?" for _ in id_list)
+        for er in conn.execute(
+            f"SELECT complaint_id, embedding_vec FROM ticket_enterprise_meta WHERE complaint_id IN ({ph}) AND embedding_vec IS NOT NULL;",
+            tuple(id_list),
+        ).fetchall():
+            blob = er["embedding_vec"]
+            if blob is not None and len(blob) == 384 * 4:
+                v = deserialize_vector_blob(blob).astype(np.float32)
+                vn = float(np.linalg.norm(v))
+                if vn > 1e-6:
+                    emb_by_id[int(er["complaint_id"])] = v / vn
 
     detected: list[dict[str, Any]] = []
     active_keys: set[str] = set()
+    spike_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(enterprise_spikes);").fetchall()}
+    has_v41_spike_cols = "detector_mode" in spike_cols
 
     for ck, grp in by_cluster.items():
         cnt = len(grp)
@@ -1715,17 +1846,31 @@ def evaluate_enterprise_spikes(
         t_ids = [int(x["complaint_id"]) for x in grp]
         started = str(grp[0]["received_at"])
 
-        hist = hist_by_cluster.get(ck, [])
-        # Pad baseline to 6 quiet hours when low-volume so Z-score stays meaningful
-        padded = hist + [0] * max(0, 6 - len(hist))
-        mean = sum(padded) / float(len(padded))
-        var = sum((x - mean) ** 2 for x in padded) / float(len(padded))
-        std = max(0.5, math.sqrt(var))
-        z_score = round((cnt - mean) / std, 2)
+        # Compute real semantic cohesion of cluster tickets (mean cosine to normalized centroid)
+        vecs_g = [emb_by_id[tid] for tid in t_ids if tid in emb_by_id]
+        if len(vecs_g) >= 2:
+            mat_g = np.vstack(vecs_g)
+            cent_g = np.mean(mat_g, axis=0)
+            cn = float(np.linalg.norm(cent_g))
+            cohesion = float(np.mean(mat_g @ (cent_g / cn))) if cn > 1e-6 else 0.70
+        else:
+            cohesion = 0.75
 
-        burst_hit = cnt >= 3
-        stat_hit = z_score >= 2.0 and cnt >= 2
-        if not (burst_hit or stat_hit):
+        # Build hourly baseline counts (zero-fill quiet hours inside observed 6h minimum lookback)
+        hr_map = hist_by_cluster.get(ck, {})
+        if len(hr_map) >= 8:
+            hist_series = [hr_map[h] for h in sorted(hr_map.keys())]
+        else:
+            hist_vals = list(hr_map.values())
+            hist_series = hist_vals + [0] * max(0, 6 - len(hist_vals))
+
+        stats = compute_3regime_spike_stats(cnt, hist_series, cluster_cohesion=cohesion)
+        z_score = float(stats["score"])
+        det_mode = str(stats["detector_mode"])
+        stat_conf = float(stats["statistical_confidence"])
+        p_val = float(stats["p_value"])
+
+        if not bool(stats["is_spike"]):
             continue
 
         active_keys.add(ck)
@@ -1735,7 +1880,7 @@ def evaluate_enterprise_spikes(
             sev = "HIGH"
         else:
             sev = "WARNING"
-        mode = "BURST+STAT" if (burst_hit and stat_hit) else ("BURST" if burst_hit else "Z_SCORE")
+        mode = f"BURST+{det_mode}" if cnt >= 3 else det_mode
 
         existing = conn.execute(
             "SELECT spike_id FROM enterprise_spikes WHERE cluster_key = ? AND status = 'ACTIVE' LIMIT 1;",
@@ -1743,27 +1888,53 @@ def evaluate_enterprise_spikes(
         ).fetchone()
         if existing is not None:
             sid = int(existing["spike_id"])
-            conn.execute(
-                """
-                UPDATE enterprise_spikes
-                SET department = ?, cluster_label = ?, ticket_count = ?, severity = ?,
-                    z_score = ?, ticket_ids_json = ?, trigger_mode = ?, updated_at = ?
-                WHERE spike_id = ?;
-                """,
-                (dept, lbl, cnt, sev, z_score, json.dumps(t_ids), mode, cur_ts, sid),
-            )
-        else:
-            sid = int(
+            if has_v41_spike_cols:
                 conn.execute(
                     """
-                    INSERT INTO enterprise_spikes (
-                        department, cluster_key, cluster_label, ticket_count, window_minutes,
-                        severity, z_score, started_at, ticket_ids_json, status, trigger_mode, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?);
+                    UPDATE enterprise_spikes
+                    SET department = ?, cluster_label = ?, ticket_count = ?, severity = ?,
+                        z_score = ?, ticket_ids_json = ?, trigger_mode = ?,
+                        detector_mode = ?, statistical_confidence = ?, p_value = ?, updated_at = ?
+                    WHERE spike_id = ?;
                     """,
-                    (dept, ck, lbl, cnt, int(window_minutes), sev, z_score, started, json.dumps(t_ids), mode, cur_ts),
-                ).lastrowid
-            )
+                    (dept, lbl, cnt, sev, z_score, json.dumps(t_ids), mode, det_mode, stat_conf, p_val, cur_ts, sid),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE enterprise_spikes
+                    SET department = ?, cluster_label = ?, ticket_count = ?, severity = ?,
+                        z_score = ?, ticket_ids_json = ?, trigger_mode = ?, updated_at = ?
+                    WHERE spike_id = ?;
+                    """,
+                    (dept, lbl, cnt, sev, z_score, json.dumps(t_ids), mode, cur_ts, sid),
+                )
+        else:
+            if has_v41_spike_cols:
+                sid = int(
+                    conn.execute(
+                        """
+                        INSERT INTO enterprise_spikes (
+                            department, cluster_key, cluster_label, ticket_count, window_minutes,
+                            severity, z_score, started_at, ticket_ids_json, status, trigger_mode,
+                            detector_mode, statistical_confidence, p_value, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?);
+                        """,
+                        (dept, ck, lbl, cnt, int(window_minutes), sev, z_score, started, json.dumps(t_ids), mode, det_mode, stat_conf, p_val, cur_ts),
+                    ).lastrowid
+                )
+            else:
+                sid = int(
+                    conn.execute(
+                        """
+                        INSERT INTO enterprise_spikes (
+                            department, cluster_key, cluster_label, ticket_count, window_minutes,
+                            severity, z_score, started_at, ticket_ids_json, status, trigger_mode, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?);
+                        """,
+                        (dept, ck, lbl, cnt, int(window_minutes), sev, z_score, started, json.dumps(t_ids), mode, cur_ts),
+                    ).lastrowid
+                )
             record_audit_event(
                 conn,
                 actor_name="Spike Detector",
@@ -1772,8 +1943,8 @@ def evaluate_enterprise_spikes(
                 target_id=f"SPK-{sid}",
                 target_dept=dept,
                 outcome="SUCCESS",
-                summary=f"Active {sev} spike detected in {DEPT_SHORT_NAMES.get(dept, dept)} — '{lbl}' ({cnt} tickets / {window_minutes}m, z={z_score:.2f})",
-                metadata={"spike_id": sid, "cluster_key": ck, "ticket_ids": t_ids},
+                summary=f"Active {sev} spike detected in {DEPT_SHORT_NAMES.get(dept, dept)} — '{lbl}' ({cnt} tickets / {window_minutes}m, {det_mode}, score={z_score:.2f}, p={p_val:.4f})",
+                metadata={"spike_id": sid, "cluster_key": ck, "ticket_ids": t_ids, "detector_mode": det_mode, "p_value": p_val},
                 timestamp=cur_ts,
             )
 
@@ -1788,6 +1959,9 @@ def evaluate_enterprise_spikes(
                 "window_minutes": int(window_minutes),
                 "severity": sev,
                 "z_score": z_score,
+                "detector_mode": det_mode,
+                "statistical_confidence": stat_conf,
+                "p_value": p_val,
                 "trigger_mode": mode,
                 "started_at": started,
                 "ticket_ids": t_ids,
@@ -2096,6 +2270,10 @@ def apply_ticket_override_db(
     )
     stage1_security = bool(row["security_hold"]) or str(row_ood_sig.get("stage1_security") or "") == "HOLD"
     was_mem_matched = bool(row_ood_sig.get("feedback_memory_match"))
+    if (stage1_security or stage2_blocked) and (was_quarantined or was_gray_zone or stage1_security):
+        raise FeedbackSafetyBlockedError(
+            "FEEDBACK_BLOCKED_SAFETY: SECURITY_HOLD and Stage-2 spam/gibberish tickets cannot be persisted into active-learning feedback memory or bulk-reassigned via override learning."
+        )
     if (was_quarantined or was_gray_zone or was_mem_matched) and (not stage1_security) and (not stage2_blocked) and embedder is not None:
         from api.ml_v3.feedback_memory import get_feedback_memory
         from api.ml_v3.normalizer import normalize_for_ml
@@ -2109,6 +2287,7 @@ def apply_ticket_override_db(
             target_department=target_dept,
             approved_by=actor_name,
             source_ticket_id=tcode,
+            previous_dept=old_dept,
         )
         record_audit_event(
             conn,

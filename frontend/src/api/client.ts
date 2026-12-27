@@ -35,6 +35,9 @@ import type {
   SopCatalogResponse,
   SpikeListResponse,
   SpikeScanResponse,
+  EmergingOutageListResponse,
+  FeedbackMemoryListResponse,
+  PromoteEmergingOutageResponse,
   SpikesSummaryResponse,
   StructuredAuditEvent,
   TicketDetail,
@@ -234,8 +237,11 @@ export class ComplaintPulseClient {
     }
     if (opts?.idempotencyKey) {
       headers['Idempotency-Key'] = opts.idempotencyKey;
+      headers['X-Idempotency-Key'] = opts.idempotencyKey;
     } else if (opts?.autoIdempotency) {
-      headers['Idempotency-Key'] = makeIdempotencyKey();
+      const ik = makeIdempotencyKey();
+      headers['Idempotency-Key'] = ik;
+      headers['X-Idempotency-Key'] = ik;
     }
 
     const cKey = this.cacheKey(path);
@@ -750,16 +756,48 @@ export class ComplaintPulseClient {
     return this.requestJson('GET', '/api/governance/drift-v3', { signal });
   }
 
+  getEmergingOutages(
+    windowMinutes?: number,
+    signal?: AbortSignal,
+  ): Promise<CachedResponse<EmergingOutageListResponse>> {
+    const qs = windowMinutes ? `?window_minutes=${encodeURIComponent(String(windowMinutes))}` : '';
+    return this.requestJson<EmergingOutageListResponse>('GET', `/api/governance/emerging-outages${qs}`, { signal });
+  }
+
+  promoteEmergingOutage(
+    clusterId: string,
+    body: { target_department: string; ticket_ids: number[]; reason?: string },
+    idempotencyKey?: string,
+  ): Promise<CachedResponse<PromoteEmergingOutageResponse>> {
+    return this.requestJson<PromoteEmergingOutageResponse>(
+      'POST',
+      `/api/governance/emerging-outages/${encodeURIComponent(clusterId)}/promote`,
+      {
+        body,
+        idempotencyKey,
+        autoIdempotency: !idempotencyKey,
+      },
+    );
+  }
+
   getFeedbackMemory(
     signal?: AbortSignal,
-  ): Promise<CachedResponse<{ items: Array<{ id: string; preview: string; target_department: string; approved_by: string; source_ticket_id: string; created_at: string; updated_at: string }>; count: number }>> {
-    return this.requestJson('GET', '/api/governance/feedback-memory', { signal });
+  ): Promise<CachedResponse<FeedbackMemoryListResponse>> {
+    return this.requestJson<FeedbackMemoryListResponse>('GET', '/api/governance/feedback-memory', { signal });
   }
 
   revokeFeedbackMemory(
     memoryId: string,
-  ): Promise<CachedResponse<{ revoked: boolean; id: string; target_department: string; remaining_entries: number }>> {
-    return this.requestJson('DELETE', `/api/governance/feedback-memory/${encodeURIComponent(memoryId)}`);
+    idempotencyKey?: string,
+  ): Promise<CachedResponse<{ revoked: boolean; id: string; active?: boolean; target_department: string; remaining_entries: number }>> {
+    return this.requestJson(
+      'POST',
+      `/api/governance/feedback-memory/${encodeURIComponent(memoryId)}/revoke`,
+      {
+        idempotencyKey,
+        autoIdempotency: !idempotencyKey,
+      },
+    );
   }
 
   getSecurityPosture(signal?: AbortSignal): Promise<CachedResponse<EnterpriseSecurityPosture>> {

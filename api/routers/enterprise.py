@@ -18,12 +18,18 @@ from api.auth import (
     get_current_officer,
     require_triage_admin,
 )
+from api.emerging_outage import (
+    EmergingOutageConflictError,
+    detect_emerging_outages,
+    promote_emerging_outage_cluster,
+)
 from api.enterprise import (
     CLEAN_STARTER_6_TICKETS,
     DEPT_DISPLAY_NAMES,
     DEPT_SHORT_NAMES,
     ENTERPRISE_DEPTS,
     ROLE_DISPLAY_NAMES,
+    FeedbackSafetyBlockedError,
     analyze_enterprise_email,
     apply_rollback_audit_event,
     apply_ticket_override_db,
@@ -734,10 +740,24 @@ async def override_enterprise_ticket(
             state.ops_config,
             state.retry_tracker,
         )
+    except FeedbackSafetyBlockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "FEEDBACK_BLOCKED_SAFETY", "message": str(exc)},
+        ) from exc
     except KeyError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+    except Exception as exc:
+        from api.ml_v3.feedback_memory import FeedbackRateLimitError
+
+        if isinstance(exc, FeedbackRateLimitError):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={"code": "FEEDBACK_RATE_LIMITED", "message": str(exc)},
+            ) from exc
+        raise
     if res.get("promoted_from_quarantine"):
         try:
             dispatch_payload = {
@@ -775,15 +795,135 @@ async def override_enterprise_ticket(
     return res
 
 
+class PromoteEmergingOutageBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    target_department: str = Field(..., min_length=2, max_length=32)
+    ticket_ids: list[int] = Field(..., min_length=1, max_length=100)
+    reason: str = Field(default="Promoted emerging unmapped outage cluster", min_length=3, max_length=500)
+
+
+@router.get("/api/governance/emerging-outages")
+@router.get("/api/v1/governance/emerging-outages")
+async def list_emerging_outages(
+    request: Request,
+    window_minutes: int | None = Query(default=None, ge=5, le=10080),
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Admin-only: anti-chained emerging unmapped outage watch (zero Officer/spam/PII leak)."""
+    state: AppState = request.app.state.app_state
+    return detect_emerging_outages(
+        state.pool.get_reader(),
+        state.engine.embedder,
+        window_minutes=window_minutes,
+    )
+
+
+@router.post("/api/governance/emerging-outages/{cluster_id}/promote")
+@router.post("/api/v1/governance/emerging-outages/{cluster_id}/promote")
+async def promote_emerging_outage(
+    cluster_id: str,
+    payload: PromoteEmergingOutageBody,
+    request: Request,
+    admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Admin-only atomic promotion of an emerging UNASSIGNED outage cluster into a target department."""
+    state: AppState = request.app.state.app_state
+    actor_name, actor_role = _actor_label(admin)
+    writer = state.pool.get_writer()
+    try:
+        res = safe_run_enterprise_write(
+            writer,
+            lambda c: promote_emerging_outage_cluster(
+                c,
+                cluster_id=str(cluster_id),
+                target_department=payload.target_department,
+                ticket_ids=payload.ticket_ids,
+                reason=payload.reason.strip(),
+                actor_name=actor_name,
+                actor_role=actor_role,
+                db_officer_id=admin.db_officer_id,
+                embedder=state.engine.embedder,
+            ),
+            state.ops_config,
+            state.retry_tracker,
+        )
+    except EmergingOutageConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "EMERGING_OUTAGE_CONFLICT", "message": str(exc)},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "INVALID_PROMOTION_REQUEST", "message": str(exc)},
+        ) from exc
+    return res
+
+
 @router.get("/api/governance/feedback-memory")
 @router.get("/api/v1/governance/feedback-memory")
 async def list_feedback_memory(
+    include_revoked: bool = Query(default=True),
     _admin: AuthenticatedOfficer = Depends(require_triage_admin),
 ) -> dict[str, Any]:
     from api.ml_v3.feedback_memory import get_feedback_memory
 
-    items = get_feedback_memory().list_entries()
-    return {"items": items, "count": len(items)}
+    items = get_feedback_memory().list_entries(include_revoked=bool(include_revoked))
+    active_count = sum(1 for x in items if bool(x.get("active", True)))
+    revoked_count = len(items) - active_count
+    return {
+        "items": items,
+        "count": len(items),
+        "active_count": active_count,
+        "revoked_count": revoked_count,
+    }
+
+
+def _execute_revoke_feedback_memory(
+    memory_id: str,
+    request: Request,
+    admin: AuthenticatedOfficer,
+) -> dict[str, Any]:
+    from api.ml_v3.feedback_memory import get_feedback_memory
+
+    state: AppState = request.app.state.app_state
+    actor_name, actor_role = _actor_label(admin)
+    revoked = get_feedback_memory().revoke(memory_id, revoked_by=actor_name)
+    if revoked is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback memory entry not found.")
+    if not revoked.get("already_revoked"):
+        safe_run_enterprise_write(
+            state.pool.get_writer(),
+            lambda c: record_audit_event(
+                c,
+                actor_name=actor_name,
+                actor_role=actor_role,
+                event_type="FEEDBACK_MEMORY_REVOKED",
+                target_id=str(memory_id),
+                target_dept=str(revoked["target_department"]),
+                outcome="SUCCESS",
+                summary=f"{actor_name} soft-revoked feedback memory {memory_id} ({revoked['target_department']})",
+                metadata={
+                    "memory_id": str(memory_id),
+                    "active": False,
+                    "remaining_entries": revoked["remaining_entries"],
+                },
+            ),
+            state.ops_config,
+            state.retry_tracker,
+        )
+    return revoked
+
+
+@router.post("/api/governance/feedback-memory/{entry_id}/revoke")
+@router.post("/api/v1/governance/feedback-memory/{entry_id}/revoke")
+async def revoke_feedback_memory_post(
+    entry_id: str,
+    request: Request,
+    admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    return _execute_revoke_feedback_memory(entry_id, request, admin)
 
 
 @router.delete("/api/governance/feedback-memory/{memory_id}")
@@ -793,30 +933,7 @@ async def revoke_feedback_memory(
     request: Request,
     admin: AuthenticatedOfficer = Depends(require_triage_admin),
 ) -> dict[str, Any]:
-    from api.ml_v3.feedback_memory import get_feedback_memory
-
-    state: AppState = request.app.state.app_state
-    actor_name, actor_role = _actor_label(admin)
-    revoked = get_feedback_memory().revoke(memory_id)
-    if revoked is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Feedback memory entry not found.")
-    safe_run_enterprise_write(
-        state.pool.get_writer(),
-        lambda c: record_audit_event(
-            c,
-            actor_name=actor_name,
-            actor_role=actor_role,
-            event_type="FEEDBACK_MEMORY_REVOKED",
-            target_id=str(memory_id),
-            target_dept=str(revoked["target_department"]),
-            outcome="SUCCESS",
-            summary=f"{actor_name} revoked feedback memory {memory_id} ({revoked['target_department']})",
-            metadata={"memory_id": str(memory_id), "remaining_entries": revoked["remaining_entries"]},
-        ),
-        state.ops_config,
-        state.retry_tracker,
-    )
-    return revoked
+    return _execute_revoke_feedback_memory(memory_id, request, admin)
 
 
 @router.post("/api/governance/rollback/{audit_event_id}")
@@ -900,11 +1017,13 @@ async def get_enterprise_spikes_summary(
         dept_filter_sql = "AND department = ?"
         dept_params = (str(officer.department),)
 
+    spike_cols = {str(r[1]) for r in reader.execute("PRAGMA table_info(enterprise_spikes);").fetchall()}
+    extra_sel = ", detector_mode, statistical_confidence, p_value" if "detector_mode" in spike_cols else ""
     spike_rows = reader.execute(
         f"""
         SELECT spike_id, department, cluster_key, cluster_label, ticket_count,
                window_minutes, severity, z_score, started_at, ticket_ids_json,
-               status, trigger_mode, acknowledged_by, note, updated_at
+               status, trigger_mode, acknowledged_by, note, updated_at{extra_sel}
         FROM enterprise_spikes
         WHERE status = 'ACTIVE' {dept_filter_sql}
         ORDER BY ticket_count DESC, z_score DESC, updated_at DESC;
@@ -923,6 +1042,9 @@ async def get_enterprise_spikes_summary(
             "severity": str(r["severity"]),
             "z_score": float(r["z_score"]),
             "trigger_mode": str(r["trigger_mode"]),
+            "detector_mode": str(r["detector_mode"]) if "detector_mode" in r.keys() and r["detector_mode"] else "NORMAL_Z",
+            "statistical_confidence": float(r["statistical_confidence"]) if "statistical_confidence" in r.keys() and r["statistical_confidence"] is not None else 0.0,
+            "p_value": float(r["p_value"]) if "p_value" in r.keys() and r["p_value"] is not None else None,
             "started_at": str(r["started_at"]),
             "ticket_ids": json.loads(str(r["ticket_ids_json"] or "[]")),
             "status": str(r["status"]),
@@ -1890,6 +2012,8 @@ async def get_v3_6dept_drift(
 async def reset_clean_starter(
     request: Request,
     payload: ResetCleanStarterBody | None = None,
+    sync_webmail: bool | None = Query(default=None),
+    clear_feedback_memory: bool | None = Query(default=None),
     admin: AuthenticatedOfficer = Depends(require_triage_admin),
 ) -> dict[str, Any]:
     """Admin-only: Purge old test clutter and seed 6 crisp executive-demo tickets (1 per dept)."""
@@ -1898,8 +2022,16 @@ async def reset_clean_starter(
 
     state: AppState = request.app.state.app_state
     actor_name, actor_role = _actor_label(admin)
-    sync_webmail = True if payload is None else bool(payload.sync_webmail)
-    clear_memory = False if payload is None else bool(payload.clear_feedback_memory)
+    sync_webmail = (
+        bool(sync_webmail)
+        if sync_webmail is not None
+        else (True if payload is None else bool(payload.sync_webmail))
+    )
+    clear_memory = (
+        bool(clear_feedback_memory)
+        if clear_feedback_memory is not None
+        else (False if payload is None else bool(payload.clear_feedback_memory))
+    )
     if clear_memory:
         from api.ml_v3.feedback_memory import get_feedback_memory
 

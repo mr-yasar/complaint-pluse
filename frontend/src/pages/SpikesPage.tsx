@@ -5,9 +5,12 @@ import {
   CheckCircle2,
   Flame,
   Layers,
+  Radar,
   RefreshCw,
 } from 'lucide-react';
 import { ApiError, apiClient } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../components/ToastProvider';
 import {
   DepartmentVolumeBarChart,
   TopClustersHorizontalBarChart,
@@ -15,11 +18,14 @@ import {
 import {
   DEPT_BADGE_CLASSES,
   DEPT_DOT_COLORS,
+  DEPT_SHORT,
   PRIORITY_BADGE_CLASSES,
   PRIORITY_LABELS,
 } from '../types/api';
-import type { SpikesSummaryResponse } from '../types/api';
+import type { EmergingOutageCluster, SpikesSummaryResponse } from '../types/api';
 import { formatIstTimestamp } from '../utils/time';
+
+const PROMOTE_DEPTS = ['IT_ACCESS', 'NETWORK', 'APPLICATION', 'SECURITY', 'PAYMENT', 'NON_IT'] as const;
 
 interface SpikesPageProps {
   refreshSignal: number;
@@ -27,9 +33,30 @@ interface SpikesPageProps {
 }
 
 export function SpikesPage({ refreshSignal, onViewAffectedTickets }: SpikesPageProps) {
+  const { isAdmin } = useAuth();
+  const { pushToast } = useToast();
   const [data, setData] = useState<SpikesSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [emerging, setEmerging] = useState<EmergingOutageCluster[]>([]);
+  const [emergingMeta, setEmergingMeta] = useState<{ scanned: number; eligible: number; windowMin: number } | null>(null);
+  const [targetDepts, setTargetDepts] = useState<Record<string, string>>({});
+  const [promoteBusyId, setPromoteBusyId] = useState<string | null>(null);
+
+  const loadEmerging = useCallback(async (signal?: AbortSignal) => {
+    if (!isAdmin) return;
+    try {
+      const res = await apiClient.getEmergingOutages(undefined, signal);
+      setEmerging(Array.isArray(res.data?.clusters) ? res.data.clusters : []);
+      setEmergingMeta({
+        scanned: Number(res.data?.scanned_unassigned ?? 0),
+        eligible: Number(res.data?.eligible_count ?? 0),
+        windowMin: Number(res.data?.window_minutes ?? 60),
+      });
+    } catch {
+      // Non-blocking for Admin panel; never invoked for Officers.
+    }
+  }, [isAdmin]);
 
   const loadSummary = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -49,8 +76,34 @@ export function SpikesPage({ refreshSignal, onViewAffectedTickets }: SpikesPageP
   useEffect(() => {
     const ctrl = new AbortController();
     void loadSummary(ctrl.signal);
+    if (isAdmin) {
+      void loadEmerging(ctrl.signal);
+    }
     return () => ctrl.abort();
-  }, [loadSummary, refreshSignal]);
+  }, [loadSummary, loadEmerging, refreshSignal, isAdmin]);
+
+  const handlePromoteEmerging = async (cl: EmergingOutageCluster) => {
+    const target = targetDepts[cl.cluster_id] ?? 'APPLICATION';
+    setPromoteBusyId(cl.cluster_id);
+    try {
+      const res = await apiClient.promoteEmergingOutage(cl.cluster_id, {
+        target_department: target,
+        ticket_ids: cl.ticket_ids,
+        reason: `Admin promoted emerging outage ${cl.cluster_id} to ${target}`,
+      });
+      pushToast(
+        'success',
+        'Outage Promoted',
+        `Moved ${res.data.promoted_count} tickets from ${cl.cluster_id} to ${DEPT_SHORT[target] ?? target}.`,
+      );
+      await Promise.all([loadSummary(), loadEmerging()]);
+    } catch (err) {
+      if (err instanceof ApiError) pushToast('error', err.errorCode, err.message);
+      else pushToast('error', 'PROMOTE_FAILED', 'Unable to promote emerging outage cluster.');
+    } finally {
+      setPromoteBusyId(null);
+    }
+  };
 
   const activeSpikes = data?.active_spikes ?? [];
   const deptGroups = (data?.department_summaries ?? []).filter((g) => g.clusters.length > 0);
@@ -141,8 +194,20 @@ export function SpikesPage({ refreshSignal, onViewAffectedTickets }: SpikesPageP
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] font-semibold uppercase text-slate-400">Trigger</div>
-                    <div className="font-mono text-xs font-bold text-slate-700">{spk.trigger_mode}</div>
+                    <div className="text-[10px] font-semibold uppercase text-slate-400">Detector</div>
+                    <div className="flex flex-col items-center gap-0.5">
+                      <span
+                        className="rounded border border-[#BFDBFE] bg-[#EFF6FF] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#1E3A8A]"
+                        data-testid={`detector-mode-${spk.spike_id}`}
+                      >
+                        {spk.detector_mode ?? spk.trigger_mode}
+                      </span>
+                      {typeof spk.statistical_confidence === 'number' && spk.statistical_confidence > 0 && (
+                        <span className="font-mono text-[9px] tabular-nums text-slate-500">
+                          conf {(spk.statistical_confidence * 100).toFixed(1)}%
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -160,6 +225,103 @@ export function SpikesPage({ refreshSignal, onViewAffectedTickets }: SpikesPageP
           </div>
         )}
       </section>
+
+      {/* Admin-Only Emerging Unmapped Outage Watch (ZERO mount / API call for Officers) */}
+      {isAdmin && (
+        <section
+          aria-label="Emerging Unmapped Outage Watch"
+          className="cp-card overflow-hidden"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] bg-[#F9FAFB] px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <Radar className="h-4 w-4 text-[#1E3A8A]" aria-hidden="true" />
+              <div>
+                <h2 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#111827]">
+                  Emerging Unmapped Outage Watch (Admin-Only)
+                </h2>
+                <p className="text-[11px] text-[#6B7280]">
+                  Anti-chained semantic clustering of clean UNASSIGNED tickets
+                  {emergingMeta ? ` • ${emergingMeta.eligible}/${emergingMeta.scanned} eligible in ${emergingMeta.windowMin}m` : ''}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadEmerging()}
+              className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#111827] hover:bg-[#F3F4F6]"
+            >
+              Scan Unmapped
+            </button>
+          </div>
+          <div className="p-4">
+            {emerging.length === 0 ? (
+              <div className="rounded-lg border border-[#E5E7EB] bg-[#F7F8FA] px-4 py-4 text-xs text-[#6B7280]">
+                0 emerging unmapped outage clusters detected. Spam, gibberish, and security-held messages are hard-excluded.
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {emerging.map((cl) => (
+                  <article
+                    key={cl.cluster_id}
+                    className="space-y-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF]/40 p-4"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-[10px] font-semibold text-[#1E3A8A]">{cl.cluster_id}</div>
+                        <h3 className="text-sm font-semibold text-[#111827]">{cl.label}</h3>
+                      </div>
+                      <span className="rounded-full bg-[#1E3A8A] px-2.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-white">
+                        {cl.ticket_count} tickets
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono tabular-nums text-[#374151]">
+                      <span className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[#065F46]">
+                        coh {cl.mean_pairwise_cosine.toFixed(2)}
+                      </span>
+                      <span className="rounded border border-[#E5E7EB] bg-white px-2 py-0.5">
+                        cent ≥ {cl.min_centroid_cosine.toFixed(2)}
+                      </span>
+                    </div>
+                    {cl.top_terms.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {cl.top_terms.map((t) => (
+                          <span key={t} className="rounded-md border border-[#E5E7EB] bg-white px-2 py-0.5 font-mono text-[10px] text-[#374151]">
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2 pt-1">
+                      <select
+                        aria-label={`Target department for ${cl.cluster_id}`}
+                        value={targetDepts[cl.cluster_id] ?? 'APPLICATION'}
+                        onChange={(e) =>
+                          setTargetDepts((prev) => ({ ...prev, [cl.cluster_id]: e.target.value }))
+                        }
+                        className="flex-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#111827]"
+                      >
+                        {PROMOTE_DEPTS.map((d) => (
+                          <option key={d} value={d}>
+                            {DEPT_SHORT[d] ?? d}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={promoteBusyId === cl.cluster_id}
+                        onClick={() => void handlePromoteEmerging(cl)}
+                        className="rounded-lg bg-[#1E3A8A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+                      >
+                        {promoteBusyId === cl.cluster_id ? 'Promoting…' : 'Promote'}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Section 2: Live Analytics Charts */}
       {data && (
