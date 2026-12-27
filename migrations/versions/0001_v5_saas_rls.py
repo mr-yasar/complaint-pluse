@@ -18,6 +18,9 @@ RLS_DOMAIN_TABLES = (
     "tenant_deks",
     "tickets",
     "split_parent_groups",
+    "deflection_sessions",
+    "incident_subscribers",
+    "sop_deflection_health",
     "email_thread_state",
     "email_thread_messages",
     "mailbox_watermarks",
@@ -111,6 +114,57 @@ def upgrade() -> None:
         CREATE UNIQUE INDEX IF NOT EXISTS uq_split_groups_tenant_idem
         ON split_parent_groups(tenant_id, idempotency_key)
         WHERE idempotency_key IS NOT NULL AND idempotency_key <> '';
+        """
+    )
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS deflection_sessions (
+            session_id       TEXT PRIMARY KEY,
+            token_nonce      TEXT UNIQUE NOT NULL,
+            tenant_id        TEXT NOT NULL DEFAULT 'default',
+            sender_hash      TEXT NOT NULL,
+            mode             TEXT NOT NULL,
+            department       TEXT NOT NULL,
+            cluster_key      TEXT,
+            sop_id           TEXT,
+            draft_embedding  VECTOR(384),
+            outcome          TEXT NOT NULL DEFAULT 'SHOWN'
+                CHECK (outcome IN ('SHOWN', 'SOP_SELF_SOLVED', 'OUTAGE_ME_TOO', 'DECLINED_SENT', 'BOUNCED_BACK')),
+            bounce_ticket_id TEXT,
+            created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            confirmed_at     TIMESTAMPTZ,
+            bounced_at       TIMESTAMPTZ
+        );
+        """
+    )
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS incident_subscribers (
+            id             BIGSERIAL PRIMARY KEY,
+            tenant_id      TEXT NOT NULL DEFAULT 'default',
+            cluster_key    TEXT NOT NULL,
+            department     TEXT NOT NULL,
+            sender_enc     TEXT NOT NULL,
+            sender_hash    TEXT NOT NULL,
+            pii_record_uid TEXT NOT NULL,
+            created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            notified_at    TIMESTAMPTZ,
+            delivery_id    TEXT UNIQUE,
+            UNIQUE(tenant_id, cluster_key, sender_hash)
+        );
+        """
+    )
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sop_deflection_health (
+            sop_id                TEXT PRIMARY KEY,
+            tenant_id             TEXT NOT NULL DEFAULT 'default',
+            paused                BOOLEAN NOT NULL DEFAULT FALSE,
+            posterior_breach_prob DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+            paused_at             TIMESTAMPTZ,
+            resumed_by            TEXT,
+            resumed_at            TIMESTAMPTZ
+        );
         """
     )
     op.execute(

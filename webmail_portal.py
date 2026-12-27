@@ -514,6 +514,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
           <button class="btn-ghost" onclick="clearCompose()">Clear Form</button>
           <button id="sendBtn" class="btn-primary" onclick="sendMail()">Send to Support</button>
         </div>
+        <div id="preflightPanel" class="hidden" style="margin-top:12px;border:1px solid #cbd5e1;border-radius:10px;padding:14px;background:#f8fafc;"></div>
         <div id="receiptBox" class="hidden"></div>
       </div>
     </div>
@@ -885,6 +886,103 @@ window.addEventListener("keydown", e => { if (e.key === "Escape") closeThread();
   if (el) el.addEventListener("input", rotateIdemKey);
 });
 
+let preflightTimer = null;
+let activeDeflectToken = null;
+async function runPreflightCheck() {
+  const subj = (document.getElementById("subject").value || "").trim();
+  const body = (document.getElementById("body").value || "").trim();
+  const sender = (document.getElementById("senderEmail").value || "").trim();
+  const panel = document.getElementById("preflightPanel");
+  if (!panel || !sender || (subj.length + body.length) < 10) {
+    if (panel) { panel.className = "hidden"; panel.innerHTML = ""; }
+    activeDeflectToken = null;
+    return;
+  }
+  try {
+    const r = await fetch("/api/mail/preflight", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ sender, subject: subj, body }),
+    });
+    if (!r.ok) return;
+    const d = await r.json();
+    activeDeflectToken = d.deflect_token || null;
+    if (!d.mode || d.mode === "NONE") {
+      panel.className = "hidden";
+      panel.innerHTML = "";
+      return;
+    }
+    panel.className = "";
+    panel.innerHTML = "";
+    const title = document.createElement("div");
+    title.style.cssText = "font-weight:700;font-size:13px;color:#1e3a8a;margin-bottom:6px;";
+    const desc = document.createElement("div");
+    desc.style.cssText = "font-size:12px;color:#334155;margin-bottom:8px;";
+    if (d.mode === "ACTIVE_OUTAGE") {
+      title.textContent = "Ongoing Team Investigation Detected";
+      desc.textContent = escHtml(d.headline || "Our team is actively investigating a related incident.");
+      panel.appendChild(title); panel.appendChild(desc);
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+      const btnMeToo = document.createElement("button");
+      btnMeToo.type = "button"; btnMeToo.className = "btn-primary"; btnMeToo.textContent = "Me Too — Notify Me When Resolved";
+      btnMeToo.addEventListener("click", () => confirmPreflight("OUTAGE_ME_TOO"));
+      const btnSkip = document.createElement("button");
+      btnSkip.type = "button"; btnSkip.className = "btn-ghost"; btnSkip.textContent = "Send Ticket Anyway";
+      btnSkip.addEventListener("click", () => confirmPreflight("DECLINED_SENT"));
+      row.appendChild(btnMeToo); row.appendChild(btnSkip); panel.appendChild(row);
+    } else if (d.mode === "SOP_QUICKFIX") {
+      title.textContent = "Instant Quick-Fix Available: " + String(d.sop_title || "Self-Service Guide");
+      panel.appendChild(title);
+      const ol = document.createElement("ol");
+      ol.style.cssText = "margin:4px 0 10px 18px;font-size:12px;color:#334155;";
+      (d.safe_steps || []).forEach(st => {
+        const li = document.createElement("li"); li.textContent = String(st); ol.appendChild(li);
+      });
+      panel.appendChild(ol);
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
+      const btnOk = document.createElement("button");
+      btnOk.type = "button"; btnOk.className = "btn-primary"; btnOk.textContent = "This Solved My Issue";
+      btnOk.addEventListener("click", () => confirmPreflight("SOP_SELF_SOLVED"));
+      const btnNo = document.createElement("button");
+      btnNo.type = "button"; btnNo.className = "btn-ghost"; btnNo.textContent = "Still Need Help — Send Ticket";
+      btnNo.addEventListener("click", () => confirmPreflight("DECLINED_SENT"));
+      row.appendChild(btnOk); row.appendChild(btnNo); panel.appendChild(row);
+    } else if (d.mode === "MULTI_INTENT_PASSTHROUGH" || d.mode === "CRITICAL_ESCALATE_FAST") {
+      title.textContent = d.mode === "CRITICAL_ESCALATE_FAST" ? "Priority Triage Recommended" : "Multi-Department Request Detected";
+      desc.textContent = String(d.banner_note || "");
+      panel.appendChild(title); panel.appendChild(desc);
+    }
+  } catch (_e) {}
+}
+async function confirmPreflight(action) {
+  const panel = document.getElementById("preflightPanel");
+  const sender = (document.getElementById("senderEmail").value || "").trim();
+  if (!activeDeflectToken) return;
+  const tok = activeDeflectToken; activeDeflectToken = null;
+  try {
+    const r = await fetch("/api/mail/deflect-confirm", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ deflect_token: tok, action, sender }),
+    });
+    if (panel) {
+      if (action === "DECLINED_SENT") { panel.className = "hidden"; panel.innerHTML = ""; sendMail(); return; }
+      panel.innerHTML = r.ok
+        ? `<div style="font-size:12px;color:#065f46;font-weight:600;">${action === "OUTAGE_ME_TOO" ? "Subscribed — we will notify you once resolved." : "Great! Marked as self-resolved."}</div>`
+        : `<div style="font-size:12px;color:#991b1b;">Unable to confirm (${r.status}). You can still send your ticket.</div>`;
+    }
+  } catch (_e) {}
+}
+["subject", "body"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("input", () => {
+    clearTimeout(preflightTimer);
+    preflightTimer = setTimeout(runPreflightCheck, 650);
+  });
+});
+
 updateClock(); setInterval(updateClock, 1000);
 checkHealth(); setInterval(checkHealth, 8000);
 loadCounts(); setInterval(() => { loadCounts(); if (!document.getElementById("tab-inbox").classList.contains("hidden")) loadInbox(); }, 5000);
@@ -1190,6 +1288,45 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     conn.close()
             self._send_json(200, {"reset": True, "seeded": len(tickets)})
+            return
+
+        # 2b. v5.1 Phase 2 Anti-Oracle Pre-Flight Proxy (:8080 -> :8000 HMAC-signed)
+        if path in ("/api/mail/preflight", "/api/preflight"):
+            try:
+                req_pf = json.loads(raw_body.decode("utf-8"))
+            except Exception:
+                self._send_json(400, {"error": "Invalid JSON"})
+                return
+            st_pf, res_pf = cp_request(
+                "POST",
+                "/api/bridge/preflight",
+                {
+                    "sender": str(req_pf.get("sender") or req_pf.get("sender_email") or "").strip(),
+                    "subject": str(req_pf.get("subject") or "")[:1024],
+                    "body": str(req_pf.get("body") or "")[:25000],
+                },
+                signed=True,
+            )
+            self._send_json(st_pf, res_pf)
+            return
+
+        if path in ("/api/mail/deflect-confirm", "/api/deflect-confirm"):
+            try:
+                req_cf = json.loads(raw_body.decode("utf-8"))
+            except Exception:
+                self._send_json(400, {"error": "Invalid JSON"})
+                return
+            st_cf, res_cf = cp_request(
+                "POST",
+                "/api/bridge/deflect-confirm",
+                {
+                    "deflect_token": str(req_cf.get("deflect_token") or ""),
+                    "action": str(req_cf.get("action") or ""),
+                    "sender": str(req_cf.get("sender") or req_cf.get("sender_email") or "").strip(),
+                },
+                signed=True,
+            )
+            self._send_json(st_cf, res_cf)
             return
 
         # 3. Send outgoing complaint email (:8080 -> :8000) with optional 30s X-Idempotency-Key guard

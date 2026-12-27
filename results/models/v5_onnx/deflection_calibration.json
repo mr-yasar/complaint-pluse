@@ -1,0 +1,27 @@
+{
+  "schema_version": "v5.1-deflection-calib",
+  "generated_utc": "2026-12-27T18:35:05.894147+00:00",
+  "seed": 42,
+  "lambda_fp": 10.0,
+  "train_jsonl": "data/train_v3_6dept_real.jsonl",
+  "train_sha256": "c8bb4ecf648505cd9c53d99f5288bf88513cf1c31e2f08e1448ace5352d143e3",
+  "n_calibration": 600,
+  "locked_test_touched": false,
+  "calibrated_params": {
+    "theta_crs_conf": 0.45,
+    "theta_margin": 0.1,
+    "theta_sop_cos": 0.2,
+    "theta_outage_cos": 0.74,
+    "bounce_cos_threshold": 0.7
+  },
+  "calibration_metrics": {
+    "tp": 361,
+    "fp": 1,
+    "sec_deflect": 0,
+    "precision": 0.9972,
+    "recall": 0.722,
+    "f05": 0.9266,
+    "utility_lambda10": 351.0
+  },
+  "elapsed_seconds": 187.51
+}

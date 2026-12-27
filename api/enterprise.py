@@ -967,6 +967,8 @@ def ensure_enterprise_tables(conn: sqlite3.Connection) -> None:
     _ensure_v41_additive_columns(conn)
     from api.split_groups import ensure_split_group_tables
     ensure_split_group_tables(conn)
+    from api.deflection_shield import ensure_deflection_tables
+    ensure_deflection_tables(conn)
 
 
 def record_audit_event(
@@ -1754,6 +1756,19 @@ def persist_enterprise_ticket(
         metadata={"complaint_id": int(complaint_id), "cluster_key": c_key, "department": dept, "priority": analysis["priority_level"]},
         timestamp=now_iso,
     )
+
+    # v5.1 Phase 2: 24h Bounce-Back Attribution + Bayesian Stale-SOP Auto-Circuit-Breaker
+    try:
+        from api.deflection_shield import check_and_record_bounce_back
+        check_and_record_bounce_back(
+            conn,
+            sender_email=raw_sender_plain,
+            department=dept,
+            ticket_code=tcode,
+            embedding=emb_arr,
+        )
+    except Exception:
+        pass
 
     # Evaluate dual-mode spikes inline right after every ingested ticket
     evaluate_enterprise_spikes(conn, now_iso=now_iso)

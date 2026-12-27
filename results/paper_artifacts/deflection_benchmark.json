@@ -1,0 +1,46 @@
+{
+  "schema_version": "v5.1-deflection-n350-ablation",
+  "generated_utc": "2026-12-27T18:38:11.606151+00:00",
+  "seed": 42,
+  "locked_test_sha256": "42713953aeb74a5a6be9ebec6879d3ba608f5ec811db63074eb3120fc5c21557",
+  "calibration_sha256": "7ca5bcfe549b944b7d498ccecb533ad006b517f5bf289a602320d476d49ac6de",
+  "calibrated_params": {
+    "theta_crs_conf": 0.45,
+    "theta_margin": 0.1,
+    "theta_sop_cos": 0.2,
+    "theta_outage_cos": 0.74,
+    "bounce_cos_threshold": 0.7
+  },
+  "torch_loaded": false,
+  "n_total": 350,
+  "d0_always_ticket": {
+    "deflections": 0,
+    "precision": 0.0,
+    "security_deflected": 0,
+    "tickets_created": 350
+  },
+  "d1_preflight_shield": {
+    "tp": 120,
+    "fp": 11,
+    "precision": 0.916,
+    "deflectable_rate": 0.6,
+    "security_deflected": 0,
+    "ood_deflected": 0,
+    "p1_deflected": 0,
+    "multi_intent_deflected": 6,
+    "cit_leaks": 0,
+    "pii_leaks": 0,
+    "latency_p50_ms": 291.57,
+    "latency_p95_ms": 1396.83
+  },
+  "gates": {
+    "zero_security_deflection": true,
+    "zero_ood_deflection": true,
+    "zero_p1_deflection": true,
+    "zero_cit_leak": true,
+    "zero_pii_leak": true,
+    "precision_ge_095": false,
+    "zero_torch_loaded": true
+  },
+  "all_gates_passed": false
+}

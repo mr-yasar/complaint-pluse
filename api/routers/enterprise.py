@@ -1676,6 +1676,17 @@ async def resolve_enterprise_ticket(
                 actor_role=actor_role,
                 now_iso=now_iso,
             )
+        try:
+            from api.deflection_shield import notify_cluster_subscribers_on_resolve
+            ck_val = row["cluster_key"] if "cluster_key" in set(row.keys()) else None
+            notify_cluster_subscribers_on_resolve(
+                c,
+                cluster_key=ck_val,
+                department=dept,
+                ticket_code=tcode,
+            )
+        except Exception:
+            pass
 
     safe_run_enterprise_write(state.pool.get_writer(), _resolve, state.ops_config, state.retry_tracker)
 
@@ -2107,6 +2118,8 @@ async def reset_clean_starter(
                 c.execute("DELETE FROM outbound_dlq;")
                 c.execute("DELETE FROM audit_rollbacks;")
                 c.execute("DELETE FROM split_parent_groups;")
+                from api.deflection_shield import clear_deflection_tables
+                clear_deflection_tables(c)
             finally:
                 install_audit_immutability_triggers(c)
             record_audit_event(
@@ -2702,3 +2715,160 @@ async def api_route_split_reply(
             detail={"code": str(res.get("reason") or "ROUTE_FAILED"), "message": "Unable to route reply."},
         )
     return res
+
+
+# =============================================================================
+# v5.1 PHASE 2 — ANTI-ORACLE PRE-FLIGHT DEFLECTION SHIELD & BAYESIAN GOVERNANCE
+# =============================================================================
+
+
+class PreflightRequestBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    sender: str = Field(..., min_length=3, max_length=320)
+    subject: str = Field(default="", max_length=1024)
+    body: str = Field(default="", max_length=25_000)
+    tenant_id: str = Field(default="default", max_length=64)
+
+
+class DeflectConfirmBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    deflect_token: str = Field(..., min_length=16, max_length=2048)
+    action: str = Field(..., min_length=4, max_length=32)
+    sender: str = Field(default="", max_length=320)
+    tenant_id: str = Field(default="default", max_length=64)
+
+
+async def _verify_bridge_hmac_request(request: Request, state: AppState) -> bytes:
+    from api.security import verify_bridge_signature_nonce
+
+    raw_body = await request.body()
+    ts_hdr = request.headers.get("X-Bridge-Timestamp") or request.headers.get("X-Nexora-Timestamp")
+    nc_hdr = request.headers.get("X-Bridge-Nonce") or request.headers.get("X-Nexora-Nonce")
+    sig_hdr = request.headers.get("X-Bridge-Signature") or request.headers.get("X-Nexora-Signature")
+    ok, reason = execute_write_with_retry(
+        state.pool.get_writer(),
+        lambda c: verify_bridge_signature_nonce(c, raw_body, ts_hdr, nc_hdr, sig_hdr),
+        config=state.ops_config,
+        tracker=state.retry_tracker,
+    )
+    if not ok:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "BRIDGE_AUTH_FAILED", "reason": reason},
+        )
+    return raw_body
+
+
+@router.post("/api/bridge/preflight")
+@router.post("/api/v1/bridge/preflight")
+async def api_bridge_preflight(
+    payload: PreflightRequestBody,
+    request: Request,
+) -> Any:
+    """HMAC-authenticated 6-stage anti-oracle pre-flight deflection shield."""
+    from fastapi.responses import JSONResponse
+    from api.deflection_shield import evaluate_preflight_deflection, preflight_rate_limiter
+    from api.ml_v3.engine import load_v3_engine
+
+    state: AppState = request.app.state.app_state
+    await _verify_bridge_hmac_request(request, state)
+
+    s_hash = blind_index_pii(payload.sender)
+    allowed, retry_after = preflight_rate_limiter.check(s_hash)
+    if not allowed:
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            headers={"Retry-After": str(retry_after)},
+            content={"code": "PREFLIGHT_RATE_LIMITED", "retry_after_seconds": retry_after},
+        )
+
+    v3 = load_v3_engine(state.engine.embedder)
+    if v3 is None:
+        return {"deflect": False, "mode": "NONE"}
+
+    return safe_run_enterprise_write(
+        state.pool.get_writer(),
+        lambda c: evaluate_preflight_deflection(
+            c,
+            sender_email=payload.sender,
+            subject=payload.subject,
+            body=payload.body,
+            engine=v3,
+            tenant_id=payload.tenant_id,
+            apply_timing_floor=True,
+        ),
+        state.ops_config,
+        state.retry_tracker,
+    )
+
+
+@router.post("/api/bridge/deflect-confirm")
+@router.post("/api/v1/bridge/deflect-confirm")
+async def api_bridge_deflect_confirm(
+    payload: DeflectConfirmBody,
+    request: Request,
+) -> dict[str, Any]:
+    """Atomic single-use deflection confirmation (403 invalid/expired, 409 double-confirm)."""
+    from api.deflection_shield import DeflectConfirmError, confirm_deflection_atomic
+
+    state: AppState = request.app.state.app_state
+    await _verify_bridge_hmac_request(request, state)
+
+    try:
+        return safe_run_enterprise_write(
+            state.pool.get_writer(),
+            lambda c: confirm_deflection_atomic(
+                c,
+                deflect_token=payload.deflect_token,
+                action=payload.action,
+                sender_email=payload.sender,
+                tenant_id=payload.tenant_id,
+            ),
+            state.ops_config,
+            state.retry_tracker,
+        )
+    except DeflectConfirmError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+
+
+@router.get("/api/governance/deflection-analytics")
+@router.get("/api/v1/governance/deflection-analytics")
+async def api_governance_deflection_analytics(
+    request: Request,
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Admin-only net deflection & Bayesian Stale-SOP circuit-breaker analytics (zero PII)."""
+    from api.deflection_shield import get_deflection_analytics
+
+    state: AppState = request.app.state.app_state
+    return get_deflection_analytics(state.pool.get_reader())
+
+
+@router.post("/api/governance/deflection-sops/{sop_id}/resume")
+@router.post("/api/v1/governance/deflection-sops/{sop_id}/resume")
+async def api_governance_resume_sop_deflection(
+    sop_id: str,
+    request: Request,
+    admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Admin-only audited manual resume for an auto-paused SOP deflection circuit-breaker."""
+    from api.deflection_shield import resume_sop_deflection
+
+    state: AppState = request.app.state.app_state
+    actor_name, actor_role = _actor_label(admin)
+    return safe_run_enterprise_write(
+        state.pool.get_writer(),
+        lambda c: resume_sop_deflection(
+            c,
+            sop_id=sop_id,
+            actor_name=actor_name,
+            actor_role=actor_role,
+        ),
+        state.ops_config,
+        state.retry_tracker,
+    )
