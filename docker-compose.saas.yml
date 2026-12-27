@@ -1,0 +1,147 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: cp_saas_postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-complaint_pulse}"
+      POSTGRES_USER: "${POSTGRES_USER:-cp_app}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+    volumes:
+      - cp_pg_data:/var/lib/postgresql/data
+    networks:
+      - cp_saas_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cp_app} -d ${POSTGRES_DB:-complaint_pulse}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: cp_saas_redis
+    restart: unless-stopped
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes:
+      - cp_redis_data:/data
+    networks:
+      - cp_saas_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  complaint-pulse-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cp_saas_api
+    init: true
+    stop_grace_period: 25s
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      CP_EMBEDDING_BACKEND: "onnx"
+      CP_VERIFY_MODEL_HASH: "true"
+      CP_DB_BACKEND: "${CP_DB_BACKEND:-postgres}"
+      CP_QUEUE_BACKEND: "${CP_QUEUE_BACKEND:-arq}"
+      CP_MAIL_ADAPTER: "${CP_MAIL_ADAPTER:-imap_smtp}"
+      CP_POSTGRES_DSN: "${CP_POSTGRES_DSN:-postgresql+asyncpg://cp_app:change_me@postgres:5432/complaint_pulse}"
+      CP_REDIS_URL: "${CP_REDIS_URL:-redis://redis:6379/0}"
+      CP_TRUSTED_PROXIES: "${CP_TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}"
+    expose:
+      - "8000"
+    volumes:
+      - cp_saas_data:/app/data
+    networks:
+      - cp_saas_net
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
+  complaint-pulse-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cp_saas_worker
+    init: true
+    stop_grace_period: 25s
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      complaint-pulse-api:
+        condition: service_healthy
+    environment:
+      CP_EMBEDDING_BACKEND: "onnx"
+      CP_DB_BACKEND: "${CP_DB_BACKEND:-postgres}"
+      CP_QUEUE_BACKEND: "arq"
+      CP_MAIL_ADAPTER: "${CP_MAIL_ADAPTER:-imap_smtp}"
+      CP_POSTGRES_DSN: "${CP_POSTGRES_DSN:-postgresql+asyncpg://cp_app:change_me@postgres:5432/complaint_pulse}"
+      CP_REDIS_URL: "${CP_REDIS_URL:-redis://redis:6379/0}"
+    command: ["arq", "api.worker.WorkerSettings"]
+    networks:
+      - cp_saas_net
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: cp_saas_nginx
+    init: true
+    stop_grace_period: 25s
+    restart: unless-stopped
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+      - CHOWN
+      - SETUID
+      - SETGID
+    depends_on:
+      complaint-pulse-api:
+        condition: service_healthy
+    ports:
+      - "${CP_PUBLIC_PORT:-80}:80"
+    volumes:
+      - ./nginx/nginx.saas.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - cp_saas_net
+
+networks:
+  cp_saas_net:
+    driver: bridge
+
+volumes:
+  cp_pg_data:
+  cp_redis_data:
+  cp_saas_data:

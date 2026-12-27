@@ -80,6 +80,7 @@ from api.routers import demo as demo_router
 from api.routers import enterprise as enterprise_router
 from api.routers import governance as governance_router
 from api.routers import ops as ops_router
+from api.routers import saas as saas_router
 from api.enterprise import (
     DEPT_DISPLAY_NAMES,
     ROLE_DISPLAY_NAMES,
@@ -275,8 +276,8 @@ def create_app(
         allow_origins=list(cfg.cors_allow_origins),
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "If-Match", "If-None-Match", "X-Request-ID"],
-        expose_headers=["X-Request-ID", "ETag", "X-Idempotency-Replayed", "Retry-After", "X-RateLimit-Remaining"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Idempotency-Key", "If-Match", "If-None-Match", "X-Request-ID", "X-Trace-ID"],
+        expose_headers=["X-Request-ID", "X-Trace-ID", "ETag", "X-Idempotency-Replayed", "Retry-After", "X-RateLimit-Remaining"],
     )
     rl = SlidingWindowRateLimiter(cfg.rate_limit_requests, cfg.rate_limit_window_seconds)
     app.add_middleware(AppSecASGIMiddleware, settings=cfg, rate_limiter=rl)
@@ -1379,6 +1380,7 @@ def create_app(
     app.include_router(governance_router.router)
     app.include_router(demo_router.router)
     app.include_router(enterprise_router.router)
+    app.include_router(saas_router.router)
 
     # Register path-traversal-proof & symlink-proof single-origin SPA serving STRICTLY AFTER all API routes.
     _spa_mime_map: dict[str, str] = {

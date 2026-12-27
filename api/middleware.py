@@ -218,9 +218,10 @@ class AppSecASGIMiddleware:
         t0 = time.perf_counter()
         raw_header_list = list(scope.get("headers", []))
         raw_headers = {k.lower(): v.decode("latin-1") for k, v in raw_header_list}
-        inbound_rid = raw_headers.get(b"x-request-id", "").strip()
+        inbound_rid = (raw_headers.get(b"x-trace-id", "") or raw_headers.get(b"x-request-id", "")).strip()
         request_id = inbound_rid if _SAFE_REQ_ID_RE.match(inbound_rid) else uuid.uuid4().hex[:16]
         scope.setdefault("state", {})["request_id"] = request_id
+        scope["state"]["trace_id"] = request_id
 
         auth_header_count = sum(1 for k, _ in raw_header_list if k.lower() == b"authorization")
         if auth_header_count > 1:
@@ -423,6 +424,8 @@ class AppSecASGIMiddleware:
                     hdrs.append((b"x-request-id", request_id.encode("ascii", errors="ignore")))
                 if b"x-correlation-id" not in existing_keys:
                     hdrs.append((b"x-correlation-id", request_id.encode("ascii", errors="ignore")))
+                if b"x-trace-id" not in existing_keys:
+                    hdrs.append((b"x-trace-id", request_id.encode("ascii", errors="ignore")))
                 for hk, hv in header_profile:
                     if hk not in existing_keys:
                         hdrs.append((hk, hv))
