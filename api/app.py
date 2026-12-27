@@ -177,14 +177,19 @@ def create_app(
         ensure_enterprise_tables(writer)
         seed_nexora_officers(writer, hardened=cfg.hardened)
 
-        engine = (
-            shared_engine
-            if shared_engine is not None
-            else ComplaintPulseEngine(
+        if shared_engine is not None:
+            engine = shared_engine
+        else:
+            from api.ml_v3.onnx_embedder import build_runtime_embedder, resolve_embedding_backend
+
+            rt_embedder = build_runtime_embedder(local_files_only=cfg.enforce_offline_env)
+            active_emb_backend = resolve_embedding_backend()
+            engine = ComplaintPulseEngine(
                 config=EngineConfig(enforce_offline_env=cfg.enforce_offline_env),
+                embedder=rt_embedder,
                 prewarm=True,
             )
-        )
+            logger.info("EMBEDDING_BACKEND_ACTIVE", backend=active_emb_backend)
         engine_v2 = None
         v2_info: dict[str, Any] | None = None
         if cfg.engine_version == "v2":

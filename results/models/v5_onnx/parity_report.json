@@ -1,0 +1,75 @@
+{
+  "schema_version": "v5.0-onnx-parity",
+  "generated_utc": "2026-12-27T17:08:02.125868+00:00",
+  "all_gates_passed": true,
+  "gate1_vector_padding_fidelity": {
+    "passed": true,
+    "n_samples": 805,
+    "mean_cosine": 0.99395,
+    "min_cosine": 0.985687,
+    "batch_vs_single_max_abs_diff": 0.0
+  },
+  "gate2_routing_parity": {
+    "passed": true,
+    "torch": {
+      "p_macro_f1": 0.92065,
+      "p_ece": 0.0284,
+      "crs_macro_f1": 0.92314,
+      "crs_accuracy": 0.92422,
+      "crs_ece": 0.16983
+    },
+    "onnx": {
+      "p_macro_f1": 0.92079,
+      "p_ece": 0.02901,
+      "crs_macro_f1": 0.92698,
+      "crs_accuracy": 0.92795,
+      "crs_ece": 0.17337
+    },
+    "delta_p_macro_f1": 0.00014,
+    "delta_p_ece": 0.00061,
+    "delta_crs_macro_f1": 0.00384,
+    "delta_crs_ece": 0.00354
+  },
+  "gate3_zero_torch_subprocess": {
+    "passed": true,
+    "onnx_subprocess": {
+      "backend": "onnx",
+      "torch_loaded": false,
+      "sentence_transformers_loaded": false,
+      "transformers_loaded": false,
+      "cold_start_ms": 2425.42,
+      "rss_mb": 239.28,
+      "peak_rss_mb": 239.28,
+      "p50_ms": 17.96,
+      "p95_ms": 40.14,
+      "mean_ms": 22.16
+    },
+    "torch_subprocess": {
+      "backend": "torch",
+      "torch_loaded": true,
+      "sentence_transformers_loaded": true,
+      "transformers_loaded": true,
+      "cold_start_ms": 8233.42,
+      "rss_mb": 525.03,
+      "peak_rss_mb": 534.24,
+      "p50_ms": 26.03,
+      "p95_ms": 52.97,
+      "mean_ms": 30.44
+    }
+  },
+  "gate4_concurrency_16threads": {
+    "passed": true,
+    "workers": 16,
+    "emails_per_worker": 20,
+    "exceptions": 0,
+    "nan_count": 0,
+    "bitwise_mismatches": 0
+  },
+  "gate5_tamper_and_telemetry": {
+    "passed": true,
+    "tamper_rejected": true,
+    "model_int8_mb": 21.91,
+    "latency_speedup_p50_x": 1.45,
+    "peak_rss_reduction_pct": 55.21
+  }
+}

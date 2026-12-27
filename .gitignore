@@ -21,6 +21,10 @@ results/models/*
 !results/models/v2/**
 !results/models/registry/
 !results/models/registry/**
+!results/models/v5_onnx/
+!results/models/v5_onnx/**
+!results/models/v5_commercial/
+!results/models/v5_commercial/**
 results/sandbox/
 data/raw/*
 !data/raw/.gitkeep

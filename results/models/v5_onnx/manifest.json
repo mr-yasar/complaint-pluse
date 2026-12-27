@@ -1,0 +1,128 @@
+{
+  "schema_version": "v5.0-onnx-int8",
+  "generated_utc": "2026-12-27T17:04:50.260797+00:00",
+  "source_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "embedding_dim": 384,
+  "max_seq_length": 256,
+  "pooling": "attention_mask_mean_pooling",
+  "normalize": "l2_unit",
+  "opset_version": 17,
+  "selected_variant": {
+    "variant": "full_qint8_pc",
+    "op_types_to_quantize": "ALL_SUPPORTED",
+    "quant_type": "QInt8",
+    "per_channel": true,
+    "reduce_range": false,
+    "size_mb": 21.91,
+    "quantize_seconds": 1.94,
+    "calib_mean_cosine": 0.99346,
+    "calib_min_cosine": 0.985533
+  },
+  "calibration_samples": 200,
+  "fp32_baseline_calib": {
+    "size_mb": 86.19,
+    "calib_mean_cosine": 1.0,
+    "calib_min_cosine": 1.0
+  },
+  "variants_compared": [
+    {
+      "variant": "matmul_qint8_pc",
+      "op_types_to_quantize": [
+        "MatMul"
+      ],
+      "quant_type": "QInt8",
+      "per_channel": true,
+      "reduce_range": false,
+      "size_mb": 56.01,
+      "quantize_seconds": 2.01,
+      "calib_mean_cosine": 0.99358,
+      "calib_min_cosine": 0.984679
+    },
+    {
+      "variant": "matmul_quint8_pc",
+      "op_types_to_quantize": [
+        "MatMul"
+      ],
+      "quant_type": "QUInt8",
+      "per_channel": true,
+      "reduce_range": false,
+      "size_mb": 56.02,
+      "quantize_seconds": 1.91,
+      "calib_mean_cosine": 0.993914,
+      "calib_min_cosine": 0.986202
+    },
+    {
+      "variant": "full_qint8_pc_rr",
+      "op_types_to_quantize": "ALL_SUPPORTED",
+      "quant_type": "QInt8",
+      "per_channel": true,
+      "reduce_range": true,
+      "size_mb": 21.91,
+      "quantize_seconds": 1.98,
+      "calib_mean_cosine": 0.991798,
+      "calib_min_cosine": 0.98187
+    },
+    {
+      "variant": "full_quint8_pc_rr",
+      "op_types_to_quantize": "ALL_SUPPORTED",
+      "quant_type": "QUInt8",
+      "per_channel": true,
+      "reduce_range": true,
+      "size_mb": 21.91,
+      "quantize_seconds": 1.86,
+      "calib_mean_cosine": 0.992458,
+      "calib_min_cosine": 0.984477
+    },
+    {
+      "variant": "matmul_qint8_pc_rr",
+      "op_types_to_quantize": [
+        "MatMul"
+      ],
+      "quant_type": "QInt8",
+      "per_channel": true,
+      "reduce_range": true,
+      "size_mb": 56.01,
+      "quantize_seconds": 2.04,
+      "calib_mean_cosine": 0.99215,
+      "calib_min_cosine": 0.978626
+    },
+    {
+      "variant": "matmul_quint8_pc_rr",
+      "op_types_to_quantize": [
+        "MatMul"
+      ],
+      "quant_type": "QUInt8",
+      "per_channel": true,
+      "reduce_range": true,
+      "size_mb": 56.01,
+      "quantize_seconds": 1.84,
+      "calib_mean_cosine": 0.993067,
+      "calib_min_cosine": 0.985914
+    },
+    {
+      "variant": "full_qint8_pc",
+      "op_types_to_quantize": "ALL_SUPPORTED",
+      "quant_type": "QInt8",
+      "per_channel": true,
+      "reduce_range": false,
+      "size_mb": 21.91,
+      "quantize_seconds": 1.94,
+      "calib_mean_cosine": 0.99346,
+      "calib_min_cosine": 0.985533
+    }
+  ],
+  "files": {
+    "model_int8.onnx": {
+      "sha256": "cf8634a2e842a28835ca86b35e6647fff42e13bc870b0986c7ff839191164797",
+      "bytes": 22977466
+    },
+    "tokenizer.json": {
+      "sha256": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
+      "bytes": 711661
+    },
+    "tokenizer_config.json": {
+      "sha256": "d4f505dfdb84b5a987fc5f520e0c2bac59e4ac6e43a1d00cab1e96647971dad8",
+      "bytes": 1529
+    }
+  }
+}

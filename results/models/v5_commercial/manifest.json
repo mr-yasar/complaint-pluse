@@ -1,0 +1,54 @@
+{
+  "schema_version": "v5.0-commercial-clean",
+  "generated_utc": "2026-12-27T17:06:57.747722+00:00",
+  "embedder_backend": "onnx_int8",
+  "onnx_model_sha256": "cf8634a2e842a28835ca86b35e6647fff42e13bc870b0986c7ff839191164797",
+  "license_manifest_sha256": "9e37340f587d534450099f6579273450cc32680e1205821446b5c850f812d228",
+  "allowed_licenses": [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC-BY-4.0",
+    "CC0-1.0",
+    "FIRST_PARTY_CURATED",
+    "MIT"
+  ],
+  "train_rows_pre_purge": 5192,
+  "near_dups_purged": 196,
+  "train_rows_retained": 4996,
+  "subclusters_total": 35,
+  "cv_5fold_macro_f1": 0.8708,
+  "cv_5fold_ece": 0.1003,
+  "locked_test_samples": 805,
+  "locked_test_macro_f1": 0.7349,
+  "locked_test_accuracy": 0.728,
+  "locked_test_ece": 0.0481,
+  "per_dept_f1": {
+    "IT_ACCESS": 0.7854,
+    "NETWORK": 0.7805,
+    "APPLICATION": 0.6899,
+    "SECURITY": 0.686,
+    "PAYMENT": 0.8108,
+    "NON_IT": 0.6569
+  },
+  "ood_auroc_synthetic_probe": 1.0,
+  "train_wall_seconds": 89.63,
+  "files": {
+    "dept_clf.joblib": {
+      "sha256": "f7d8243efae99e5e6cf9c7d950bc981a50d66285304360089472da34d30aaf69",
+      "bytes": 3937077
+    },
+    "tfidf_union.joblib": {
+      "sha256": "2093fad46483a45fc3bbed387c45d1cf03d4c4f4ee0eea9fffba1ab1ec8b5901",
+      "bytes": 607568
+    },
+    "subclusters_35.joblib": {
+      "sha256": "446bf682a0d3410a9059663e194679dd616e0c232a91c7b720a3f160374b119d",
+      "bytes": 54435
+    },
+    "ood_gate_3zone.joblib": {
+      "sha256": "2586a3aa10f61c4a34b75a7749a811ce8a81b9d19b2ccfba6344c4cd13ddf79c",
+      "bytes": 863
+    }
+  }
+}

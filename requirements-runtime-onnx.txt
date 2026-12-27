@@ -1,0 +1,14 @@
+# Complaint Pulse v5.0 — Slim Zero-Torch ONNX Runtime Dependencies
+# Offline training continues to use requirements.txt (PyTorch / SentenceTransformers).
+numpy>=1.26,<3.0
+pandas>=2.1,<4.0
+scikit-learn>=1.4,<1.9
+scipy>=1.11,<2.0
+onnxruntime>=1.19,<2.0
+tokenizers>=0.20,<1.0
+joblib>=1.3,<2.0
+python-dotenv>=1.0,<2.0
+fastapi==0.168.4
+uvicorn==0.58.0
+httpx==0.29.0
+cryptography==51.0.1

@@ -1,0 +1,45 @@
+{
+  "schema_version": "v5.0-commercial-clean",
+  "generated_utc": "2026-12-27T17:05:16.623729+00:00",
+  "allowed_licenses": [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC-BY-4.0",
+    "CC0-1.0",
+    "FIRST_PARTY_CURATED",
+    "MIT"
+  ],
+  "forbidden_sources_purged": {
+    "tobi_bueck (CC-BY-NC-4.0 (Non-Commercial))": 2429,
+    "phishing_ds (LGPL-3.0 (Copyleft))": 633,
+    "bitext (CDLA-Sharing-1.0 (Share-Alike))": 329,
+    "local_splits_public_synthetic (CC-BY-NC-4.0 / synthetic)": 544
+  },
+  "total_rows": 5192,
+  "raw_pii_leaks": 0,
+  "department_counts": {
+    "PAYMENT": 871,
+    "NON_IT": 1014,
+    "APPLICATION": 973,
+    "SECURITY": 551,
+    "NETWORK": 805,
+    "IT_ACCESS": 978
+  },
+  "min_class_share": 0.1061,
+  "max_to_min_ratio": 1.8403,
+  "license_breakdown": {
+    "FIRST_PARTY_CURATED": 597,
+    "CC0-1.0": 4195,
+    "CC-BY-4.0": 400
+  },
+  "source_breakdown": {
+    "corp_gap_first_party": 398,
+    "local_splits_public_anonymized": 657,
+    "local_splits_first_party": 199,
+    "kaggle_it_tickets": 3538,
+    "polyai_banking77": 400
+  },
+  "output_csv": "data/v5_commercial/train_commercial.csv",
+  "output_sha256": "95e186a2626e74b26c1517bec9923e2f3272c69acb7e95a919e07e88168bb278"
+}
