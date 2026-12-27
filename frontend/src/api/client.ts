@@ -848,8 +848,28 @@ export class ComplaintPulseClient {
     );
   }
 
+  getClusterMap(
+    params?: { window_hours?: number; limit?: number; knn_threshold?: number },
+    signal?: AbortSignal,
+  ): Promise<CachedResponse<import('../types/api').ClusterMapResponse>> {
+    const sp = new URLSearchParams();
+    if (params?.window_hours) sp.set('window_hours', String(params.window_hours));
+    if (params?.limit) sp.set('limit', String(params.limit));
+    if (typeof params?.knn_threshold === 'number') sp.set('knn_threshold', String(params.knn_threshold));
+    const qs = sp.toString();
+    return this.requestJson<import('../types/api').ClusterMapResponse>(
+      'GET',
+      `/api/clusters/map${qs ? `?${qs}` : ''}`,
+      { signal },
+    );
+  }
+
   flushCache(): Promise<CachedResponse<{ flushed: boolean; cleared_entries: number }>> {
     return this.requestJson<{ flushed: boolean; cleared_entries: number }>('POST', '/api/governance/cache/flush');
+  }
+
+  getAccessToken(): string | null {
+    return this.getToken();
   }
 }
 

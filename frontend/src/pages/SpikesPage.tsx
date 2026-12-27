@@ -15,6 +15,7 @@ import {
   DepartmentVolumeBarChart,
   TopClustersHorizontalBarChart,
 } from '../components/SvgCharts';
+import { SemanticClusterMap } from '../components/SemanticClusterMap';
 import {
   DEPT_BADGE_CLASSES,
   DEPT_DOT_COLORS,
@@ -30,9 +31,10 @@ const PROMOTE_DEPTS = ['IT_ACCESS', 'NETWORK', 'APPLICATION', 'SECURITY', 'PAYME
 interface SpikesPageProps {
   refreshSignal: number;
   onViewAffectedTickets?: (ticketIds: number[]) => void;
+  onSelectTicket?: (complaintId: number) => void;
 }
 
-export function SpikesPage({ refreshSignal, onViewAffectedTickets }: SpikesPageProps) {
+export function SpikesPage({ refreshSignal, onViewAffectedTickets, onSelectTicket }: SpikesPageProps) {
   const { isAdmin } = useAuth();
   const { pushToast } = useToast();
   const [data, setData] = useState<SpikesSummaryResponse | null>(null);
@@ -133,6 +135,15 @@ export function SpikesPage({ refreshSignal, onViewAffectedTickets }: SpikesPageP
           {errorMsg}
         </div>
       )}
+
+      <SemanticClusterMap
+        refreshSignal={refreshSignal}
+        onSelectTicket={onSelectTicket}
+        onFocusEmergingCluster={(clusterId) => {
+          const el = document.querySelector(`[data-cluster-id="${clusterId}"]`);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }}
+      />
 
       {/* Section 1: Live Spike Monitor Banner & Active Cards */}
       <section className="space-y-3">

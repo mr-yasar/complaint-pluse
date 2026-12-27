@@ -1,0 +1,86 @@
+{
+  "schema_version": "v5.1-cluster-map-projector",
+  "generated_utc": "2026-12-27T19:06:55.815315+00:00",
+  "seed": 42,
+  "train_jsonl": "data/train_v3_6dept_real.jsonl",
+  "train_sha256": "c8bb4ecf648505cd9c53d99f5288bf88513cf1c31e2f08e1448ace5352d143e3",
+  "projector_npz": "results/models/v5_onnx/cluster_map_projector.npz",
+  "projector_sha256": "69f6ee31d9b1241e39d2324ea8cc77cc1177eb8ddbb6912512e7ba87b898e840",
+  "n_landmarks": 131,
+  "selected_method": "P1_NYSTROM_COSINE_MDS",
+  "psd_eigenvalues_top2": [
+    1.536639,
+    1.214862
+  ],
+  "radial_center": [
+    -0.011698,
+    0.000427
+  ],
+  "radial_r98": 0.208958,
+  "train_val_metrics": {
+    "P0_LINEAR_PCA": {
+      "T10": 0.7517,
+      "C10": 0.852,
+      "shepard_rho": 0.3357,
+      "score": 0.7036
+    },
+    "P1_NYSTROM_COSINE_MDS": {
+      "T10": 0.79,
+      "C10": 0.8705,
+      "shepard_rho": 0.4971,
+      "score": 0.7596
+    },
+    "P2_RBF_KERNEL_PCA": {
+      "T10": 0.7765,
+      "C10": 0.8672,
+      "shepard_rho": 0.4478,
+      "score": 0.7425
+    }
+  },
+  "dept_anchors": {
+    "IT_ACCESS": {
+      "x": 0.42597,
+      "y": 0.48523,
+      "rx": 0.12976,
+      "ry": 0.12515,
+      "angle_deg": -137.69
+    },
+    "NETWORK": {
+      "x": 0.64357,
+      "y": 0.47854,
+      "rx": 0.1884,
+      "ry": 0.12943,
+      "angle_deg": 128.32
+    },
+    "APPLICATION": {
+      "x": 0.67731,
+      "y": 0.48281,
+      "rx": 0.1523,
+      "ry": 0.13211,
+      "angle_deg": 128.84
+    },
+    "SECURITY": {
+      "x": 0.43623,
+      "y": 0.57987,
+      "rx": 0.13572,
+      "ry": 0.09526,
+      "angle_deg": 151.18
+    },
+    "PAYMENT": {
+      "x": 0.44967,
+      "y": 0.46659,
+      "rx": 0.21567,
+      "ry": 0.12104,
+      "angle_deg": 73.74
+    },
+    "NON_IT": {
+      "x": 0.43533,
+      "y": 0.49832,
+      "rx": 0.17208,
+      "ry": 0.14281,
+      "angle_deg": 58.7
+    }
+  },
+  "locked_test_touched": false,
+  "elapsed_seconds": 25.18
+}

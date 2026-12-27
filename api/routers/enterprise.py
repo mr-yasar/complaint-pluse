@@ -3041,3 +3041,49 @@ async def api_governance_conformal_health(
 
     state: AppState = request.app.state.app_state
     return get_conformal_health(state.pool.get_reader(), window=window)
+
+
+# =============================================================================
+# v5.1 PHASE 4 — ZERO-LOOPHOLE MULTI-TENANT 2D SEMANTIC CLUSTER MAP (ETAG/304)
+# =============================================================================
+
+
+@router.get("/api/clusters/map")
+@router.get("/api/v1/clusters/map")
+async def api_get_semantic_cluster_map(
+    request: Request,
+    window_hours: int = Query(default=168, ge=1, le=720),
+    limit: int = Query(default=250, ge=1, le=500),
+    knn_threshold: float = Query(default=0.72, ge=0.30, le=0.99),
+    tenant_id: str | None = Query(default=None, max_length=64),
+    officer: AuthenticatedOfficer = Depends(get_current_officer),
+) -> Any:
+    """Zero-loophole, multi-tenant, ETag-cached 2D Semantic Cluster Map."""
+    from fastapi.responses import JSONResponse, Response
+    from api.cluster_map import ModelIntegrityError, build_cluster_map_payload
+
+    state: AppState = request.app.state.app_state
+    is_admin = officer.role == ROLE_TRIAGE_ADMIN
+    # Strict tenant scoping: Officers always scoped to default; Admins can inspect authorized tenant_id
+    eff_tenant = str(tenant_id or "default") if is_admin else "default"
+
+    try:
+        etag, payload = build_cluster_map_payload(
+            state.pool.get_reader(),
+            is_admin=is_admin,
+            officer_dept=officer.department,
+            tenant_id=eff_tenant,
+            window_hours=window_hours,
+            limit=limit,
+            knn_threshold=knn_threshold,
+        )
+    except ModelIntegrityError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "PROJECTOR_INTEGRITY_ERROR", "message": str(exc)},
+        ) from exc
+
+    inm = request.headers.get("If-None-Match", "").strip()
+    if inm and inm == etag:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers={"ETag": etag, "Cache-Control": "private, no-cache"})
+    return JSONResponse(status_code=200, content=payload, headers={"ETag": etag, "Cache-Control": "private, no-cache"})

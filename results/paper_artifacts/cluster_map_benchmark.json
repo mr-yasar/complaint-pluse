@@ -1,0 +1,53 @@
+{
+  "schema_version": "v5.1-cluster-map-benchmark",
+  "generated_utc": "2026-12-27T19:08:23.898544+00:00",
+  "locked_test_sha256": "42713953aeb74a5a6be9ebec6879d3ba608f5ec811db63074eb3120fc5c21557",
+  "projector_sha256": "69f6ee31d9b1241e39d2324ea8cc77cc1177eb8ddbb6912512e7ba87b898e840",
+  "selected_method": "P1_NYSTROM_COSINE_MDS",
+  "torch_loaded": false,
+  "results": {
+    "P0_LINEAR_PCA": {
+      "method": "P0_LINEAR_PCA",
+      "T10": 0.743,
+      "C10": 0.8825,
+      "shepard_rho": 0.4344,
+      "silhouette_2d": -0.0167,
+      "ood_radial_sep_ratio": 0.6042,
+      "ood_border_clumping_rate": 0.0,
+      "n500_latency_p50_ms": 50.8,
+      "n500_latency_p95_ms": 56.67
+    },
+    "P1_NYSTROM_COSINE_MDS": {
+      "method": "P1_NYSTROM_COSINE_MDS",
+      "T10": 0.78,
+      "C10": 0.8846,
+      "shepard_rho": 0.5568,
+      "silhouette_2d": -0.0389,
+      "ood_radial_sep_ratio": 0.5067,
+      "ood_border_clumping_rate": 0.0667,
+      "n500_latency_p50_ms": 69.08,
+      "n500_latency_p95_ms": 90.18
+    },
+    "P2_RBF_KERNEL_PCA": {
+      "method": "P2_RBF_KERNEL_PCA",
+      "T10": 0.7829,
+      "C10": 0.8926,
+      "shepard_rho": 0.5187,
+      "silhouette_2d": 0.0058,
+      "ood_radial_sep_ratio": 0.4822,
+      "ood_border_clumping_rate": 0.0,
+      "n500_latency_p50_ms": 59.44,
+      "n500_latency_p95_ms": 71.08
+    }
+  },
+  "gates": {
+    "T10_ge_080": false,
+    "C10_ge_080": true,
+    "shepard_ge_055": true,
+    "ood_sep_gt_115": false,
+    "ood_clump_le_005": false,
+    "n500_latency_le_40ms": false,
+    "zero_torch_loaded": true
+  },
+  "all_gates_passed": false
+}

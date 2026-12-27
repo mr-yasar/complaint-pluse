@@ -1048,6 +1048,82 @@ export interface ConformalHealthResponse {
   status: string;
 }
 
+export interface ClusterMapAnchor {
+  department: string;
+  display_name?: string;
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  angle_deg: number;
+  is_custom: boolean;
+}
+
+export interface ClusterMapDot {
+  complaint_id: number;
+  ticket_id: string;
+  department: string;
+  priority_level: string;
+  ticket_status: string;
+  routing_confidence: number;
+  security_hold: boolean;
+  is_ood: boolean;
+  subject_preview: string;
+  x_raw: number;
+  y_raw: number;
+  x_plot: number;
+  y_plot: number;
+  conformal_set_size: number;
+  conformal_tier: string | null;
+  split_group_id: string | null;
+  local_stress: number;
+  distortion_flag: boolean;
+  received_at: string;
+}
+
+export interface ClusterMapEdge {
+  source: string;
+  target: string;
+  cosine_384d: number;
+}
+
+export interface ClusterMapSplitArc {
+  split_group_id: string;
+  source: string;
+  target: string;
+}
+
+export interface ClusterMapEmoHull {
+  cluster_id: string;
+  label: string;
+  ticket_count: number;
+  hull: number[][];
+}
+
+export interface ClusterMapDrift {
+  department: string;
+  n_live: number;
+  baseline_xy: number[];
+  live_xy: number[];
+  drift_magnitude: number;
+}
+
+export interface ClusterMapResponse {
+  tenant_id: string;
+  scope: string;
+  window_hours: number;
+  knn_threshold: number;
+  projector_method: string;
+  manifold_metrics: { T10?: number; C10?: number; shepard_rho?: number };
+  anchors: ClusterMapAnchor[];
+  dots: ClusterMapDot[];
+  knn_edges: ClusterMapEdge[];
+  split_arcs: ClusterMapSplitArc[];
+  emo_hulls: ClusterMapEmoHull[];
+  temporal_drift: ClusterMapDrift[];
+  build_latency_ms: number;
+}
+
 export interface ActiveSessionItem {
   jti: string;
   username: string;

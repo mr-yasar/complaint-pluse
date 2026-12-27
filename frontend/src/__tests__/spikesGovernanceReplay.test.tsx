@@ -101,7 +101,11 @@ describe('SpikesPage, GovernancePage, ReplayAndIntakePage, SopKnowledgeBasePage 
   it('renders live 6-dept spikes, cluster cards, and view affected tickets callback', async () => {
     const user = userEvent.setup();
     const onView = vi.fn();
-    fetchMock.mockResolvedValueOnce(jsonRes(SPIKES_SUMMARY));
+    fetchMock.mockImplementation((url: RequestInfo | URL) => {
+      const u = String(url);
+      if (u.includes('/clusters/map')) return Promise.resolve(jsonRes({ dots: [], anchors: [], knn_edges: [], split_arcs: [], emo_hulls: [], temporal_drift: [], manifold_metrics: {} }));
+      return Promise.resolve(jsonRes(SPIKES_SUMMARY));
+    });
 
     render(
       <AuthProvider>

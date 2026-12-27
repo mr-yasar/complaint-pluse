@@ -142,6 +142,7 @@ function Workspace() {
         {effectiveTab === 'spikes' && (
           <SpikesPage
             refreshSignal={refreshSignal}
+            onSelectTicket={setSelectedTicketId}
             onViewAffectedTickets={(ids) => {
               setAffectedTicketIds(ids);
               setActiveTab('queue');
