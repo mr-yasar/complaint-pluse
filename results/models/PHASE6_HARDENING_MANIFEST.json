@@ -1,0 +1,56 @@
+{
+  "created_at_utc": "2026-12-22T16:35:27.468410+00:00",
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "figures": [
+    {
+      "filename": "e7_gatekeeper_5way_overfitting_val.png",
+      "height_px": 1596,
+      "sha256": "5bfaa1bc82a6c270908562e8dc660cfef9cd198fd69bfd0466057f36f0624ab3",
+      "width_px": 3925
+    },
+    {
+      "filename": "e7_gatekeeper_cost_and_oob_val.png",
+      "height_px": 1537,
+      "sha256": "d720449df47f17fe4510e87caf3579a5f559bf999f25f6e434f3f1c5cb7d2465",
+      "width_px": 3744
+    },
+    {
+      "filename": "e7_pii_hardening_and_redos_val.png",
+      "height_px": 1543,
+      "sha256": "c8e0a0626cb6192a0e4b23e41e60eca00c34b05c1fcbc27868ea81ff61bf5d9e",
+      "width_px": 3810
+    }
+  ],
+  "manifest_version": "phase6_step6_1_v1",
+  "pii_overall_precision": 0.9899497487437185,
+  "pii_overall_recall": 1.0,
+  "promotion": {
+    "all_gates_passed": false,
+    "backup_path": null,
+    "backup_sha256": "75cc2fd4599093ec9ca4959fc918532ea70dd46610e0b22a9551dbdd876e7d2a",
+    "gates": {
+      "cost_non_regression": false,
+      "fpr_caps_satisfied": true,
+      "gap_reduced_by_0_02": true,
+      "label_shuffle_collapsed": true,
+      "pr_auc_non_regression": true,
+      "size_under_200kb": true
+    },
+    "promoted": false,
+    "promoted_sha256": null,
+    "rollback_dry_run_passed": false,
+    "winner_candidate": "Regularized_TFIDF_CV"
+  },
+  "redos_max_ms": 1.564,
+  "registry_integrity_ok": true,
+  "step6_2_gatekeeper_promoted": false,
+  "step6_2_priority_promoted": false,
+  "step6_2_six_paths_passed": true,
+  "step6_3_completed": true,
+  "step6_4_batch_speedup_x": 1.21,
+  "step6_4_completed": true,
+  "step6_4_keyset_p95_ms": 0.962,
+  "step6_4_wal_errors": 0,
+  "step6_4_zero_pii_leaks": true,
+  "winner_candidate": "Regularized_TFIDF_CV"
+}

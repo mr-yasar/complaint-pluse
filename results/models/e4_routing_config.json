@@ -1,0 +1,13 @@
+{
+  "alpha": 0.75,
+  "beta": 0.0,
+  "config_version": "e4_production_v1",
+  "enable_gate1_novelty": true,
+  "enable_gate4_conflict": true,
+  "gamma": 0.25,
+  "tau_conf": 0.6,
+  "tau_disagree_override_conf": 0.85,
+  "tau_margin": 0.05,
+  "tau_multi_margin": 0.25,
+  "tau_nov": 0.41
+}

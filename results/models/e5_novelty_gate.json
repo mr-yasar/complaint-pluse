@@ -1,0 +1,12 @@
+{
+  "schema_version": "novelty_gate_v1",
+  "tau_nov": 0.41,
+  "n_clusters": 6,
+  "embedding_model_name": "sentence-transformers/all-MiniLM-L6-v2",
+  "embedding_dim": 384,
+  "metadata": {
+    "split": "val",
+    "selected_k": 6,
+    "used_fallback": false
+  }
+}

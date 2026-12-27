@@ -14,6 +14,13 @@ results/models/*
 !results/models/v3_6dept/**
 !results/models/v3_6dept/*.npy
 !results/models/v3_6dept/*.joblib
+# Runtime-required, SHA-256-manifest-verified engine artifacts (≈7 MB total) — MUST exist in a fresh clone/Docker build
+!results/models/*.json
+!results/models/*.joblib
+!results/models/v2/
+!results/models/v2/**
+!results/models/registry/
+!results/models/registry/**
 results/sandbox/
 data/raw/*
 !data/raw/.gitkeep

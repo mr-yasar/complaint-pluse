@@ -1,0 +1,189 @@
+{
+  "artifact_count": 11,
+  "artifacts": [
+    {
+      "path": "results/models/e1_gatekeeper.joblib",
+      "sha256": "75cc2fd4599093ec9ca4959fc918532ea70dd46610e0b22a9551dbdd876e7d2a",
+      "size_bytes": 177488,
+      "size_kb": 173.33
+    },
+    {
+      "path": "results/models/e2_winner_classifier.joblib",
+      "sha256": "f04e0d107f6d7ccdaf525cbc49949b58d8049ba4eae89550e8fdd25376a6961b",
+      "size_bytes": 50350,
+      "size_kb": 49.17
+    },
+    {
+      "path": "results/models/e5_clusterer.joblib",
+      "sha256": "b4fa22bb86cc92272579cdf10549a293572ebe84b4285337bfd4a9e5a725de7a",
+      "size_bytes": 10845,
+      "size_kb": 10.59
+    },
+    {
+      "path": "results/models/e5_novelty_gate.json",
+      "sha256": "2e33d21bd21b774fd1888c7ba181a98e0b3bb7b973217ce6fa885e107c2ec538",
+      "size_bytes": 271,
+      "size_kb": 0.26
+    },
+    {
+      "path": "results/models/e4_routing_config.json",
+      "sha256": "3b4cd93a37502111ba3444b12d1aeabf5c87d8eac65607ab2864c26b0d231b58",
+      "size_bytes": 296,
+      "size_kb": 0.29
+    },
+    {
+      "path": "config/rules_v1.json",
+      "sha256": "1b68a7b055b9e74e9d19c5f8996c8665172716b88aa123ab9949e89153ccb2f0",
+      "size_bytes": 19758,
+      "size_kb": 19.29
+    },
+    {
+      "path": "config/priority_v1.json",
+      "sha256": "49cb9ffe6fbe57bd1929bba6263443ee468c3e6dcb5370e6f87a9d32ed629834",
+      "size_bytes": 17171,
+      "size_kb": 16.77
+    },
+    {
+      "path": "data/sops/nexora_sops_v1.json",
+      "sha256": "ca4a28d1e460d3cc0bb6c82eaabf0ae7e71466d8145447600b7808377604db62",
+      "size_bytes": 32919,
+      "size_kb": 32.15
+    },
+    {
+      "path": "results/models/e6_priority_scorer.joblib",
+      "sha256": "daf3b3126246458888a0b2871ba76233468993c17346acaa8c7b049d40397f22",
+      "size_bytes": 12791,
+      "size_kb": 12.49
+    },
+    {
+      "path": "results/models/e6_priority_config.json",
+      "sha256": "292cb91869a009708f4045e69c423d7b9df34c77882e8e409ce597d8ed7d0a4b",
+      "size_bytes": 135,
+      "size_kb": 0.13
+    },
+    {
+      "path": "results/models/e6_drift_baseline.json",
+      "sha256": "813392ae069dac53ac395f2ebf9698e80994e842b59d09c0ae0144732fc4500f",
+      "size_bytes": 71992,
+      "size_kb": 70.3
+    }
+  ],
+  "created_at_utc": "2026-12-22T16:19:43.626544+00:00",
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "figure_count": 14,
+  "figures": [
+    {
+      "filename": "e2_reliability_diagram_val.png",
+      "height_px": 2206,
+      "path": "results/figures/e2_reliability_diagram_val.png",
+      "sha256": "8d281273f6ab11826f77cf60aebe7b7f7f09de813a3c5470b57b313f2b709998",
+      "size_kb": 289.6,
+      "width_px": 2078
+    },
+    {
+      "filename": "e3_ablation_comparison_val.png",
+      "height_px": 1482,
+      "path": "results/figures/e3_ablation_comparison_val.png",
+      "sha256": "3e128db471eb4e0df0450e78c44ecfaac8fbe1647c4e5035033ab62700473192",
+      "size_kb": 178.55,
+      "width_px": 3931
+    },
+    {
+      "filename": "e3_simplex_stability_val.png",
+      "height_px": 1948,
+      "path": "results/figures/e3_simplex_stability_val.png",
+      "sha256": "26df54ee7f23f0c9c1c9dba1f872e76a1d6befa9042d523cbeb25f4765589fed",
+      "size_kb": 191.09,
+      "width_px": 2463
+    },
+    {
+      "filename": "e4_cost_coverage_pareto_val.png",
+      "height_px": 1589,
+      "path": "results/figures/e4_cost_coverage_pareto_val.png",
+      "sha256": "f7521d0f15ab04692e98ee7be010f15d697b79ad5c3956144db76b996878b340",
+      "size_kb": 213.73,
+      "width_px": 2453
+    },
+    {
+      "filename": "e4_gate_waterfall_val.png",
+      "height_px": 1589,
+      "path": "results/figures/e4_gate_waterfall_val.png",
+      "sha256": "228282f48926b573ef7298bc36c3b4117069092a1c4f8b1aad69b65f9ac07846",
+      "size_kb": 164.31,
+      "width_px": 2797
+    },
+    {
+      "filename": "e4_risk_coverage_val.png",
+      "height_px": 1650,
+      "path": "results/figures/e4_risk_coverage_val.png",
+      "sha256": "75ff657a8f505401981491938ef602b3e54f9ce8536379934c91f9aa9d8589f3",
+      "size_kb": 359.31,
+      "width_px": 2567
+    },
+    {
+      "filename": "e5_k_sweep_stability_val.png",
+      "height_px": 1545,
+      "path": "results/figures/e5_k_sweep_stability_val.png",
+      "sha256": "9422d6c0143494083826a6d226ce27857efee96425ecf9ef713848f3ecc320f0",
+      "size_kb": 315.14,
+      "width_px": 3630
+    },
+    {
+      "filename": "e5_novelty_similarity_hist_val.png",
+      "height_px": 1530,
+      "path": "results/figures/e5_novelty_similarity_hist_val.png",
+      "sha256": "3bfc3d28c8a3f8c0871bb93ae40960952905e0500dfa1b2117fa144f9f085969",
+      "size_kb": 190.73,
+      "width_px": 2550
+    },
+    {
+      "filename": "e6_priority_ablation_confusion_val.png",
+      "height_px": 1537,
+      "path": "results/figures/e6_priority_ablation_confusion_val.png",
+      "sha256": "4c014f1c17dcd7c0d38fc5f7cc10973c0107589cadd41468e2f689c705a99c18",
+      "size_kb": 215.82,
+      "width_px": 3411
+    },
+    {
+      "filename": "e6_spike_3signal_timeline_val.png",
+      "height_px": 2248,
+      "path": "results/figures/e6_spike_3signal_timeline_val.png",
+      "sha256": "7d33d69fdaefc8af92158f446186dc5c29500c3aa2c92ad28e5d7cba33606999",
+      "size_kb": 389.95,
+      "width_px": 3332
+    },
+    {
+      "filename": "e6_summarizer_4way_ablation_val.png",
+      "height_px": 1531,
+      "path": "results/figures/e6_summarizer_4way_ablation_val.png",
+      "sha256": "d9d0ee8241295bec41ceeba292ff63acbbe7b7b0592a98b0e168e0cbf2717e5f",
+      "size_kb": 153.79,
+      "width_px": 3030
+    },
+    {
+      "filename": "e6_sop_hybrid_rrf_abstention_val.png",
+      "height_px": 1540,
+      "path": "results/figures/e6_sop_hybrid_rrf_abstention_val.png",
+      "sha256": "94041187e680f15ff46b0a6854790a99b74e8c2bc97e36c5891a3dd2b270506f",
+      "size_kb": 207.23,
+      "width_px": 3691
+    },
+    {
+      "filename": "e6_drift_7regime_and_page_hinkley_val.png",
+      "height_px": 1601,
+      "path": "results/figures/e6_drift_7regime_and_page_hinkley_val.png",
+      "sha256": "2654307c477f4295e9575ad09c1ffe7acd12740d915baebb641b1abad11d6297",
+      "size_kb": 309.01,
+      "width_px": 3892
+    },
+    {
+      "filename": "e6_atc_real_slice_calibration_val.png",
+      "height_px": 1525,
+      "path": "results/figures/e6_atc_real_slice_calibration_val.png",
+      "sha256": "9ee9f50ba242b449058aadc42467e334204764d7be1ac6ed10859c76e6cfc1ab",
+      "size_kb": 142.39,
+      "width_px": 3031
+    }
+  ],
+  "manifest_version": "phase1_to_5_v1"
+}

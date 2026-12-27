@@ -1,0 +1,16 @@
+# Line-ending & byte-exactness contract (Windows dev <-> Linux Docker/CI parity)
+
+# Shell scripts, Dockerfiles, compose & nginx configs MUST be LF on every OS
+# (a CRLF shebang breaks `bash scripts/verify_docker_stack.sh` inside Linux).
+*.sh text eol=lf
+Dockerfile text eol=lf
+Dockerfile.* text eol=lf
+docker-compose.yml text eol=lf
+nginx/*.conf text eol=lf
+.github/workflows/*.yml text eol=lf
+
+# SHA-256-manifest-verified artifacts are fail-closed at boot (PHASE1_TO_5 / V2 manifests).
+# Never normalise their line endings: committed bytes MUST equal the hashed bytes on all platforms.
+results/models/** -text
+config/*.json -text
+data/sops/*.json -text

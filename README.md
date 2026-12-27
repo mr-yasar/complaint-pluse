@@ -225,7 +225,7 @@ data/          SQLite WAL schema/DB, 30-SOP KB v2, splits, blind dual-annotation
 
 ---
 
-## Deployment & Operations (v3.9)
+## Deployment & Operations (v4.0.1)
 
 ### Local Windows Dual-Portal Demo (Zero-Docker)
 Launches Complaint Pulse (`:8000`) and NexoraMail (`:8080`), rebuilds `frontend/dist` only if sources changed, and waits for both `/health` probes:
@@ -233,10 +233,11 @@ Launches Complaint Pulse (`:8000`) and NexoraMail (`:8080`), rebuilds `frontend/
 powershell -ExecutionPolicy Bypass -File scripts/start_all.ps1
 ```
 
-### Hardened Docker Compose + Nginx Edge Proxy
-Runs non-root (`UID 10001`), `init: true`, `stop_grace_period: 20s`, `no-new-privileges:true`, `cap_drop: [ALL]`, JSON log rotation (`10m x 3`), internal-only backends (`expose:` only — zero Nginx bypass), persistent SQLite & HuggingFace cache volumes (`cp_data`, `hf_model_cache`), and Nginx edge rate limits (`:80` -> Complaint Pulse, `:8080` -> NexoraMail, `/healthz` -> `200 ok`). Copy `.env.example` to `.env` if customizing public ports or allowlists:
+### Hardened Docker Compose + Nginx Edge Proxy (Linux / GitHub Codespaces)
+Runs non-root (`UID/GID 10001`), CPU-only PyTorch (`--index-url https://download.pytorch.org/whl/cpu`), build-time baked `all-MiniLM-L6-v2` weights (offline-boot safe), `init: true`, `stop_grace_period: 25s`, `no-new-privileges:true`, `cap_drop: [ALL]`, JSON log rotation (`10m x 3`), internal-only backends (`expose:` only — zero Nginx bypass), persistent SQLite & HuggingFace cache volumes (`cp_data`, `hf_model_cache`), and Nginx edge rate limits (`:80` -> Complaint Pulse, `:8080` -> NexoraMail, `/healthz` -> `200 ok`). Verified live on `ubuntu-latest` by the `docker-boot-e2e` job in [.github/workflows/ci.yml](.github/workflows/ci.yml). Copy `.env.example` to `.env` if customizing public ports or allowlists:
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
+bash scripts/verify_docker_stack.sh
 ```
 
 ### Online SQLite Backup, HMAC Verifier & Rolling Retention (`keep=7`)

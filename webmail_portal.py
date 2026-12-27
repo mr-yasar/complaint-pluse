@@ -10,6 +10,7 @@ import asyncio
 import email.parser
 import hashlib
 import hmac
+import html as _html
 import io
 import json
 import os
@@ -35,6 +36,15 @@ CP_BASE = validate_bridge_url(
 )
 HOST = os.environ.get("NEXORA_MAIL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("NEXORA_MAIL_PORT", "8080"))
+
+
+def _sanitize_public_url(raw: str) -> str:
+    """Browser-facing Complaint Pulse URL (never the internal service name); http(s) only."""
+    v = (raw or "").strip().rstrip("/")
+    return v if v.lower().startswith(("http://", "https://")) else ""
+
+
+CP_PUBLIC_URL = _sanitize_public_url(os.environ.get("CP_PUBLIC_URL", ""))
 DB_PATH = Path(__file__).resolve().parent / "data" / "nexoramail.db"
 
 
@@ -467,7 +477,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
 
     <div class="aside-footer">
       HMAC-SHA256 + Nonce Bridge<br/>
-      <a href="http://127.0.0.1:8000" target="_blank" style="color:#93C5FD;text-decoration:none;font-weight:600;">Open Complaint Pulse ↗</a>
+      <a id="cpLink" href="#" data-public="__CP_PUBLIC_URL__" target="_blank" rel="noopener noreferrer" style="color:#93C5FD;text-decoration:none;font-weight:600;">Open Complaint Pulse ↗</a>
     </div>
   </aside>
 
@@ -542,6 +552,12 @@ HTML_PAGE = r"""<!DOCTYPE html>
 </div>
 
 <script>
+(function () {
+  const a = document.getElementById("cpLink");
+  if (!a) return;
+  const pub = a.getAttribute("data-public") || "";
+  a.href = pub ? pub : (window.location.protocol + "//" + window.location.hostname + ":8000");
+})();
 const PRESETS = {
   acc: { name: "Daniel Joseph", email: "daniel.joseph@nexora.example", subject: "Okta MFA authenticator reset after new phone", body: "I replaced my phone over the weekend and my Okta 2FA authenticator codes did not transfer. Please reset my MFA enrollment.", attName: "okta_prompt.png", attNotes: "Screenshot showing 6-digit MFA code failure" },
   net: { name: "Arvind Rao", email: "arvind.rao@nexora.example", subject: "AnyConnect VPN gateway timeout error 800", body: "Remote staff in Hyderabad and Pune cannot connect to the corporate VPN. AnyConnect throws gateway timeout error 800.", attName: "vpn_trace.log", attNotes: "IPSec handshake timeout after 15 seconds" },
@@ -940,6 +956,7 @@ class Handler(BaseHTTPRequestHandler):
             rendered = (
                 HTML_PAGE.replace("<style>", f'<style nonce="{nonce}">', 1)
                 .replace("<script>", f'<script nonce="{nonce}">', 1)
+                .replace("__CP_PUBLIC_URL__", _html.escape(CP_PUBLIC_URL, quote=True))
             )
             raw = rendered.encode("utf-8")
             self.send_response(200)

@@ -1,0 +1,33 @@
+{
+  "manifest_version": "v2.0.0_step11_1",
+  "created_at_utc": "2026-12-23T13:38:48.723141+00:00",
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "artifact_count": 4,
+  "total_size_mb": 6.3267,
+  "artifacts": [
+    {
+      "path": "results/models/v2/v2_gatekeeper.joblib",
+      "sha256": "2328ba4362c664d82b472a76626d7d7c857cb75b2515c12f865ae7233155c0ee",
+      "size_bytes": 2707082,
+      "size_kb": 2643.63
+    },
+    {
+      "path": "results/models/v2/v2_cluster_router.joblib",
+      "sha256": "290cd5267a9ed5a55fa84ae4944b5441f255c9813ff99ec71a3ff7d79ca5653e",
+      "size_bytes": 2030366,
+      "size_kb": 1982.78
+    },
+    {
+      "path": "results/models/v2/v2_priority_ordinal.joblib",
+      "sha256": "49f7f94c925a0e6b88aec54495f40ce77feded4840f36d27e73256ddb63d4886",
+      "size_bytes": 1896546,
+      "size_kb": 1852.1
+    },
+    {
+      "path": "results/models/v2/v2_sop_config.json",
+      "sha256": "8e15fac1f5b22a7cd064f62369dfef490d4bd51451ab68a6cec4151e8589e9b8",
+      "size_bytes": 64,
+      "size_kb": 0.06
+    }
+  ]
+}

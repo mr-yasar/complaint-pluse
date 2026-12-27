@@ -1,0 +1,57 @@
+{
+  "entries": [
+    {
+      "artifacts": [
+        {
+          "artifact_key": "config",
+          "live_rel_path": "results/models/e6_priority_config.json",
+          "sha256": "292cb91869a009708f4045e69c423d7b9df34c77882e8e409ce597d8ed7d0a4b",
+          "size_bytes": 135,
+          "snapshot_rel_path": "results/models/registry/snapshots/priority_bundle_v0001_8a154efc/config__e6_priority_config.json"
+        },
+        {
+          "artifact_key": "scorer",
+          "live_rel_path": "results/models/e6_priority_scorer.joblib",
+          "sha256": "daf3b3126246458888a0b2871ba76233468993c17346acaa8c7b049d40397f22",
+          "size_bytes": 12791,
+          "snapshot_rel_path": "results/models/registry/snapshots/priority_bundle_v0001_8a154efc/scorer__e6_priority_scorer.joblib"
+        }
+      ],
+      "bundle_id": "priority_bundle_v0001_8a154efc",
+      "bundle_name": "priority_bundle",
+      "created_utc": "2026-12-22T16:50:37.874978+00:00",
+      "db_backup_path": null,
+      "entry_sha256": "3cc84a2e9dae22001e66818fe32def7773d4f006bff3dad32a57a271b7dd917a",
+      "metrics": {},
+      "parent_bundle_id": null,
+      "prev_entry_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "promoted_by": "baseline_init",
+      "reason": "step6_2_pre_fix_baseline",
+      "status": "ACTIVE"
+    },
+    {
+      "artifacts": [
+        {
+          "artifact_key": "gatekeeper",
+          "live_rel_path": "results/models/e1_gatekeeper.joblib",
+          "sha256": "75cc2fd4599093ec9ca4959fc918532ea70dd46610e0b22a9551dbdd876e7d2a",
+          "size_bytes": 177488,
+          "snapshot_rel_path": "results/models/registry/snapshots/gatekeeper_bundle_v0001_07acf432/gatekeeper__e1_gatekeeper.joblib"
+        }
+      ],
+      "bundle_id": "gatekeeper_bundle_v0001_07acf432",
+      "bundle_name": "gatekeeper_bundle",
+      "created_utc": "2026-12-22T16:50:37.890884+00:00",
+      "db_backup_path": null,
+      "entry_sha256": "eeca037e140494a32d29916259c4a5de661a1dff13d7c92d7d196674bef500cc",
+      "metrics": {},
+      "parent_bundle_id": null,
+      "prev_entry_sha256": "3cc84a2e9dae22001e66818fe32def7773d4f006bff3dad32a57a271b7dd917a",
+      "promoted_by": "baseline_init",
+      "reason": "baseline_lock",
+      "status": "ACTIVE"
+    }
+  ],
+  "entry_count": 2,
+  "ledger_version": "registry_v1"
+}
