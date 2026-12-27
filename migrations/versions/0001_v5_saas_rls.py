@@ -17,6 +17,7 @@ RLS_DOMAIN_TABLES = (
     "tenants",
     "tenant_deks",
     "tickets",
+    "split_parent_groups",
     "email_thread_state",
     "email_thread_messages",
     "mailbox_watermarks",
@@ -68,11 +69,48 @@ def upgrade() -> None:
             embedding           VECTOR(384),
             reopen_count        INT NOT NULL DEFAULT 0,
             trace_id            TEXT NOT NULL,
+            split_group_id      TEXT,
+            clause_index        INT,
+            clause_excerpt      TEXT,
             due_at_utc          TIMESTAMPTZ,
             created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             UNIQUE (tenant_id, ticket_code)
         );
+        """
+    )
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS split_parent_groups (
+            group_id        TEXT PRIMARY KEY,
+            tenant_id       TEXT NOT NULL REFERENCES tenants(tenant_id),
+            rfc_message_id  TEXT,
+            idempotency_key TEXT,
+            subject_masked  TEXT NOT NULL DEFAULT '',
+            sender_enc      TEXT NOT NULL DEFAULT '',
+            sender_hash     TEXT NOT NULL DEFAULT '',
+            pii_record_uid  TEXT NOT NULL DEFAULT '',
+            derived_status  TEXT NOT NULL DEFAULT 'OPEN'
+                CHECK (derived_status IN ('OPEN', 'PARTIALLY_RESOLVED', 'RESOLVED', 'REOPENED')),
+            child_count     INT NOT NULL DEFAULT 0,
+            telemetry_json  JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        """
+    )
+    op.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_split_groups_tenant_msgid
+        ON split_parent_groups(tenant_id, rfc_message_id)
+        WHERE rfc_message_id IS NOT NULL AND rfc_message_id <> '';
+        """
+    )
+    op.execute(
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_split_groups_tenant_idem
+        ON split_parent_groups(tenant_id, idempotency_key)
+        WHERE idempotency_key IS NOT NULL AND idempotency_key <> '';
         """
     )
     op.execute(

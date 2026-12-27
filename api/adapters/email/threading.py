@@ -323,3 +323,130 @@ def process_inbound_with_threading(
         hijack_blocked=res.hijack_blocked,
         auth_results=res.auth_results,
     )
+
+
+def route_reply_to_split_child(
+    conn: sqlite3.Connection,
+    *,
+    group_id: str,
+    sender_email: str,
+    reply_text: str,
+    embed_fn: Any,
+    dept_prob_fn: Any,
+    tenant_id: str = "default",
+    now_iso: str | None = None,
+) -> dict[str, Any]:
+    """Semantic reply-to-child routing with HMAC sender_hash anti-hijack guard.
+
+    Score(k) = 0.65 * cos(e_reply, e_child_k) + 0.35 * p_reply(dept_k).
+    Reopens ONLY the single winning child ticket and syncs parent derived_status.
+    """
+    import numpy as np
+    from api.split_groups import ensure_split_group_tables, sync_split_group_status
+
+    ensure_split_group_tables(conn)
+    tid = str(tenant_id or "default")
+    grp = conn.execute(
+        "SELECT group_id, sender_hash, derived_status FROM split_parent_groups WHERE tenant_id = ? AND group_id = ? LIMIT 1;",
+        (tid, str(group_id)),
+    ).fetchone()
+    if grp is None:
+        return {"routed": False, "reason": "GROUP_NOT_FOUND"}
+
+    incoming_hash = hmac_sender_hash(sender_email, tenant_id=tid)
+    expected_hash = str(grp["sender_hash"] or "")
+    sender_ok = False
+    if expected_hash:
+        if hmac.compare_digest(expected_hash, incoming_hash):
+            sender_ok = True
+        else:
+            try:
+                from api.crypto_vault import blind_index_pii
+                if hmac.compare_digest(expected_hash, blind_index_pii(sender_email)):
+                    sender_ok = True
+            except Exception:
+                pass
+    if not sender_ok:
+        return {"routed": False, "hijack_blocked": True, "reason": "SENDER_HASH_MISMATCH"}
+
+    children = conn.execute(
+        """
+        SELECT m.complaint_id, m.ticket_code, m.final_dept, m.ticket_status,
+               m.clause_index, m.clause_excerpt, c.masked_subject, c.masked_body
+        FROM ticket_enterprise_meta m
+        JOIN complaints c ON c.complaint_id = m.complaint_id
+        WHERE m.split_group_id = ? AND m.is_deleted = 0
+        ORDER BY COALESCE(m.clause_index, 999) ASC, m.complaint_id ASC;
+        """,
+        (str(group_id),),
+    ).fetchall()
+    if not children:
+        return {"routed": False, "reason": "NO_ACTIVE_CHILDREN"}
+
+    e_reply = np.asarray(embed_fn([str(reply_text or "")]), dtype=np.float32)[0]
+    nr = float(np.linalg.norm(e_reply))
+    if nr > 1e-8:
+        e_reply = e_reply / nr
+
+    child_texts = [
+        f"{c['clause_excerpt'] or ''} {c['masked_subject'] or ''} {c['masked_body'] or ''}".strip()
+        for c in children
+    ]
+    e_children = np.asarray(embed_fn(child_texts), dtype=np.float32)
+    norms = np.linalg.norm(e_children, axis=1, keepdims=True)
+    e_children = e_children / np.maximum(norms, 1e-8)
+
+    p_map = dept_prob_fn(str(reply_text or "")) or {}
+    scored: list[dict[str, Any]] = []
+    for i, c in enumerate(children):
+        cos_sim = float(np.dot(e_reply, e_children[i]))
+        dept_k = str(c["final_dept"])
+        p_dept = float(p_map.get(dept_k, 0.0))
+        score = 0.65 * max(-1.0, min(1.0, cos_sim)) + 0.35 * max(0.0, min(1.0, p_dept))
+        scored.append(
+            {
+                "complaint_id": int(c["complaint_id"]),
+                "ticket_id": str(c["ticket_code"]),
+                "department": dept_k,
+                "clause_index": int(c["clause_index"] or (i + 1)),
+                "prev_status": str(c["ticket_status"]),
+                "cosine": round(cos_sim, 4),
+                "p_dept": round(p_dept, 4),
+                "score": round(score, 4),
+            }
+        )
+
+    scored.sort(key=lambda x: x["score"], reverse=True)
+    winner = scored[0]
+    ts = now_iso or _utc_now_iso()
+    win_cid = int(winner["complaint_id"])
+    reopened = winner["prev_status"].upper() in ("RESOLVED", "CLOSED")
+
+    if reopened:
+        conn.execute(
+            "UPDATE ticket_enterprise_meta SET ticket_status = 'REOPENED', updated_at = ? WHERE complaint_id = ?;",
+            (ts, win_cid),
+        )
+        conn.execute(
+            "UPDATE complaints SET ticket_status = 'OPEN', updated_at = ? WHERE complaint_id = ?;",
+            (ts, win_cid),
+        )
+        sync_split_group_status(
+            conn,
+            group_id=str(group_id),
+            actor_name="NexoraMail Reply Router",
+            actor_role="Bridge",
+            event_hint="REOPENED",
+            now_iso=ts,
+        )
+
+    return {
+        "routed": True,
+        "hijack_blocked": False,
+        "group_id": str(group_id),
+        "target_complaint_id": win_cid,
+        "target_ticket_id": str(winner["ticket_id"]),
+        "target_department": str(winner["department"]),
+        "reopened": reopened,
+        "scores": scored,
+    }

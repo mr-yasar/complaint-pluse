@@ -22,10 +22,17 @@ import {
   DEPT_BADGE_CLASSES,
   DEPT_DOT_COLORS,
   DEPT_LABELS,
+  DEPT_SHORT,
   ENTERPRISE_DEPARTMENTS,
   PRIORITY_BADGE_CLASSES,
 } from '../types/api';
-import type { Department, PriorityLevel, TicketDetail, TokenNormalization } from '../types/api';
+import type {
+  Department,
+  PriorityLevel,
+  TicketDetail,
+  TicketSplitGroupContext,
+  TokenNormalization,
+} from '../types/api';
 import { formatIstTimestamp } from '../utils/time';
 
 interface TicketDetailDrawerProps {
@@ -98,6 +105,7 @@ export function TicketDetailDrawer({
     normalizations: TokenNormalization[];
     normalizationLatencyMs: number;
   } | null>(null);
+  const [splitGroup, setSplitGroup] = useState<TicketSplitGroupContext | null>(null);
   const [showAllNorms, setShowAllNorms] = useState(false);
   const [revealBusy, setRevealBusy] = useState(false);
   const [escalateDept, setEscalateDept] = useState<Department>('APPLICATION');
@@ -173,12 +181,14 @@ export function TicketDetailDrawer({
                 : 0,
         });
         setShowAllNorms(false);
+        setSplitGroup(meta.data.split_group ?? t.split_group ?? null);
         setDeliveryPill(meta.data.delivery_status ?? null);
         const curDept = meta.data.department ?? t.final_dept ?? t.predicted_dept;
         const altDept = DEPARTMENTS.find((d) => d !== curDept) ?? 'APPLICATION';
         setEscalateDept(altDept);
       } catch {
         setSenderInfo(null);
+        setSplitGroup(t.split_group ?? null);
       }
       setEscalateReason('');
       setDeleteConfirmOpen(false);
@@ -967,6 +977,58 @@ export function TicketDetailDrawer({
                     >
                       {deliveryPill === 'DELIVERED_TO_NEXORAMAIL' ? 'Delivered to NexoraMail' : 'Queued in DLQ'}
                     </span>
+                  </div>
+                )}
+
+                {splitGroup && splitGroup.clause_total >= 2 && (
+                  <div
+                    data-testid="split-group-card"
+                    className="mb-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF]/60 px-3 py-2.5 text-xs text-[#111827]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center rounded-md border border-[#1E3A8A]/20 bg-white px-2 py-0.5 font-semibold text-[#1E3A8A]">
+                          Split Sub-Ticket ({splitGroup.clause_index} of {splitGroup.clause_total})
+                        </span>
+                        {isAdmin && (
+                          <span
+                            data-testid="split-group-rollup"
+                            className="inline-flex items-center rounded-md border border-[#E5E7EB] bg-white px-2 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[#374151]"
+                          >
+                            {splitGroup.derived_status} ({splitGroup.resolved_count}/{splitGroup.clause_total})
+                          </span>
+                        )}
+                      </div>
+                      {isAdmin && (
+                        <span
+                          data-testid="split-group-telemetry"
+                          className="rounded border border-[#E5E7EB] bg-white px-2 py-0.5 font-mono text-[10px] tabular-nums text-[#475569]"
+                        >
+                          D_JS={splitGroup.telemetry.d_js.toFixed(3)} • ΔH={splitGroup.telemetry.delta_h.toFixed(3)}
+                        </span>
+                      )}
+                    </div>
+                    {splitGroup.linked_siblings.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {splitGroup.linked_siblings.map((sib) => (
+                          <span
+                            key={sib.ticket_id}
+                            data-testid={`split-sibling-${sib.ticket_id}`}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums ${
+                              sib.is_self
+                                ? 'border-[#1E3A8A]/40 bg-white text-[#1E3A8A]'
+                                : 'border-[#E5E7EB] bg-[#F9FAFB] text-[#4B5563]'
+                            }`}
+                          >
+                            <span className="font-mono font-semibold">{sib.ticket_id}</span>
+                            <span>•</span>
+                            <span>{DEPT_SHORT[sib.department] ?? sib.department}</span>
+                            <span>•</span>
+                            <span className="uppercase">{sib.status}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 

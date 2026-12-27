@@ -753,6 +753,7 @@ def sanitize_employee_reply(
     *,
     first_name: str | None = None,
     department: str | None = None,
+    split_prefix: str | None = None,
 ) -> str:
     """Hard outbound anti-jargon sanitizer + server-side first-name personalization."""
     cleaned = str(text or "")
@@ -770,6 +771,10 @@ def sanitize_employee_reply(
             cleaned = re.sub(r"^Dear\s+Employee\s*,", f"Hi {first_name},", cleaned, count=1, flags=re.I)
         elif not re.match(r"^(?:Hi|Hello|Dear)\s+[A-Z]", cleaned):
             cleaned = f"Hi {first_name},\n\n{cleaned}" if cleaned else f"Hi {first_name},"
+    if split_prefix and str(split_prefix).strip():
+        pfx = str(split_prefix).strip()
+        if not cleaned.startswith(pfx):
+            cleaned = f"{pfx}\n\n{cleaned}" if cleaned else pfx
     return cleaned
 
 
@@ -960,6 +965,8 @@ def ensure_enterprise_tables(conn: sqlite3.Connection) -> None:
     migrate_encrypt_plaintext_pii(conn)
     migrate_to_native_6dept_schema(conn)
     _ensure_v41_additive_columns(conn)
+    from api.split_groups import ensure_split_group_tables
+    ensure_split_group_tables(conn)
 
 
 def record_audit_event(

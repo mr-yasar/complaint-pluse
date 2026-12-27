@@ -1,0 +1,27 @@
+{
+  "schema_version": "v5.1-multi-intent-calib",
+  "generated_utc": "2026-12-27T18:05:10.322006+00:00",
+  "seed": 42,
+  "train_jsonl": "data/train_v3_6dept_real.jsonl",
+  "train_sha256": "c8bb4ecf648505cd9c53d99f5288bf88513cf1c31e2f08e1448ace5352d143e3",
+  "n_calibration": 750,
+  "locked_test_touched": false,
+  "calibrated_params": {
+    "lambda_split": 0.22,
+    "alpha_disp": 0.15,
+    "gamma_causal": 0.5,
+    "theta_js": 0.18,
+    "theta_delta_h": -0.05,
+    "theta_conf": 0.42,
+    "theta_margin": 0.08,
+    "theta_runner": 0.2
+  },
+  "calibration_metrics": {
+    "f1": 0.7931,
+    "prec": 0.9324,
+    "rec": 0.69,
+    "fpr": 0.0333,
+    "disc_fpr": 0.02
+  },
+  "elapsed_seconds": 104.77
+}

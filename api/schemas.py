@@ -25,6 +25,8 @@ class EmailIntakeRequest(BaseModel):
     attachment_name: str | None = Field(default=None, max_length=256)
     attachment_notes: str | None = Field(default=None, max_length=2000)
     attachment_content_b64: str | None = Field(default=None, max_length=2_000_000)
+    rfc_message_id: str | None = Field(default=None, max_length=256)
+    tenant_id: str = Field(default="default", max_length=64)
 
 
 class StageTimingsMs(BaseModel):
@@ -83,6 +85,12 @@ class LiveIntakeResponse(BaseModel):
     grounded_sop_id: str | None = None
     draft_outcome: str | None = None
     request_id: str | None = None
+    is_split: bool = False
+    duplicate: bool = False
+    split_group_id: str | None = None
+    child_ticket_ids: list[str] = Field(default_factory=list)
+    child_complaint_ids: list[int] = Field(default_factory=list)
+    split_telemetry: dict[str, Any] | None = None
 
 
 class BatchIntakeRequest(BaseModel):

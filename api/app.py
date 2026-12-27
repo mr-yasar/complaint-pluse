@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import mimetypes
+import sqlite3
 import time
 import urllib.parse
 import uuid
@@ -820,6 +821,305 @@ def create_app(
 
         def _work() -> LiveIntakeResponse:
             writer = state.pool.get_writer()
+            # v5.1 Multi-Intent Idempotency Check + 5-Stage DP+JSD+Entropy Segmentation
+            from api.ml_v3.engine import load_v3_engine
+            from api.ml_v3.multi_intent import analyze_multi_intent
+            from api.split_groups import (
+                attach_child_to_split_group,
+                find_existing_split_group,
+                insert_split_group_header,
+            )
+            from api.crypto_vault import blind_index_pii, build_sender_aad, encrypt_pii
+
+            eff_tenant = str(payload.tenant_id or "default")
+            eff_msgid = (payload.rfc_message_id or "").strip() or None
+            existing_sg = find_existing_split_group(
+                writer,
+                tenant_id=eff_tenant,
+                rfc_message_id=eff_msgid,
+                idempotency_key=idem_k,
+            )
+            if existing_sg is not None:
+                first_ch = (existing_sg.get("children") or [{}])[0]
+                ch_dept = str(first_ch.get("department") or "IT_ACCESS")
+                return LiveIntakeResponse(
+                    ticket_id=str(first_ch.get("ticket_id") or ""),
+                    complaint_id=int(first_ch.get("complaint_id") or 0),
+                    department=ch_dept,
+                    routed_to=ch_dept,
+                    department_label=DEPT_DISPLAY_NAMES.get(ch_dept, ch_dept),
+                    priority="P3",
+                    priority_level="P3",
+                    routing_confidence=1.0,
+                    routing_mode="MULTI_INTENT_DEDUP",
+                    routing_status="AUTO_ROUTED",
+                    cluster_id=None,
+                    cluster_label="Duplicate Multi-Intent Group",
+                    sop_grounded=True,
+                    sop_id=None,
+                    sop_citations=[],
+                    pii_spans_masked=0,
+                    pii_redaction_count=0,
+                    sender_masked="[REDACTED]",
+                    status=str(first_ch.get("status") or "OPEN"),
+                    received_at=utc_now_iso(),
+                    timings_ms=StageTimingsMs(pii_ms=0.0, embed_ms=0.0, route_ms=0.0, cluster_ms=0.0, sop_ms=0.0, total_ms=0.0),
+                    ticket_ref=tref,
+                    deduplicated=True,
+                    is_split=True,
+                    duplicate=True,
+                    split_group_id=str(existing_sg["group_id"]),
+                    child_ticket_ids=list(existing_sg["child_ticket_ids"]),
+                    child_complaint_ids=list(existing_sg["child_complaint_ids"]),
+                    split_telemetry=dict(existing_sg.get("telemetry") or {}),
+                    request_id=rid,
+                )
+
+            v3_eng_mi = load_v3_engine(state.engine.embedder)
+            mi_res = analyze_multi_intent(
+                subject=str(payload.subject or ""),
+                body=str(payload.body or ""),
+                engine=v3_eng_mi,
+            )
+            if mi_res.get("should_split") and len(mi_res.get("segments") or []) >= 2:
+                segs = list(mi_res["segments"])
+                now_iso_mi = utc_now_iso()
+                raw_sender_mi = str(payload.sender or "unknown@nexora.example")
+                pii_uid_mi = uuid.uuid4().hex
+                enc_sender_mi = encrypt_pii(raw_sender_mi, build_sender_aad(pii_uid_mi))
+                bidx_mi = blind_index_pii(raw_sender_mi)
+                sg_telemetry = {
+                    "d_js": float(mi_res.get("d_js_min", 0.0)),
+                    "delta_h": float(mi_res.get("delta_h", 0.0)),
+                    "h_whole": float(mi_res.get("h_whole", 0.0)),
+                    "h_mean_children": float(mi_res.get("h_mean_children", 0.0)),
+                    "runner_aligned": bool(mi_res.get("runner_aligned", False)),
+                    "k_selected": len(segs),
+                    "truncated_intents": int(mi_res.get("truncated_intents", 0)),
+                    "latency_ms": float(mi_res.get("latency_ms", 0.0)),
+                }
+
+                try:
+                    gid = execute_write_with_retry(
+                        writer,
+                        lambda c: insert_split_group_header(
+                            c,
+                            tenant_id=eff_tenant,
+                            rfc_message_id=eff_msgid,
+                            idempotency_key=idem_k,
+                            subject_masked=str(payload.subject or ""),
+                            sender_enc=enc_sender_mi,
+                            sender_hash=bidx_mi,
+                            pii_record_uid=pii_uid_mi,
+                            child_count=len(segs),
+                            telemetry=sg_telemetry,
+                            now_iso=now_iso_mi,
+                        ),
+                        config=state.ops_config,
+                        tracker=state.retry_tracker,
+                    )
+                except sqlite3.IntegrityError:
+                    dup_sg = find_existing_split_group(
+                        writer,
+                        tenant_id=eff_tenant,
+                        rfc_message_id=eff_msgid,
+                        idempotency_key=idem_k,
+                    )
+                    if dup_sg is not None:
+                        fc = (dup_sg.get("children") or [{}])[0]
+                        cd = str(fc.get("department") or "IT_ACCESS")
+                        return LiveIntakeResponse(
+                            ticket_id=str(fc.get("ticket_id") or ""),
+                            complaint_id=int(fc.get("complaint_id") or 0),
+                            department=cd,
+                            routed_to=cd,
+                            department_label=DEPT_DISPLAY_NAMES.get(cd, cd),
+                            priority="P3",
+                            priority_level="P3",
+                            routing_confidence=1.0,
+                            routing_mode="MULTI_INTENT_DEDUP",
+                            routing_status="AUTO_ROUTED",
+                            cluster_id=None,
+                            cluster_label="Duplicate Multi-Intent Group",
+                            sop_grounded=True,
+                            sop_id=None,
+                            sop_citations=[],
+                            pii_spans_masked=0,
+                            pii_redaction_count=0,
+                            sender_masked="[REDACTED]",
+                            status=str(fc.get("status") or "OPEN"),
+                            received_at=now_iso_mi,
+                            timings_ms=StageTimingsMs(pii_ms=0.0, embed_ms=0.0, route_ms=0.0, cluster_ms=0.0, sop_ms=0.0, total_ms=0.0),
+                            ticket_ref=tref,
+                            deduplicated=True,
+                            is_split=True,
+                            duplicate=True,
+                            split_group_id=str(dup_sg["group_id"]),
+                            child_ticket_ids=list(dup_sg["child_ticket_ids"]),
+                            child_complaint_ids=list(dup_sg["child_complaint_ids"]),
+                            split_telemetry=dict(dup_sg.get("telemetry") or {}),
+                            request_id=rid,
+                        )
+                    raise
+
+                child_codes: list[str] = []
+                child_cids: list[int] = []
+                primary_payload: dict[str, Any] | None = None
+                for seg in segs:
+                    k_idx = int(seg["clause_index"])
+                    seg_tref = f"{tref}-P{k_idx}"
+                    seg_subj = f"{str(payload.subject or 'Request').strip()} [Part {k_idx}/{len(segs)}]"
+                    seg_body = str(seg["raw_text"])
+                    seg_an = analyze_enterprise_email(
+                        subject=seg_subj,
+                        body=seg_body,
+                        sender=raw_sender_mi,
+                        embedder=state.engine.embedder,
+                    )
+                    seg_sop = seg_an["sop"]
+                    seg_res_base = state.engine.process_one(
+                        seg_subj,
+                        seg_body,
+                        sender=raw_sender_mi,
+                        ticket_ref=seg_tref,
+                        active_spike_level=payload.active_spike_level,
+                    )
+                    seg_res = PipelineTicketResult(
+                        **{
+                            **{f: getattr(seg_res_base, f) for f in seg_res_base.__dataclass_fields__},
+                            "is_it": True,
+                            "department": str(seg_an["legacy_department"]),
+                            "routing_status": "AUTO_ROUTED",
+                            "priority_level": str(seg_an["priority_level"]),
+                            "priority_score": round(float(seg_an["priority_score"]) * 100.0, 2),
+                            "masked_subject": str(seg_an["masked_subject"]),
+                            "masked_body": str(seg_an["masked_body"]),
+                            "pii_counts": {"PII_TOTAL": int(seg_an["pii_redaction_count"])} if seg_an["pii_redaction_count"] else {},
+                            "security_hold_applied": bool(seg_an["security_hold"]),
+                            "draft_outcome": str(seg_sop["sop_decision"]),
+                            "grounded_sop_id": seg_sop.get("sop_id"),
+                            "is_grounded": bool(seg_sop.get("sop_id")),
+                        }
+                    )
+                    seg_pers = persist_pipeline_result_atomically(
+                        writer,
+                        seg_res,
+                        raw_email_id=f"{raw_sender_mi}#{gid}#{k_idx}",
+                        sop_id_map=state.sop_id_map,
+                        cluster_id_map=state.cluster_id_map,
+                        officer_id=auth_db_officer_id or 1,
+                        config=state.ops_config,
+                        tracker=state.retry_tracker,
+                        logger=state.logger,
+                    )
+                    scid = int(seg_pers.get("complaint_id") or 0)
+                    if scid > 0:
+                        ent_s = execute_write_with_retry(
+                            writer,
+                            lambda c, _scid=scid, _san=seg_an, _k=k_idx, _exc=str(seg["clause_excerpt"]): (
+                                persist_enterprise_ticket(
+                                    c,
+                                    complaint_id=_scid,
+                                    analysis=_san,
+                                    embedder=state.engine.embedder,
+                                    actor_name=auth_actor_name,
+                                    actor_role=auth_actor_role,
+                                    received_at=now_iso_mi,
+                                    latency_ms=float(_san["timings_ms"]["total_ms"]),
+                                    source_channel="NEXORAMAIL_LIVE" if auth_actor_name == "NexoraMail Bridge" else "ADMIN_LIVE_INTAKE",
+                                ),
+                                attach_child_to_split_group(
+                                    c,
+                                    complaint_id=_scid,
+                                    split_group_id=gid,
+                                    clause_index=_k,
+                                    clause_excerpt=_exc,
+                                ),
+                            )[0],
+                            config=state.ops_config,
+                            tracker=state.retry_tracker,
+                        )
+                        tcode_s = str(ent_s.get("ticket_code") or format_ticket_code(scid))
+                        child_codes.append(tcode_s)
+                        child_cids.append(scid)
+                        if primary_payload is None:
+                            primary_payload = {
+                                "ticket_code": tcode_s,
+                                "complaint_id": scid,
+                                "analysis": seg_an,
+                                "ent": ent_s,
+                                "email_id": int(seg_pers.get("email_id") or 0),
+                            }
+
+                execute_write_with_retry(
+                    writer,
+                    lambda c: record_audit_event(
+                        c,
+                        actor_name=auth_actor_name,
+                        actor_role=auth_actor_role,
+                        event_type="MULTI_INTENT_SPLIT",
+                        target_id=gid,
+                        target_dept="ALL",
+                        outcome="SUCCESS",
+                        summary=f"Split multi-intent email into {len(child_codes)} tickets ({', '.join(child_codes)}) | D_JS={sg_telemetry['d_js']:.3f}, dH={sg_telemetry['delta_h']:.3f}",
+                        metadata={"group_id": gid, "children": child_codes, "telemetry": sg_telemetry},
+                        timestamp=now_iso_mi,
+                    ),
+                    config=state.ops_config,
+                    tracker=state.retry_tracker,
+                )
+
+                if primary_payload is not None:
+                    pan = primary_payload["analysis"]
+                    psop = pan["sop"]
+                    pt = pan["timings_ms"]
+                    pdept = str(pan["department"])
+                    return LiveIntakeResponse(
+                        ticket_id=str(primary_payload["ticket_code"]),
+                        complaint_id=int(primary_payload["complaint_id"]),
+                        department=pdept,
+                        routed_to=pdept,
+                        department_label=DEPT_DISPLAY_NAMES.get(pdept, pdept),
+                        priority=str(pan["priority_level"]),
+                        priority_level=str(pan["priority_level"]),
+                        routing_confidence=float(pan["routing_confidence"]),
+                        routing_mode=str(pan["routing_mode"]),
+                        routing_status=str(pan["routing_status"]),
+                        cluster_id=primary_payload["ent"].get("cluster_key"),
+                        cluster_label=str(primary_payload["ent"].get("cluster_label") or "Multi-Intent Sub-Ticket"),
+                        sop_grounded=bool(psop.get("sop_id")),
+                        sop_id=psop.get("sop_id"),
+                        sop_citations=list(psop.get("sop_citations") or []),
+                        pii_spans_masked=int(pan["pii_redaction_count"]),
+                        pii_redaction_count=int(pan["pii_redaction_count"]),
+                        sender_masked=str(pan["sender_masked"]),
+                        attachment_name=pan.get("attachment_name"),
+                        attachment_notes=pan.get("attachment_notes"),
+                        status="Draft Ready",
+                        received_at=now_iso_mi,
+                        timings_ms=StageTimingsMs(
+                            pii_ms=float(pt["pii_ms"]),
+                            embed_ms=float(pt["embed_ms"]),
+                            route_ms=float(pt["route_ms"]),
+                            cluster_ms=float(pt["cluster_ms"]),
+                            sop_ms=float(pt["sop_ms"]),
+                            total_ms=round(float(pt["total_ms"]) + float(sg_telemetry["latency_ms"]), 2),
+                        ),
+                        ticket_ref=tref,
+                        email_id=int(primary_payload["email_id"]),
+                        is_it=True,
+                        deduplicated=False,
+                        grounded_sop_id=psop.get("sop_id"),
+                        draft_outcome=str(psop.get("sop_decision") or ""),
+                        request_id=rid,
+                        is_split=True,
+                        duplicate=False,
+                        split_group_id=gid,
+                        child_ticket_ids=child_codes,
+                        child_complaint_ids=child_cids,
+                        split_telemetry=sg_telemetry,
+                    )
+
             r2 = None
             if state.settings.engine_version == "v2" and state.engine_v2 is not None and state.v2_engine_info is not None:
                 r2 = state.engine_v2.process_one(payload.subject, payload.body)

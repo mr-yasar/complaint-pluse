@@ -146,6 +146,11 @@ export interface EnterpriseTicket {
   sla_target_minutes?: number;
   sla_due_at?: string;
   sla_state?: 'HEALTHY' | 'AT_RISK' | 'BREACHED' | 'MET' | 'HELD' | string;
+  split_group_id?: string | null;
+  clause_index?: number | null;
+  clause_total?: number | null;
+  split_group?: TicketSplitGroupContext | null;
+  linked_siblings?: SplitSiblingSummary[];
 }
 
 export interface InternalSopRunbook {
@@ -532,6 +537,8 @@ export interface TicketDetail {
   draft_etag?: string | null;
   audit_logs: AuditEntry[];
   v2_intelligence?: V2Intelligence | null;
+  split_group?: TicketSplitGroupContext | null;
+  linked_siblings?: SplitSiblingSummary[];
 }
 
 export interface QueueSummary {
@@ -1020,4 +1027,30 @@ export interface ResilienceSnapshot {
     uptime_sec: number;
   };
   checked_at_utc: string;
+}
+
+export interface SplitSiblingSummary {
+  ticket_id: string;
+  department: Department;
+  status: string;
+  clause_index: number;
+  is_self: boolean;
+}
+
+export interface SplitGroupTelemetry {
+  d_js: number;
+  delta_h: number;
+  dp_gain?: number;
+  k_selected: number;
+  latency_ms?: number;
+}
+
+export interface TicketSplitGroupContext {
+  split_group_id: string;
+  clause_index: number;
+  clause_total: number;
+  derived_status: 'OPEN' | 'PARTIALLY_RESOLVED' | 'RESOLVED' | 'REOPENED' | string;
+  resolved_count: number;
+  telemetry: SplitGroupTelemetry;
+  linked_siblings: SplitSiblingSummary[];
 }

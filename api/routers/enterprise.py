@@ -307,6 +307,8 @@ def _row_to_ticket_dict(
         "sla_target_minutes": sla_info["sla_target_minutes"],
         "sla_due_at": sla_info["sla_due_at"],
         "sla_state": sla_info["sla_state"],
+        "split_group_id": (row["split_group_id"] if ("split_group_id" in rkeys and row["split_group_id"]) else None),
+        "clause_index": (int(row["clause_index"]) if ("clause_index" in rkeys and row["clause_index"] is not None) else None),
     }
     # STRICT ZERO OFFICER PII LEAKAGE: sender_display_unmasked ONLY returned for Admin when unmask=true!
     if include_unmasked_sender:
@@ -638,6 +640,14 @@ async def get_enterprise_ticket_detail(
         }
     )
     base["audit_events"] = [dict(e) for e in ev_rows]
+    # v5.1 Sanitized split-group context (zero sibling subject/body/excerpt/PII for Officers!)
+    from api.split_groups import get_ticket_split_context
+    sg_ctx = get_ticket_split_context(reader, int(ticket_id))
+    base["split_group"] = sg_ctx
+    base["linked_siblings"] = list(sg_ctx["linked_siblings"]) if sg_ctx else []
+    base["split_group_id"] = sg_ctx["split_group_id"] if sg_ctx else None
+    base["clause_index"] = sg_ctx["clause_index"] if sg_ctx else None
+    base["clause_total"] = sg_ctx["clause_total"] if sg_ctx else None
     return base
 
 
@@ -1465,10 +1475,23 @@ async def approve_and_send_reply(
     now_iso = utc_now_iso()
     decrypted_sender = safe_decrypt_sender(row)
     first_name = extract_sender_first_name(decrypted_sender)
+    split_prefix: str | None = None
+    try:
+        from api.split_groups import format_split_reply_prefix, get_ticket_split_context
+        sg_ctx = get_ticket_split_context(state.pool.get_reader(), int(ticket_id))
+        if sg_ctx:
+            split_prefix = format_split_reply_prefix(
+                int(sg_ctx["clause_index"]),
+                int(sg_ctx["clause_total"]),
+                DEPT_DISPLAY_NAMES.get(dept, dept),
+            )
+    except Exception:
+        split_prefix = None
     clean_body = sanitize_employee_reply(
         payload.reply_body,
         first_name=first_name,
         department=dept,
+        split_prefix=split_prefix,
     )
     sop_id_str = str(row["sop_id"] or "")
     sop_entry = load_sop_guidance_map().get(sop_id_str) or {}
@@ -1555,6 +1578,7 @@ async def approve_and_send_reply(
         "delivery_id": delivery_id,
         "delivery_status": deliv_status,
         "delivery_error": deliv_err,
+        "split_group": split_sync_out,
     }
 
 
@@ -1590,12 +1614,34 @@ async def resolve_enterprise_ticket(
     now_iso = utc_now_iso()
     decrypted_sender = safe_decrypt_sender(row)
     first_name = extract_sender_first_name(decrypted_sender)
-    note = sanitize_employee_reply(payload.resolution_note, first_name=first_name, department=dept)
+    split_prefix_res: str | None = None
+    sg_id_res: str | None = None
+    try:
+        from api.split_groups import format_split_reply_prefix, get_ticket_split_context
+        sg_ctx_res = get_ticket_split_context(state.pool.get_reader(), int(ticket_id))
+        if sg_ctx_res:
+            sg_id_res = str(sg_ctx_res["split_group_id"])
+            split_prefix_res = format_split_reply_prefix(
+                int(sg_ctx_res["clause_index"]),
+                int(sg_ctx_res["clause_total"]),
+                DEPT_DISPLAY_NAMES.get(dept, dept),
+            )
+    except Exception:
+        split_prefix_res = None
+    note = sanitize_employee_reply(
+        payload.resolution_note,
+        first_name=first_name,
+        department=dept,
+        split_prefix=split_prefix_res,
+    )
     sop_id_str = str(row["sop_id"] or "")
     dept_friendly = DEPT_DISPLAY_NAMES.get(dept, dept)
     sla_mins = int(row["sla_target_minutes"] or 240)
 
+    split_sync_out: dict[str, Any] | None = None
+
     def _resolve(c: sqlite3.Connection) -> None:
+        nonlocal split_sync_out
         c.execute(
             """
             UPDATE ticket_enterprise_meta
@@ -1621,6 +1667,15 @@ async def resolve_enterprise_ticket(
             metadata={"complaint_id": int(ticket_id), "resolution_note": note},
             timestamp=now_iso,
         )
+        if sg_id_res:
+            from api.split_groups import sync_split_group_status
+            split_sync_out = sync_split_group_status(
+                c,
+                group_id=sg_id_res,
+                actor_name=actor_name,
+                actor_role=actor_role,
+                now_iso=now_iso,
+            )
 
     safe_run_enterprise_write(state.pool.get_writer(), _resolve, state.ops_config, state.retry_tracker)
 
@@ -1669,6 +1724,7 @@ async def resolve_enterprise_ticket(
         "resolution_note": note,
         "delivery_status": deliv_status,
         "delivery_error": deliv_err,
+        "split_group": split_sync_out,
     }
 
 
@@ -2050,6 +2106,7 @@ async def reset_clean_starter(
                 c.execute("DELETE FROM enterprise_clusters;")
                 c.execute("DELETE FROM outbound_dlq;")
                 c.execute("DELETE FROM audit_rollbacks;")
+                c.execute("DELETE FROM split_parent_groups;")
             finally:
                 install_audit_immutability_triggers(c)
             record_audit_event(
@@ -2505,3 +2562,143 @@ async def api_governance_cache_flush(
         state.retry_tracker,
     )
     return {"flushed": True, "cleared_entries": int(flushed), "cache": aggregate_ttl_cache.stats()}
+
+
+@router.get("/api/governance/split-groups")
+@router.get("/api/v1/governance/split-groups")
+async def api_list_split_groups(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Admin-only list of multi-intent split parent groups (strict 403 for Officers, zero PII)."""
+    from api.split_groups import list_split_groups
+
+    state: AppState = request.app.state.app_state
+    items = list_split_groups(state.pool.get_reader(), limit=limit)
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/api/governance/split-groups/{group_id}")
+@router.get("/api/v1/governance/split-groups/{group_id}")
+async def api_get_split_group_detail(
+    group_id: str,
+    request: Request,
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Admin-only detail for one split parent group (strict 403 for Officers, zero PII)."""
+    from api.split_groups import get_split_group_detail
+
+    state: AppState = request.app.state.app_state
+    detail = get_split_group_detail(state.pool.get_reader(), group_id)
+    if detail is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Split group not found.")
+    return detail
+
+
+@router.post("/api/tickets/{ticket_id}/reopen")
+@router.post("/api/v1/tickets/{ticket_id}/reopen")
+async def reopen_enterprise_ticket(
+    ticket_id: int,
+    request: Request,
+    officer: AuthenticatedOfficer = Depends(get_current_officer),
+) -> dict[str, Any]:
+    """Reopen a resolved ticket and atomically sync its split parent group derived_status."""
+    state: AppState = request.app.state.app_state
+    row = _load_ticket_for_mutation(
+        state, ticket_id, officer, method="POST", action_path=f"/api/tickets/{ticket_id}/reopen"
+    )
+    tcode = str(row["ticket_code"])
+    dept = str(row["final_dept"])
+    actor_name, actor_role = _actor_label(officer)
+    now_iso = utc_now_iso()
+    sg_id = row["split_group_id"] if "split_group_id" in set(row.keys()) else None
+    split_sync_out: dict[str, Any] | None = None
+
+    def _reopen(c: sqlite3.Connection) -> None:
+        nonlocal split_sync_out
+        c.execute(
+            "UPDATE ticket_enterprise_meta SET ticket_status = 'REOPENED', updated_at = ? WHERE complaint_id = ?;",
+            (now_iso, int(ticket_id)),
+        )
+        c.execute(
+            "UPDATE complaints SET ticket_status = 'OPEN', updated_at = ? WHERE complaint_id = ?;",
+            (now_iso, int(ticket_id)),
+        )
+        record_audit_event(
+            c,
+            actor_name=actor_name,
+            actor_role=actor_role,
+            event_type="TICKET_REOPENED",
+            target_id=tcode,
+            target_dept=dept,
+            outcome="SUCCESS",
+            summary=f"{actor_name} reopened {tcode} ({DEPT_SHORT_NAMES.get(dept, dept)})",
+            metadata={"complaint_id": int(ticket_id)},
+            timestamp=now_iso,
+        )
+        if sg_id:
+            from api.split_groups import sync_split_group_status
+            split_sync_out = sync_split_group_status(
+                c,
+                group_id=str(sg_id),
+                actor_name=actor_name,
+                actor_role=actor_role,
+                event_hint="REOPENED",
+                now_iso=now_iso,
+            )
+
+    safe_run_enterprise_write(state.pool.get_writer(), _reopen, state.ops_config, state.retry_tracker)
+    return {
+        "ticket_id": tcode,
+        "complaint_id": int(ticket_id),
+        "status": "REOPENED",
+        "reopened_at": now_iso,
+        "split_group": split_sync_out,
+    }
+
+
+class SemanticReplyRouteBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    sender_email: str = Field(..., min_length=3, max_length=320)
+    reply_text: str = Field(..., min_length=2, max_length=10000)
+
+
+@router.post("/api/governance/split-groups/{group_id}/route-reply")
+@router.post("/api/v1/governance/split-groups/{group_id}/route-reply")
+async def api_route_split_reply(
+    group_id: str,
+    payload: SemanticReplyRouteBody,
+    request: Request,
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Semantically route a follow-up reply to the single best-matching split child ticket."""
+    from api.adapters.email.threading import route_reply_to_split_child
+    from api.ml_v3.engine import load_v3_engine
+
+    state: AppState = request.app.state.app_state
+    v3 = load_v3_engine(state.engine.embedder)
+    res = safe_run_enterprise_write(
+        state.pool.get_writer(),
+        lambda c: route_reply_to_split_child(
+            c,
+            group_id=group_id,
+            sender_email=payload.sender_email,
+            reply_text=payload.reply_text,
+            embed_fn=lambda txts: state.engine.embedder.encode(txts, batch_size=max(1, len(txts))),
+            dept_prob_fn=lambda txt: v3.predict_department_and_sop("", txt).get("p_scores", {}),
+        ),
+        state.ops_config,
+        state.retry_tracker,
+    )
+    if res.get("hijack_blocked"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "SENDER_HIJACK_BLOCKED", "message": "Reply sender hash does not match split group owner."},
+        )
+    if not res.get("routed"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": str(res.get("reason") or "ROUTE_FAILED"), "message": "Unable to route reply."},
+        )
+    return res
