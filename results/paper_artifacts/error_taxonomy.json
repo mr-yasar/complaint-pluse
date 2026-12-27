@@ -1,0 +1,532 @@
+{
+  "model": "B5_Proposed_Full_CRS",
+  "total_samples": 805,
+  "total_errors": 61,
+  "error_rate_pct": 7.58,
+  "top2_accuracy_pct": 98.26,
+  "errors_recoverable_in_top2_pct": 77.05,
+  "borderline_overlap_rate_pct": 86.89,
+  "mean_calibrated_conf_correct": 0.9539,
+  "mean_calibrated_conf_errors": 0.7107,
+  "mean_raw_crs_correct": 0.7755,
+  "mean_raw_crs_errors": 0.5015,
+  "high_confidence_error_count_ge_0_85": 17,
+  "error_counts_by_source": {
+    "tobi_bueck": 31,
+    "local_train": 22,
+    "kaggle": 8
+  },
+  "top_confusion_pairs": [
+    {
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "count": 9,
+      "share_of_errors_pct": 14.75,
+      "mean_calibrated_conf": 0.839,
+      "mean_raw_crs_conf": 0.577,
+      "sample_ids": [
+        "lt35_0005",
+        "lt35_0065",
+        "lt35_0145",
+        "lt35_0272",
+        "lt35_0358"
+      ]
+    },
+    {
+      "true_dept": "IT_ACCESS",
+      "pred_dept": "APPLICATION",
+      "count": 6,
+      "share_of_errors_pct": 9.84,
+      "mean_calibrated_conf": 0.6642,
+      "mean_raw_crs_conf": 0.4793,
+      "sample_ids": [
+        "lt35_0080",
+        "lt35_0164",
+        "lt35_0290",
+        "lt35_0500",
+        "lt35_0622"
+      ]
+    },
+    {
+      "true_dept": "APPLICATION",
+      "pred_dept": "NON_IT",
+      "count": 5,
+      "share_of_errors_pct": 8.2,
+      "mean_calibrated_conf": 0.7119,
+      "mean_raw_crs_conf": 0.5097,
+      "sample_ids": [
+        "lt35_0071",
+        "lt35_0318",
+        "lt35_0544",
+        "lt35_0614",
+        "lt35_0649"
+      ]
+    },
+    {
+      "true_dept": "NON_IT",
+      "pred_dept": "NETWORK",
+      "count": 4,
+      "share_of_errors_pct": 6.56,
+      "mean_calibrated_conf": 0.7326,
+      "mean_raw_crs_conf": 0.5146,
+      "sample_ids": [
+        "lt35_0089",
+        "lt35_0158",
+        "lt35_0258",
+        "lt35_0573"
+      ]
+    },
+    {
+      "true_dept": "NETWORK",
+      "pred_dept": "SECURITY",
+      "count": 3,
+      "share_of_errors_pct": 4.92,
+      "mean_calibrated_conf": 0.8187,
+      "mean_raw_crs_conf": 0.5535,
+      "sample_ids": [
+        "lt35_0118",
+        "lt35_0438",
+        "lt35_0608"
+      ]
+    },
+    {
+      "true_dept": "SECURITY",
+      "pred_dept": "NETWORK",
+      "count": 3,
+      "share_of_errors_pct": 4.92,
+      "mean_calibrated_conf": 0.8118,
+      "mean_raw_crs_conf": 0.58,
+      "sample_ids": [
+        "lt35_0039",
+        "lt35_0488",
+        "lt35_0633"
+      ]
+    },
+    {
+      "true_dept": "NETWORK",
+      "pred_dept": "IT_ACCESS",
+      "count": 3,
+      "share_of_errors_pct": 4.92,
+      "mean_calibrated_conf": 0.8092,
+      "mean_raw_crs_conf": 0.5851,
+      "sample_ids": [
+        "lt35_0171",
+        "lt35_0226",
+        "lt35_0571"
+      ]
+    },
+    {
+      "true_dept": "APPLICATION",
+      "pred_dept": "NETWORK",
+      "count": 3,
+      "share_of_errors_pct": 4.92,
+      "mean_calibrated_conf": 0.7032,
+      "mean_raw_crs_conf": 0.5153,
+      "sample_ids": [
+        "lt35_0435",
+        "lt35_0551",
+        "lt35_0637"
+      ]
+    },
+    {
+      "true_dept": "NETWORK",
+      "pred_dept": "APPLICATION",
+      "count": 3,
+      "share_of_errors_pct": 4.92,
+      "mean_calibrated_conf": 0.6927,
+      "mean_raw_crs_conf": 0.5654,
+      "sample_ids": [
+        "lt35_0101",
+        "lt35_0578",
+        "lt35_0678"
+      ]
+    },
+    {
+      "true_dept": "IT_ACCESS",
+      "pred_dept": "NON_IT",
+      "count": 3,
+      "share_of_errors_pct": 4.92,
+      "mean_calibrated_conf": 0.5461,
+      "mean_raw_crs_conf": 0.4049,
+      "sample_ids": [
+        "lt35_0490",
+        "lt35_0742",
+        "lt35_0774"
+      ]
+    },
+    {
+      "true_dept": "NON_IT",
+      "pred_dept": "PAYMENT",
+      "count": 2,
+      "share_of_errors_pct": 3.28,
+      "mean_calibrated_conf": 0.7831,
+      "mean_raw_crs_conf": 0.5395,
+      "sample_ids": [
+        "lt35_0542",
+        "lt35_0668"
+      ]
+    },
+    {
+      "true_dept": "PAYMENT",
+      "pred_dept": "APPLICATION",
+      "count": 2,
+      "share_of_errors_pct": 3.28,
+      "mean_calibrated_conf": 0.6986,
+      "mean_raw_crs_conf": 0.497,
+      "sample_ids": [
+        "lt35_0077",
+        "lt35_0427"
+      ]
+    },
+    {
+      "true_dept": "NON_IT",
+      "pred_dept": "IT_ACCESS",
+      "count": 2,
+      "share_of_errors_pct": 3.28,
+      "mean_calibrated_conf": 0.5646,
+      "mean_raw_crs_conf": 0.3981,
+      "sample_ids": [
+        "lt35_0308",
+        "lt35_0769"
+      ]
+    },
+    {
+      "true_dept": "PAYMENT",
+      "pred_dept": "NON_IT",
+      "count": 2,
+      "share_of_errors_pct": 3.28,
+      "mean_calibrated_conf": 0.542,
+      "mean_raw_crs_conf": 0.3713,
+      "sample_ids": [
+        "lt35_0554",
+        "lt35_0698"
+      ]
+    },
+    {
+      "true_dept": "IT_ACCESS",
+      "pred_dept": "SECURITY",
+      "count": 2,
+      "share_of_errors_pct": 3.28,
+      "mean_calibrated_conf": 0.5191,
+      "mean_raw_crs_conf": 0.3766,
+      "sample_ids": [
+        "lt35_0031",
+        "lt35_0636"
+      ]
+    },
+    {
+      "true_dept": "NON_IT",
+      "pred_dept": "SECURITY",
+      "count": 2,
+      "share_of_errors_pct": 3.28,
+      "mean_calibrated_conf": 0.4329,
+      "mean_raw_crs_conf": 0.3089,
+      "sample_ids": [
+        "lt35_0275",
+        "lt35_0563"
+      ]
+    },
+    {
+      "true_dept": "SECURITY",
+      "pred_dept": "APPLICATION",
+      "count": 1,
+      "share_of_errors_pct": 1.64,
+      "mean_calibrated_conf": 0.9191,
+      "mean_raw_crs_conf": 0.6474,
+      "sample_ids": [
+        "lt35_0139"
+      ]
+    },
+    {
+      "true_dept": "IT_ACCESS",
+      "pred_dept": "PAYMENT",
+      "count": 1,
+      "share_of_errors_pct": 1.64,
+      "mean_calibrated_conf": 0.7734,
+      "mean_raw_crs_conf": 0.4939,
+      "sample_ids": [
+        "lt35_0049"
+      ]
+    },
+    {
+      "true_dept": "APPLICATION",
+      "pred_dept": "SECURITY",
+      "count": 1,
+      "share_of_errors_pct": 1.64,
+      "mean_calibrated_conf": 0.7482,
+      "mean_raw_crs_conf": 0.4466,
+      "sample_ids": [
+        "lt35_0020"
+      ]
+    },
+    {
+      "true_dept": "SECURITY",
+      "pred_dept": "PAYMENT",
+      "count": 1,
+      "share_of_errors_pct": 1.64,
+      "mean_calibrated_conf": 0.7337,
+      "mean_raw_crs_conf": 0.493,
+      "sample_ids": [
+        "lt35_0494"
+      ]
+    },
+    {
+      "true_dept": "PAYMENT",
+      "pred_dept": "IT_ACCESS",
+      "count": 1,
+      "share_of_errors_pct": 1.64,
+      "mean_calibrated_conf": 0.7092,
+      "mean_raw_crs_conf": 0.4221,
+      "sample_ids": [
+        "lt35_0334"
+      ]
+    },
+    {
+      "true_dept": "NON_IT",
+      "pred_dept": "APPLICATION",
+      "count": 1,
+      "share_of_errors_pct": 1.64,
+      "mean_calibrated_conf": 0.6429,
+      "mean_raw_crs_conf": 0.4305,
+      "sample_ids": [
+        "lt35_0591"
+      ]
+    },
+    {
+      "true_dept": "NETWORK",
+      "pred_dept": "NON_IT",
+      "count": 1,
+      "share_of_errors_pct": 1.64,
+      "mean_calibrated_conf": 0.5772,
+      "mean_raw_crs_conf": 0.3885,
+      "sample_ids": [
+        "lt35_0452"
+      ]
+    }
+  ],
+  "high_confidence_errors": [
+    {
+      "id": "lt35_0571",
+      "source": "local_train",
+      "true_dept": "NETWORK",
+      "pred_dept": "IT_ACCESS",
+      "calibrated_conf": 0.9747,
+      "raw_crs_conf": 0.739,
+      "raw_crs_margin": 0.6517,
+      "true_dept_prob": 0.0117,
+      "scrubbed_excerpt": "configure permissions project permissions hello please help configuration since changed these wallet environment testing host name host intern host proxy host proxy test host test "
+    },
+    {
+      "id": "lt35_0678",
+      "source": "local_train",
+      "true_dept": "NETWORK",
+      "pred_dept": "APPLICATION",
+      "calibrated_conf": 0.9717,
+      "raw_crs_conf": 0.7933,
+      "raw_crs_margin": 0.6536,
+      "true_dept_prob": 0.0267,
+      "scrubbed_excerpt": "Reported Failure in Data Integration. We have encountered a critical failure in data integration while exporting investment analysis reports through JIRA Software. This issue might"
+    },
+    {
+      "id": "lt35_0158",
+      "source": "tobi_bueck",
+      "true_dept": "NON_IT",
+      "pred_dept": "NETWORK",
+      "calibrated_conf": 0.9527,
+      "raw_crs_conf": 0.6796,
+      "raw_crs_margin": 0.5742,
+      "true_dept_prob": 0.0201,
+      "scrubbed_excerpt": "Urgent Update Needed for Digital Marketing Plans. Dear Customer Support, I am writing to request an update on the digital marketing strategies, as they impact multiple products. Ou"
+    },
+    {
+      "id": "lt35_0318",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "NON_IT",
+      "calibrated_conf": 0.9506,
+      "raw_crs_conf": 0.6614,
+      "raw_crs_margin": 0.5508,
+      "true_dept_prob": 0.0089,
+      "scrubbed_excerpt": "and change change hello assistance change contracts effective date starting july st avoid going process once again contract type contract sow sow july sow sow senior developer sow "
+    },
+    {
+      "id": "lt35_0358",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "calibrated_conf": 0.9493,
+      "raw_crs_conf": 0.6572,
+      "raw_crs_margin": 0.5407,
+      "true_dept_prob": 0.0265,
+      "scrubbed_excerpt": "can access one drive sent thursday july can access one drive hi unfortunately can access one drive using credentials could you help use ad thanks software developer"
+    },
+    {
+      "id": "lt35_0065",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "calibrated_conf": 0.9456,
+      "raw_crs_conf": 0.697,
+      "raw_crs_margin": 0.5439,
+      "true_dept_prob": 0.0064,
+      "scrubbed_excerpt": "create list friday re create conf mobile hi please find attached setup form note owner few organizer perfect create add these four existing br date thursday re create conf mobile h"
+    },
+    {
+      "id": "lt35_0438",
+      "source": "tobi_bueck",
+      "true_dept": "NETWORK",
+      "pred_dept": "SECURITY",
+      "calibrated_conf": 0.9428,
+      "raw_crs_conf": 0.695,
+      "raw_crs_margin": 0.5479,
+      "true_dept_prob": 0.0379,
+      "scrubbed_excerpt": "Reported Data Security Concern. Compiling a report regarding a data security concern within the healthcare provider's system. Despite deploying fundamental antivirus and firewall d"
+    },
+    {
+      "id": "lt35_0626",
+      "source": "tobi_bueck",
+      "true_dept": "IT_ACCESS",
+      "pred_dept": "APPLICATION",
+      "calibrated_conf": 0.9318,
+      "raw_crs_conf": 0.6652,
+      "raw_crs_margin": 0.5113,
+      "true_dept_prob": 0.0451,
+      "scrubbed_excerpt": "Features for Scaling SaaS Solutions. Customer Support has reached out with an inquiry regarding the scalability capabilities of the SaaS platform, particularly in relation to the i"
+    },
+    {
+      "id": "lt35_0139",
+      "source": "tobi_bueck",
+      "true_dept": "SECURITY",
+      "pred_dept": "APPLICATION",
+      "calibrated_conf": 0.9191,
+      "raw_crs_conf": 0.6474,
+      "raw_crs_margin": 0.5061,
+      "true_dept_prob": 0.0394,
+      "scrubbed_excerpt": "Severe Issue with Data Analytics Platform. Customer Support reports that a critical failure in the data analytics platform has compromised investment optimization workflows. Despit"
+    },
+    {
+      "id": "lt35_0552",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "calibrated_conf": 0.9163,
+      "raw_crs_conf": 0.623,
+      "raw_crs_margin": 0.4828,
+      "true_dept_prob": 0.0079,
+      "scrubbed_excerpt": "access to tuesday march pm re information thank everything march information hello let were granted permissions application files please keep mind needed changes apply infrastructu"
+    },
+    {
+      "id": "lt35_0664",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "calibrated_conf": 0.8734,
+      "raw_crs_conf": 0.5949,
+      "raw_crs_margin": 0.3789,
+      "true_dept_prob": 0.1072,
+      "scrubbed_excerpt": "credentials for environment are not working sent monday credentials for environment working hi guys we re having difficulties with following server server requires secure connectio"
+    },
+    {
+      "id": "lt35_0668",
+      "source": "tobi_bueck",
+      "true_dept": "NON_IT",
+      "pred_dept": "PAYMENT",
+      "calibrated_conf": 0.8733,
+      "raw_crs_conf": 0.5956,
+      "raw_crs_margin": 0.3835,
+      "true_dept_prob": 0.103,
+      "scrubbed_excerpt": "Seeking Assistance in Data Analytics. Is it possible to receive guidance on optimizing investments through the use of data analytics services? Thank you"
+    },
+    {
+      "id": "lt35_0488",
+      "source": "tobi_bueck",
+      "true_dept": "SECURITY",
+      "pred_dept": "NETWORK",
+      "calibrated_conf": 0.8712,
+      "raw_crs_conf": 0.5485,
+      "raw_crs_margin": 0.399,
+      "true_dept_prob": 0.0592,
+      "scrubbed_excerpt": "Technical Difficulties Encountered. A financial organization has encountered simultaneous outages across various services, potentially due to security breaches in the network. The "
+    },
+    {
+      "id": "lt35_0272",
+      "source": "local_train",
+      "true_dept": "APPLICATION",
+      "pred_dept": "IT_ACCESS",
+      "calibrated_conf": 0.8649,
+      "raw_crs_conf": 0.6242,
+      "raw_crs_margin": 0.3789,
+      "true_dept_prob": 0.1251,
+      "scrubbed_excerpt": "full mailbox sent monday undeliverable access card leaver failed these or groups recipient mailbox full can accept please try message later or contact recipient directly following "
+    },
+    {
+      "id": "lt35_0427",
+      "source": "tobi_bueck",
+      "true_dept": "PAYMENT",
+      "pred_dept": "APPLICATION",
+      "calibrated_conf": 0.8536,
+      "raw_crs_conf": 0.605,
+      "raw_crs_margin": 0.357,
+      "true_dept_prob": 0.0058,
+      "scrubbed_excerpt": "The financial firm's data analytics tools are experiencing malfunctions. It appears that compatibility issues arising from recent software updates might be the cause. Reinstalling "
+    }
+  ],
+  "confusion_matrix_6x6": [
+    [
+      128,
+      0,
+      6,
+      2,
+      1,
+      3
+    ],
+    [
+      3,
+      107,
+      3,
+      3,
+      0,
+      1
+    ],
+    [
+      9,
+      3,
+      110,
+      1,
+      0,
+      5
+    ],
+    [
+      0,
+      3,
+      1,
+      135,
+      1,
+      0
+    ],
+    [
+      1,
+      0,
+      2,
+      0,
+      135,
+      2
+    ],
+    [
+      2,
+      4,
+      1,
+      2,
+      2,
+      129
+    ]
+  ],
+  "departments": [
+    "IT_ACCESS",
+    "NETWORK",
+    "APPLICATION",
+    "SECURITY",
+    "PAYMENT",
+    "NON_IT"
+  ]
+}
