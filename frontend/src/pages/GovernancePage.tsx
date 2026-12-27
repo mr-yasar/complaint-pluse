@@ -22,6 +22,7 @@ import { DEPT_BADGE_CLASSES, DEPT_DOT_COLORS, DEPT_SHORT } from '../types/api';
 import type {
   ActiveSessionItem,
   AuditVerifyResponse,
+  ConformalHealthResponse,
   DeadLetterItem,
   DriftHistoryEntry,
   DriftReport,
@@ -80,6 +81,7 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
   const [auditEvents, setAuditEvents] = useState<StructuredAuditEvent[]>([]);
   const [secPosture, setSecPosture] = useState<EnterpriseSecurityPosture | null>(null);
   const [resilience, setResilience] = useState<ResilienceSnapshot | null>(null);
+  const [conformalHealth, setConformalHealth] = useState<ConformalHealthResponse | null>(null);
   const [flushBusy, setFlushBusy] = useState(false);
   const [secBusy, setSecBusy] = useState(false);
   const [rotateBusy, setRotateBusy] = useState(false);
@@ -258,6 +260,8 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
       if (rRes && rRes.data && rRes.data.circuit_breaker && rRes.data.cache && rRes.data.metrics) {
         setResilience(rRes.data);
       }
+      const chRes = await apiClient.getConformalHealth(100, signal).catch(() => null);
+      if (chRes && chRes.data && typeof chRes.data.n_evaluated === 'number') setConformalHealth(chRes.data);
     } catch {
       // Non-blocking
     } finally {
@@ -409,6 +413,36 @@ export function GovernancePage({ refreshSignal, onDataMutated }: GovernancePageP
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
           {errorMsg}
         </div>
+      )}
+
+      {isAdmin && conformalHealth && (
+        <section
+          data-testid="conformal-health-panel"
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+            conformalHealth.drift_alert
+              ? 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'
+              : 'border-[#E5E7EB] bg-white text-[#111827]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2 font-semibold">
+            <span>Live Conformal Validity Watch (95% Target)</span>
+            <span className="rounded-full border border-current/20 px-2 py-0.5 font-mono text-[10px] uppercase">
+              {conformalHealth.status}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] tabular-nums">
+            <span>n={conformalHealth.n_evaluated}</span>
+            <span>
+              Coverage={typeof conformalHealth.live_empirical_coverage === 'number' ? `${(conformalHealth.live_empirical_coverage * 100).toFixed(1)}%` : '—'}
+            </span>
+            <span>
+              Singleton={typeof conformalHealth.singleton_accuracy === 'number' ? `${(conformalHealth.singleton_accuracy * 100).toFixed(1)}%` : '—'}
+            </span>
+            <span>
+              p={typeof conformalHealth.binomial_p_value === 'number' ? conformalHealth.binomial_p_value.toFixed(4) : '—'}
+            </span>
+          </div>
+        </section>
       )}
 
       {/* 4 Split Auth & Governance KPI Cards */}

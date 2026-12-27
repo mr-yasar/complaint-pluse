@@ -32,6 +32,7 @@ import type {
   TicketDetail,
   TicketSplitGroupContext,
   TokenNormalization,
+  XaiConformalPayload,
 } from '../types/api';
 import { formatIstTimestamp } from '../utils/time';
 
@@ -106,6 +107,7 @@ export function TicketDetailDrawer({
     normalizationLatencyMs: number;
   } | null>(null);
   const [splitGroup, setSplitGroup] = useState<TicketSplitGroupContext | null>(null);
+  const [xaiConformal, setXaiConformal] = useState<XaiConformalPayload | null>(null);
   const [showAllNorms, setShowAllNorms] = useState(false);
   const [revealBusy, setRevealBusy] = useState(false);
   const [escalateDept, setEscalateDept] = useState<Department>('APPLICATION');
@@ -182,6 +184,7 @@ export function TicketDetailDrawer({
         });
         setShowAllNorms(false);
         setSplitGroup(meta.data.split_group ?? t.split_group ?? null);
+        setXaiConformal(meta.data.xai_conformal ?? t.xai_conformal ?? null);
         setDeliveryPill(meta.data.delivery_status ?? null);
         const curDept = meta.data.department ?? t.final_dept ?? t.predicted_dept;
         const altDept = DEPARTMENTS.find((d) => d !== curDept) ?? 'APPLICATION';
@@ -189,6 +192,7 @@ export function TicketDetailDrawer({
       } catch {
         setSenderInfo(null);
         setSplitGroup(t.split_group ?? null);
+        setXaiConformal(t.xai_conformal ?? null);
       }
       setEscalateReason('');
       setDeleteConfirmOpen(false);
@@ -1030,6 +1034,71 @@ export function TicketDetailDrawer({
                       </div>
                     )}
                   </div>
+                )}
+
+                {xaiConformal && (
+                  <section
+                    data-testid="xai-conformal-card"
+                    className="mb-3 rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] px-3.5 py-2.5 text-xs text-[#111827]"
+                  >
+                    {xaiConformal.mode === 'SECURITY_HOLD_REDACTED' ? (
+                      <div className="flex items-center gap-2 font-medium text-[#991B1B]" data-testid="xai-security-redacted">
+                        <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                        <span>Security-Hold Redacted ({xaiConformal.threat_category ?? 'SECURITY_POLICY_HOLD'}) — Internal rule signals withheld.</span>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {xaiConformal.conformal && (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span
+                              data-testid="mondrian-guarantee-pill"
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                                xaiConformal.conformal.tier === 'SINGLETON_CERTIFIED_95'
+                                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                                  : 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
+                              }`}
+                            >
+                              {xaiConformal.conformal.tier === 'SINGLETON_CERTIFIED_95'
+                                ? `Certified Auto-Safe [${xaiConformal.conformal.prediction_set.join(', ')}]`
+                                : `Borderline Review [${xaiConformal.conformal.prediction_set.join(', ')}]`}
+                            </span>
+                            <span className="font-mono text-[10px] tabular-nums text-[#6B7280]">
+                              {xaiConformal.conformal.method} • 95% Guarantee
+                            </span>
+                          </div>
+                        )}
+                        {xaiConformal.shapley && xaiConformal.shapley.top_supporting_spans.length > 0 && (
+                          <div>
+                            <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
+                              Why Routed Here — Full CRS (P / S / R)
+                            </div>
+                            <div className="flex flex-wrap gap-1.5" data-testid="shapley-evidence-strip">
+                              {xaiConformal.shapley.top_supporting_spans.map((sp) => (
+                                <span
+                                  key={sp.span}
+                                  className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-white px-2 py-0.5 font-mono text-[10px] tabular-nums text-[#111827]"
+                                >
+                                  <span className="font-semibold text-[#1E3A8A]">{sp.span}</span>
+                                  <span className="text-[#059669]">+{sp.phi_crs.toFixed(3)}</span>
+                                  <span className="rounded bg-[#F1F5F9] px-1 text-[9px] font-bold text-[#475569]">
+                                    {sp.dominant_signal}
+                                  </span>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {xaiConformal.counterfactual && (
+                          <div
+                            data-testid="counterfactual-callout"
+                            className="rounded border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] text-[#374151]"
+                          >
+                            {xaiConformal.counterfactual.summary}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
                 )}
 
                 <div className="mb-1.5 flex items-center justify-between text-xs text-slate-500">

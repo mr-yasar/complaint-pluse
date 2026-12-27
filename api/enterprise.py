@@ -969,6 +969,8 @@ def ensure_enterprise_tables(conn: sqlite3.Connection) -> None:
     ensure_split_group_tables(conn)
     from api.deflection_shield import ensure_deflection_tables
     ensure_deflection_tables(conn)
+    from api.ml_v3.explainability import ensure_conformal_tables
+    ensure_conformal_tables(conn)
 
 
 def record_audit_event(

@@ -648,6 +648,8 @@ async def get_enterprise_ticket_detail(
     base["split_group_id"] = sg_ctx["split_group_id"] if sg_ctx else None
     base["clause_index"] = sg_ctx["clause_index"] if sg_ctx else None
     base["clause_total"] = sg_ctx["clause_total"] if sg_ctx else None
+    # v5.1 Phase 3 Live XAI + Mondrian-RAPS 95% Conformal (lazy compute + cache; split-child isolated; SECURITY_HOLD redacted)
+    base["xai_conformal"] = _get_or_compute_xai_conformal(state, row)
     return base
 
 
@@ -768,6 +770,36 @@ async def override_enterprise_ticket(
                 detail={"code": "FEEDBACK_RATE_LIMITED", "message": str(exc)},
             ) from exc
         raise
+    if payload.new_department:
+        try:
+            ov_row = state.pool.get_reader().execute(
+                """
+                SELECT m.*, c.masked_subject, c.masked_body
+                FROM ticket_enterprise_meta m
+                JOIN complaints c ON c.complaint_id = m.complaint_id
+                WHERE m.complaint_id = ? LIMIT 1;
+                """,
+                (int(ticket_id),),
+            ).fetchone()
+            if ov_row is not None:
+                xai_ov = _get_or_compute_xai_conformal(state, ov_row)
+                conf_ov = (xai_ov or {}).get("conformal") or {}
+                if conf_ov.get("prediction_set"):
+                    from api.ml_v3.explainability import record_conformal_outcome
+                    safe_run_enterprise_write(
+                        writer,
+                        lambda c: record_conformal_outcome(
+                            c,
+                            ticket_id=str(res["ticket_code"]),
+                            predicted_dept=str(ov_row["predicted_dept"]),
+                            final_dept=str(res["new_department"]),
+                            prediction_set=list(conf_ov["prediction_set"]),
+                        ),
+                        state.ops_config,
+                        state.retry_tracker,
+                    )
+        except Exception:
+            pass
     if res.get("promoted_from_quarantine"):
         try:
             dispatch_payload = {
@@ -1689,6 +1721,25 @@ async def resolve_enterprise_ticket(
             pass
 
     safe_run_enterprise_write(state.pool.get_writer(), _resolve, state.ops_config, state.retry_tracker)
+    try:
+        xai_res = _get_or_compute_xai_conformal(state, row)
+        conf_obj = (xai_res or {}).get("conformal") or {}
+        if conf_obj.get("prediction_set"):
+            from api.ml_v3.explainability import record_conformal_outcome
+            safe_run_enterprise_write(
+                state.pool.get_writer(),
+                lambda c: record_conformal_outcome(
+                    c,
+                    ticket_id=tcode,
+                    predicted_dept=str(row["predicted_dept"]),
+                    final_dept=dept,
+                    prediction_set=list(conf_obj["prediction_set"]),
+                ),
+                state.ops_config,
+                state.retry_tracker,
+            )
+    except Exception:
+        pass
 
     # Dispatch signed RESOLVED status sync to NexoraMail (:8080)
     delivery_id = str(uuid.uuid4())
@@ -2120,6 +2171,8 @@ async def reset_clean_starter(
                 c.execute("DELETE FROM split_parent_groups;")
                 from api.deflection_shield import clear_deflection_tables
                 clear_deflection_tables(c)
+                from api.ml_v3.explainability import clear_conformal_tables
+                clear_conformal_tables(c)
             finally:
                 install_audit_immutability_triggers(c)
             record_audit_event(
@@ -2872,3 +2925,119 @@ async def api_governance_resume_sop_deflection(
         state.ops_config,
         state.retry_tracker,
     )
+
+
+# =============================================================================
+# v5.1 PHASE 3 — LIVE XAI (ANTITHETIC FULL-CRS SHAPLEY) & MONDRIAN-RAPS WATCH
+# =============================================================================
+
+
+def _get_or_compute_xai_conformal(state: AppState, row: sqlite3.Row) -> dict[str, Any] | None:
+    """Lazy-compute, persist & return PII-safe XAI + Mondrian-RAPS 95% payload."""
+    from api.ml_v3.engine import load_v3_engine
+    from api.ml_v3.explainability import (
+        DEFAULT_CONFORMAL_PATH,
+        ensure_conformal_tables,
+        explain_ticket_full,
+    )
+
+    rkeys = set(row.keys())
+    cid = int(row["complaint_id"])
+    cached_raw = row["xai_conformal_json"] if "xai_conformal_json" in rkeys else None
+    if cached_raw:
+        try:
+            return json.loads(str(cached_raw))
+        except Exception:
+            pass
+
+    if not DEFAULT_CONFORMAL_PATH.is_file():
+        return None
+    v3 = load_v3_engine(state.engine.embedder)
+    if v3 is None:
+        return None
+
+    is_hold = bool(row["security_hold"]) or str(row["routing_mode"]) == "SECURITY_HOLD_ESCALATION"
+    # Phase 1 multi-intent child isolation: explain strictly over child's own clause_excerpt!
+    is_split_child = ("split_group_id" in rkeys) and bool(row["split_group_id"])
+    if is_split_child and ("clause_excerpt" in rkeys) and row["clause_excerpt"]:
+        explain_text = str(row["clause_excerpt"])
+    else:
+        explain_text = f"{row['masked_subject'] or ''}. {row['masked_body'] or ''}".strip()
+
+    try:
+        payload = explain_ticket_full(
+            v3,
+            text=explain_text,
+            predicted_dept=str(row["predicted_dept"]),
+            security_hold=is_hold,
+            threat_category=str(row["quarantine_category"] or "SECURITY_POLICY_HOLD") if is_hold else "",
+        )
+        raw_json = json.dumps(payload, ensure_ascii=False)
+        try:
+            safe_run_enterprise_write(
+                state.pool.get_writer(),
+                lambda c: (
+                    ensure_conformal_tables(c),
+                    c.execute(
+                        "UPDATE ticket_enterprise_meta SET xai_conformal_json = ? WHERE complaint_id = ?;",
+                        (raw_json, cid),
+                    ),
+                ),
+                state.ops_config,
+                state.retry_tracker,
+            )
+        except Exception:
+            pass
+        return payload
+    except Exception:
+        return None
+
+
+@router.get("/api/tickets/{ticket_id}/explain")
+@router.get("/api/v1/tickets/{ticket_id}/explain")
+async def api_explain_enterprise_ticket(
+    ticket_id: int,
+    request: Request,
+    officer: AuthenticatedOfficer = Depends(get_current_officer),
+) -> dict[str, Any]:
+    """Return PII-safe XAI + Mondrian-RAPS 95% payload (strict 403 cross-dept for Officers)."""
+    state: AppState = request.app.state.app_state
+    row = state.pool.get_reader().execute(
+        """
+        SELECT m.*, c.masked_subject, c.masked_body
+        FROM ticket_enterprise_meta m
+        JOIN complaints c ON c.complaint_id = m.complaint_id
+        WHERE m.complaint_id = ? AND m.is_deleted = 0;
+        """,
+        (int(ticket_id),),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found.")
+    if officer.role != ROLE_TRIAGE_ADMIN and str(row["final_dept"]) != str(officer.department):
+        _log_rbac_block(
+            state,
+            officer,
+            method="GET",
+            path=f"/api/tickets/{ticket_id}/explain",
+            target_id=str(row["ticket_code"]),
+            target_dept=str(row["final_dept"]),
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cross-department access denied.")
+    res = _get_or_compute_xai_conformal(state, row)
+    if res is None:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Conformal calibration artifact unavailable.")
+    return {"ticket_id": str(row["ticket_code"]), "complaint_id": int(ticket_id), **res}
+
+
+@router.get("/api/governance/conformal-health")
+@router.get("/api/v1/governance/conformal-health")
+async def api_governance_conformal_health(
+    request: Request,
+    window: int = Query(default=100, ge=10, le=500),
+    _admin: AuthenticatedOfficer = Depends(require_triage_admin),
+) -> dict[str, Any]:
+    """Admin-only rolling live conformal coverage + exact one-sided binomial drift alert (zero PII)."""
+    from api.ml_v3.explainability import get_conformal_health
+
+    state: AppState = request.app.state.app_state
+    return get_conformal_health(state.pool.get_reader(), window=window)

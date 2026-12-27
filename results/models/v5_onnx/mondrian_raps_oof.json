@@ -1,0 +1,99 @@
+{
+  "schema_version": "v5.1-mondrian-raps-oof",
+  "generated_utc": "2026-12-27T18:57:43.274112+00:00",
+  "seed": 42,
+  "train_jsonl": "data/train_v3_6dept_real.jsonl",
+  "train_sha256": "c8bb4ecf648505cd9c53d99f5288bf88513cf1c31e2f08e1448ace5352d143e3",
+  "n_train": 6637,
+  "locked_test_touched": false,
+  "torch_loaded": false,
+  "depts_order": [
+    "IT_ACCESS",
+    "NETWORK",
+    "APPLICATION",
+    "SECURITY",
+    "PAYMENT",
+    "NON_IT"
+  ],
+  "crs_weights": {
+    "alpha": 0.6,
+    "beta": 0.28,
+    "gamma": 0.12
+  },
+  "T_star": 0.125918,
+  "train_oof_nll": 0.2341,
+  "train_oof_acc": 0.92768,
+  "raps_lambda": 0.05,
+  "raps_k_reg": 1,
+  "per_class_n": {
+    "IT_ACCESS": 1190,
+    "NETWORK": 950,
+    "APPLICATION": 927,
+    "SECURITY": 1190,
+    "PAYMENT": 1190,
+    "NON_IT": 1190
+  },
+  "marginal_aps_quantiles": {
+    "0.10": 0.995635,
+    "0.05": 0.99632,
+    "0.02": 0.996796
+  },
+  "mondrian_lac_quantiles": {
+    "0.10": {
+      "IT_ACCESS": 0.264183,
+      "NETWORK": 0.603457,
+      "APPLICATION": 0.728454,
+      "SECURITY": 0.037654,
+      "PAYMENT": 0.248847,
+      "NON_IT": 0.557894
+    },
+    "0.05": {
+      "IT_ACCESS": 0.778122,
+      "NETWORK": 0.916047,
+      "APPLICATION": 0.944927,
+      "SECURITY": 0.142731,
+      "PAYMENT": 0.687207,
+      "NON_IT": 0.881264
+    },
+    "0.02": {
+      "IT_ACCESS": 0.951124,
+      "NETWORK": 0.978133,
+      "APPLICATION": 0.988712,
+      "SECURITY": 0.563851,
+      "PAYMENT": 0.96074,
+      "NON_IT": 0.968804
+    }
+  },
+  "mondrian_raps_quantiles": {
+    "0.10": {
+      "IT_ACCESS": 0.995266,
+      "NETWORK": 0.996078,
+      "APPLICATION": 0.995871,
+      "SECURITY": 0.996456,
+      "PAYMENT": 0.996581,
+      "NON_IT": 0.990829
+    },
+    "0.05": {
+      "IT_ACCESS": 0.996056,
+      "NETWORK": 0.997348,
+      "APPLICATION": 1.006583,
+      "SECURITY": 0.996856,
+      "PAYMENT": 0.997039,
+      "NON_IT": 0.995179
+    },
+    "0.02": {
+      "IT_ACCESS": 1.017074,
+      "NETWORK": 1.032539,
+      "APPLICATION": 1.074814,
+      "SECURITY": 0.997194,
+      "PAYMENT": 1.039887,
+      "NON_IT": 1.033619
+    }
+  },
+  "train_oof_avg_set_size_05": {
+    "MONDRIAN_LAC": 1.0955,
+    "MONDRIAN_RAPS": 1.171
+  },
+  "active_method": "MONDRIAN_LAC",
+  "elapsed_seconds": 75.88
+}

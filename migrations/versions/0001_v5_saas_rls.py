@@ -21,6 +21,7 @@ RLS_DOMAIN_TABLES = (
     "deflection_sessions",
     "incident_subscribers",
     "sop_deflection_health",
+    "conformal_coverage_log",
     "email_thread_state",
     "email_thread_messages",
     "mailbox_watermarks",
@@ -164,6 +165,22 @@ def upgrade() -> None:
             paused_at             TIMESTAMPTZ,
             resumed_by            TEXT,
             resumed_at            TIMESTAMPTZ
+        );
+        """
+    )
+    op.execute(
+        """
+        CREATE TABLE IF NOT EXISTS conformal_coverage_log (
+            id                  BIGSERIAL PRIMARY KEY,
+            tenant_id           TEXT NOT NULL DEFAULT 'default',
+            ticket_id           TEXT UNIQUE NOT NULL,
+            predicted_dept      TEXT NOT NULL,
+            final_dept          TEXT NOT NULL,
+            prediction_set_json JSONB NOT NULL,
+            set_size            INT NOT NULL,
+            covered             BOOLEAN NOT NULL,
+            was_singleton       BOOLEAN NOT NULL,
+            recorded_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         """
     )

@@ -151,6 +151,7 @@ export interface EnterpriseTicket {
   clause_total?: number | null;
   split_group?: TicketSplitGroupContext | null;
   linked_siblings?: SplitSiblingSummary[];
+  xai_conformal?: XaiConformalPayload | null;
 }
 
 export interface InternalSopRunbook {
@@ -539,6 +540,7 @@ export interface TicketDetail {
   v2_intelligence?: V2Intelligence | null;
   split_group?: TicketSplitGroupContext | null;
   linked_siblings?: SplitSiblingSummary[];
+  xai_conformal?: XaiConformalPayload | null;
 }
 
 export interface QueueSummary {
@@ -972,6 +974,78 @@ export interface EnterpriseSecurityPosture {
   audit_latest_hash: string;
   controls: SecurityControlItem[];
   checked_at_utc: string;
+}
+
+export interface ConformalSetResult {
+  method: string;
+  epsilon: number;
+  target_coverage: number;
+  T_star: number;
+  prediction_set: Department[];
+  set_size: number;
+  tier: 'SINGLETON_CERTIFIED_95' | 'DUAL_BORDERLINE' | 'HIGH_UNCERTAINTY' | string;
+  empty_fallback: boolean;
+  top_dept: Department;
+  top_prob: number;
+  calibrated_probs: Record<string, number>;
+}
+
+export interface ShapleySpanItem {
+  span: string;
+  phi_crs: number;
+  phi_prob: number;
+  phi_p: number;
+  phi_s: number;
+  phi_r: number;
+  dominant_signal: 'P' | 'S' | 'R' | string;
+  char_offsets: number[][];
+}
+
+export interface CounterfactualResult {
+  flip_found: boolean;
+  flip_type: 'CLASS_FLIP' | 'UNCERTAINTY_EXPANSION' | 'ROBUST_WITHIN_TOP5' | 'NONE' | string;
+  min_k_to_flip: number | null;
+  removed_spans: string[];
+  original_dept: string;
+  flipped_dept: string;
+  original_prob: number;
+  perturbed_prob: number;
+  original_set: string[];
+  perturbed_set: string[];
+  verified_minimal: boolean;
+  summary: string;
+}
+
+export interface XaiConformalPayload {
+  mode: 'FULL_CRS_SHAPLEY_MONDRIAN' | 'SECURITY_HOLD_REDACTED' | string;
+  threat_category?: string;
+  conformal?: ConformalSetResult | null;
+  shapley?: {
+    target_dept: string;
+    baseline_crs: number;
+    full_crs: number;
+    efficiency_residual: number;
+    max_component_residual: number;
+    n_unique_coalitions: number;
+    top_supporting_spans: ShapleySpanItem[];
+    top_contrasting_spans: ShapleySpanItem[];
+    attribution_latency_ms: number;
+  } | null;
+  counterfactual?: CounterfactualResult | null;
+}
+
+export interface ConformalHealthResponse {
+  target_coverage: number;
+  window_size: number;
+  n_evaluated: number;
+  covered_count?: number;
+  live_empirical_coverage: number | null;
+  singleton_accuracy: number | null;
+  avg_set_size: number | null;
+  per_department_coverage: Record<string, number>;
+  binomial_p_value: number | null;
+  drift_alert: boolean;
+  status: string;
 }
 
 export interface ActiveSessionItem {

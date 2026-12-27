@@ -840,6 +840,14 @@ export class ComplaintPulseClient {
     return this.requestJson<ResilienceSnapshot>('GET', '/api/governance/resilience', { signal });
   }
 
+  getConformalHealth(window = 100, signal?: AbortSignal): Promise<CachedResponse<import('../types/api').ConformalHealthResponse>> {
+    return this.requestJson<import('../types/api').ConformalHealthResponse>(
+      'GET',
+      `/api/governance/conformal-health?window=${encodeURIComponent(String(window))}`,
+      { signal },
+    );
+  }
+
   flushCache(): Promise<CachedResponse<{ flushed: boolean; cleared_entries: number }>> {
     return this.requestJson<{ flushed: boolean; cleared_entries: number }>('POST', '/api/governance/cache/flush');
   }
