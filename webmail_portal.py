@@ -887,25 +887,34 @@ window.addEventListener("keydown", e => { if (e.key === "Escape") closeThread();
 });
 
 let preflightTimer = null;
+let preflightAbortCtrl = null;
+let preflightReqSeq = 0;
 let activeDeflectToken = null;
 async function runPreflightCheck() {
   const subj = (document.getElementById("subject").value || "").trim();
   const body = (document.getElementById("body").value || "").trim();
   const sender = (document.getElementById("senderEmail").value || "").trim();
   const panel = document.getElementById("preflightPanel");
+  if (preflightAbortCtrl) { try { preflightAbortCtrl.abort(); } catch (_e) {} preflightAbortCtrl = null; }
+  const seq = ++preflightReqSeq;
   if (!panel || !sender || (subj.length + body.length) < 10) {
     if (panel) { panel.className = "hidden"; panel.innerHTML = ""; }
     activeDeflectToken = null;
     return;
   }
+  const ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+  preflightAbortCtrl = ctrl;
   try {
     const r = await fetch("/api/mail/preflight", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ sender, subject: subj, body }),
+      signal: ctrl ? ctrl.signal : undefined,
     });
+    if (seq !== preflightReqSeq) return;
     if (!r.ok) return;
     const d = await r.json();
+    if (seq !== preflightReqSeq) return;
     activeDeflectToken = d.deflect_token || null;
     if (!d.mode || d.mode === "NONE") {
       panel.className = "hidden";
@@ -920,7 +929,7 @@ async function runPreflightCheck() {
     desc.style.cssText = "font-size:12px;color:#334155;margin-bottom:8px;";
     if (d.mode === "ACTIVE_OUTAGE") {
       title.textContent = "Ongoing Team Investigation Detected";
-      desc.textContent = escHtml(d.headline || "Our team is actively investigating a related incident.");
+      desc.textContent = String(d.headline || "Our team is actively investigating a related incident.");
       panel.appendChild(title); panel.appendChild(desc);
       const row = document.createElement("div");
       row.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";

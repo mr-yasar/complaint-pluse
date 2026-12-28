@@ -45,6 +45,10 @@ interface TicketDetailDrawerProps {
 const DEPARTMENTS: Department[] = ENTERPRISE_DEPARTMENTS;
 const PRIORITIES: PriorityLevel[] = ['P1', 'P2', 'P3', 'P4'];
 
+function fmtNum(v: unknown, digits = 3, fallback = '—'): string {
+  return typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : fallback;
+}
+
 function extractCrsMap(detail: TicketDetail): {
   scores: Record<string, number>;
   margin: number | null;
@@ -67,7 +71,11 @@ function extractCrsMap(detail: TicketDetail): {
       if (Number.isFinite(v)) scores[d] = v;
     }
   } else {
-    scores[detail.final_dept ?? detail.predicted_dept] = Math.max(0.25, Math.min(1, detail.max_centroid_sim));
+    const safeSim =
+      typeof detail.max_centroid_sim === 'number' && Number.isFinite(detail.max_centroid_sim)
+        ? detail.max_centroid_sim
+        : 0.25;
+    scores[detail.final_dept ?? detail.predicted_dept] = Math.max(0.25, Math.min(1, safeSim));
   }
   const marginVal = Number(bd.margin);
   const entropyVal = Number(bd.entropy);
@@ -139,64 +147,106 @@ export function TicketDetailDrawer({
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
+  const activeReqIdRef = useRef(0);
+  const activeFetchCtrlRef = useRef<AbortController | null>(null);
+  const loadedComplaintIdRef = useRef<number | null>(null);
 
-  const loadTicket = useCallback(async (id: number, signal?: AbortSignal) => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      activeFetchCtrlRef.current?.abort();
+      activeFetchCtrlRef.current = null;
+    };
+  }, []);
+
+  const loadTicket = useCallback(async (id: number, externalSignal?: AbortSignal) => {
+    const reqId = ++activeReqIdRef.current;
+    activeFetchCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    activeFetchCtrlRef.current = ctrl;
+    const onExternalAbort = () => ctrl.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        ctrl.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const isStale = () => !mountedRef.current || reqId !== activeReqIdRef.current || ctrl.signal.aborted;
+
+    const switchedTicket = loadedComplaintIdRef.current !== id;
+    loadedComplaintIdRef.current = id;
+    if (switchedTicket) {
+      setDetail(null);
+      setSenderInfo(null);
+      setSplitGroup(null);
+      setXaiConformal(null);
+      setDeliveryPill(null);
+      setEtag(null);
+    }
+
     setLoading(true);
     setLoadError(null);
     setConflictBanner(null);
     setActionError(null);
     try {
-      const res = await apiClient.getTicketDetail(id, signal);
+      const res = await apiClient.getTicketDetail(id, ctrl.signal);
+      if (isStale()) return;
       const t = res.data;
       setDetail(t);
       setEtag(res.etag);
       try {
-        const meta = await apiClient.getEnterpriseTicketMeta(id, false, signal);
+        const meta = await apiClient.getEnterpriseTicketMeta(id, false, ctrl.signal);
+        if (isStale()) return;
         setSenderInfo({
-          masked: meta.data.sender_masked,
+          masked: meta.data?.sender_masked ?? 'Masked',
           original: null,
-          attachmentName: meta.data.attachment_name ?? null,
-          attachmentNotes: meta.data.attachment_notes ?? null,
-          deliveryStatus: meta.data.delivery_status ?? null,
-          escalatedBy: meta.data.escalated_by ?? null,
-          escalationNote: meta.data.escalation_note ?? null,
-          suggestedDepartment: meta.data.suggested_department ?? null,
-          routingMode: meta.data.routing_mode ?? null,
-          quarantineCategory: meta.data.quarantine_category ?? '',
-          quarantineReason: meta.data.quarantine_reason ?? '',
-          inDomainProb: meta.data.in_domain_prob ?? 1,
+          attachmentName: meta.data?.attachment_name ?? null,
+          attachmentNotes: meta.data?.attachment_notes ?? null,
+          deliveryStatus: meta.data?.delivery_status ?? null,
+          escalatedBy: meta.data?.escalated_by ?? null,
+          escalationNote: meta.data?.escalation_note ?? null,
+          suggestedDepartment: meta.data?.suggested_department ?? null,
+          routingMode: meta.data?.routing_mode ?? null,
+          quarantineCategory: meta.data?.quarantine_category ?? '',
+          quarantineReason: meta.data?.quarantine_reason ?? '',
+          inDomainProb: typeof meta.data?.in_domain_prob === 'number' ? meta.data.in_domain_prob : 1,
           maxSubclusterSim:
-            typeof meta.data.ood_signals?.max_subcluster_sim === 'number'
+            typeof meta.data?.ood_signals?.max_subcluster_sim === 'number'
               ? meta.data.ood_signals.max_subcluster_sim
               : null,
-          oodSignals: meta.data.ood_signals ?? {},
-          normalizations: Array.isArray(meta.data.normalizations)
+          oodSignals: meta.data?.ood_signals ?? {},
+          normalizations: Array.isArray(meta.data?.normalizations)
             ? meta.data.normalizations
-            : Array.isArray(meta.data.ood_signals?.normalizations)
+            : Array.isArray(meta.data?.ood_signals?.normalizations)
               ? (meta.data.ood_signals.normalizations as TokenNormalization[])
               : [],
           normalizationLatencyMs:
-            typeof meta.data.normalization_latency_ms === 'number'
+            typeof meta.data?.normalization_latency_ms === 'number'
               ? meta.data.normalization_latency_ms
-              : typeof meta.data.ood_signals?.normalization_latency_ms === 'number'
+              : typeof meta.data?.ood_signals?.normalization_latency_ms === 'number'
                 ? Number(meta.data.ood_signals.normalization_latency_ms)
                 : 0,
         });
         setShowAllNorms(false);
-        setSplitGroup(meta.data.split_group ?? t.split_group ?? null);
-        setXaiConformal(meta.data.xai_conformal ?? t.xai_conformal ?? null);
-        setDeliveryPill(meta.data.delivery_status ?? null);
-        const curDept = meta.data.department ?? t.final_dept ?? t.predicted_dept;
+        setSplitGroup(meta.data?.split_group ?? t?.split_group ?? null);
+        setXaiConformal(meta.data?.xai_conformal ?? t?.xai_conformal ?? null);
+        setDeliveryPill(meta.data?.delivery_status ?? null);
+        const curDept = meta.data?.department ?? t?.final_dept ?? t?.predicted_dept;
         const altDept = DEPARTMENTS.find((d) => d !== curDept) ?? 'APPLICATION';
         setEscalateDept(altDept);
-      } catch {
+      } catch (metaErr) {
+        if ((metaErr instanceof DOMException && metaErr.name === 'AbortError') || isStale()) return;
         setSenderInfo(null);
-        setSplitGroup(t.split_group ?? null);
-        setXaiConformal(t.xai_conformal ?? null);
+        setSplitGroup(t?.split_group ?? null);
+        setXaiConformal(t?.xai_conformal ?? null);
       }
+      if (isStale()) return;
       setEscalateReason('');
       setDeleteConfirmOpen(false);
-      setEditedBody(t.draft?.draft_text ?? '');
+      setEditedBody(t?.draft?.draft_text ?? '');
       setEditedSubject('');
       setDecisionReason('');
       setAckSecurityHold(false);
@@ -205,27 +255,41 @@ export function TicketDetailDrawer({
       setCopiedBrief(false);
       setSendStage('idle');
       setShowDiff(false);
-      setOverrideDept(t.final_dept ?? t.predicted_dept);
-      setOverridePrio(t.priority_level);
+      setOverrideDept((t?.final_dept ?? t?.predicted_dept ?? 'IT_ACCESS') as Department);
+      setOverridePrio((t?.priority_level ?? 'P3') as PriorityLevel);
       setOverrideReason('');
       setResolutionNote('');
       setConfirmDiscardOpen(false);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if ((err instanceof DOMException && err.name === 'AbortError') || isStale()) return;
       if (err instanceof ApiError) {
         setLoadError(`${err.errorCode}: ${err.message}`);
       } else {
         setLoadError('Failed to load ticket detail.');
       }
     } finally {
-      setLoading(false);
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+      if (mountedRef.current && reqId === activeReqIdRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (complaintId === null) {
+      activeReqIdRef.current += 1;
+      activeFetchCtrlRef.current?.abort();
+      activeFetchCtrlRef.current = null;
+      loadedComplaintIdRef.current = null;
       setDetail(null);
+      setSenderInfo(null);
+      setSplitGroup(null);
+      setXaiConformal(null);
+      setDeliveryPill(null);
       setEtag(null);
+      setLoading(false);
       return;
     }
     const ctrl = new AbortController();
@@ -561,7 +625,7 @@ export function TicketDetailDrawer({
       `Sender: ${senderText}`,
       `Subject: ${detail.masked_subject}`,
       `SOP Ref: ${detail.v2_intelligence?.sop_id ?? 'N/A'}`,
-      `Summary: ${detail.masked_body.slice(0, 220)}`,
+      `Summary: ${(detail.masked_body ?? '').slice(0, 220)}`,
     ].join('\n');
     try {
       await navigator.clipboard.writeText(brief);
@@ -1003,16 +1067,16 @@ export function TicketDetailDrawer({
                           </span>
                         )}
                       </div>
-                      {isAdmin && (
+                      {isAdmin && splitGroup.telemetry && (
                         <span
                           data-testid="split-group-telemetry"
                           className="rounded border border-[#E5E7EB] bg-white px-2 py-0.5 font-mono text-[10px] tabular-nums text-[#475569]"
                         >
-                          D_JS={splitGroup.telemetry.d_js.toFixed(3)} • ΔH={splitGroup.telemetry.delta_h.toFixed(3)}
+                          D_JS={fmtNum(splitGroup.telemetry.d_js, 3)} • ΔH={fmtNum(splitGroup.telemetry.delta_h, 3)}
                         </span>
                       )}
                     </div>
-                    {splitGroup.linked_siblings.length > 0 && (
+                    {Array.isArray(splitGroup.linked_siblings) && splitGroup.linked_siblings.length > 0 && (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {splitGroup.linked_siblings.map((sib) => (
                           <span
@@ -1046,6 +1110,11 @@ export function TicketDetailDrawer({
                         <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                         <span>Security-Hold Redacted ({xaiConformal.threat_category ?? 'SECURITY_POLICY_HOLD'}) — Internal rule signals withheld.</span>
                       </div>
+                    ) : xaiConformal.mode === 'CUSTOM_DEPT_CENTROID_ONLY' ? (
+                      <div className="flex items-center gap-2 font-medium text-[#1E3A8A]" data-testid="xai-custom-dept-note">
+                        <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                        <span>Custom Department Centroid Routing — Full 6-department Shapley/Mondrian calibration applies to canonical departments only.</span>
+                      </div>
                     ) : (
                       <div className="space-y-2">
                         {xaiConformal.conformal && (
@@ -1059,36 +1128,36 @@ export function TicketDetailDrawer({
                               }`}
                             >
                               {xaiConformal.conformal.tier === 'SINGLETON_CERTIFIED_95'
-                                ? `Certified Auto-Safe [${xaiConformal.conformal.prediction_set.join(', ')}]`
-                                : `Borderline Review [${xaiConformal.conformal.prediction_set.join(', ')}]`}
+                                ? `Certified Auto-Safe [${(Array.isArray(xaiConformal.conformal.prediction_set) ? xaiConformal.conformal.prediction_set : []).join(', ')}]`
+                                : `Borderline Review [${(Array.isArray(xaiConformal.conformal.prediction_set) ? xaiConformal.conformal.prediction_set : []).join(', ')}]`}
                             </span>
                             <span className="font-mono text-[10px] tabular-nums text-[#6B7280]">
-                              {xaiConformal.conformal.method} • 95% Guarantee
+                              {xaiConformal.conformal.method ?? 'MONDRIAN'} • 95% Guarantee
                             </span>
                           </div>
                         )}
-                        {xaiConformal.shapley && xaiConformal.shapley.top_supporting_spans.length > 0 && (
+                        {Array.isArray(xaiConformal.shapley?.top_supporting_spans) && xaiConformal.shapley.top_supporting_spans.length > 0 && (
                           <div>
                             <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
                               Why Routed Here — Full CRS (P / S / R)
                             </div>
                             <div className="flex flex-wrap gap-1.5" data-testid="shapley-evidence-strip">
-                              {xaiConformal.shapley.top_supporting_spans.map((sp) => (
+                              {xaiConformal.shapley.top_supporting_spans.map((sp, spIdx) => (
                                 <span
-                                  key={sp.span}
+                                  key={`${sp?.span ?? 'span'}-${spIdx}`}
                                   className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-white px-2 py-0.5 font-mono text-[10px] tabular-nums text-[#111827]"
                                 >
-                                  <span className="font-semibold text-[#1E3A8A]">{sp.span}</span>
-                                  <span className="text-[#059669]">+{sp.phi_crs.toFixed(3)}</span>
+                                  <span className="font-semibold text-[#1E3A8A]">{sp?.span ?? ''}</span>
+                                  <span className="text-[#059669]">+{fmtNum(sp?.phi_crs, 3, '0.000')}</span>
                                   <span className="rounded bg-[#F1F5F9] px-1 text-[9px] font-bold text-[#475569]">
-                                    {sp.dominant_signal}
+                                    {sp?.dominant_signal ?? 'CRS'}
                                   </span>
                                 </span>
                               ))}
                             </div>
                           </div>
                         )}
-                        {xaiConformal.counterfactual && (
+                        {typeof xaiConformal.counterfactual?.summary === 'string' && xaiConformal.counterfactual.summary && (
                           <div
                             data-testid="counterfactual-callout"
                             className="rounded border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] text-[#374151]"
@@ -1104,11 +1173,11 @@ export function TicketDetailDrawer({
                 <div className="mb-1.5 flex items-center justify-between text-xs text-slate-500">
                   <span className="font-semibold uppercase tracking-wide">Masked Ticket Body</span>
                   <span className="font-mono">
-                    sim={detail.max_centroid_sim.toFixed(3)} • {detail.routing_status}
+                    sim={fmtNum(detail.max_centroid_sim, 3)} • {detail.routing_status ?? 'UNKNOWN'}
                   </span>
                 </div>
                 <p className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm leading-relaxed text-slate-800">
-                  {detail.masked_body}
+                  {detail.masked_body ?? ''}
                 </p>
               </section>
 
@@ -1138,9 +1207,9 @@ export function TicketDetailDrawer({
                     </h3>
                     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
                       <span className="rounded-full bg-[#0F172A] px-2.5 py-0.5 text-slate-100">
-                        {detail.v2_intelligence.gate_decision} (p={detail.v2_intelligence.p_it.toFixed(2)})
+                        {detail.v2_intelligence.gate_decision ?? 'ROUTED'} (p={fmtNum(detail.v2_intelligence.p_it, 2)})
                       </span>
-                      {detail.v2_intelligence.ood_score !== null && (
+                      {typeof detail.v2_intelligence.ood_score === 'number' && Number.isFinite(detail.v2_intelligence.ood_score) && (
                         <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-0.5 text-[#374151]">
                           OOD={detail.v2_intelligence.ood_score.toFixed(2)}
                         </span>
@@ -1159,19 +1228,19 @@ export function TicketDetailDrawer({
                         <span>Active Semantic Clustering</span>
                         {detail.v2_intelligence.active_weights && (
                           <span className="font-mono normal-case text-[#374151]">
-                            α={detail.v2_intelligence.active_weights.alpha.toFixed(2)} / β=
-                            {detail.v2_intelligence.active_weights.beta.toFixed(2)} / γ=
-                            {detail.v2_intelligence.active_weights.gamma.toFixed(2)}
+                            α={fmtNum(detail.v2_intelligence.active_weights.alpha, 2)} / β=
+                            {fmtNum(detail.v2_intelligence.active_weights.beta, 2)} / γ=
+                            {fmtNum(detail.v2_intelligence.active_weights.gamma, 2)}
                           </span>
                         )}
                       </div>
                       <p className="mt-1 font-mono text-xs text-[#111827]">
                         {detail.v2_intelligence.matched_subcluster_id ?? 'UNASSIGNED'}
-                        {detail.v2_intelligence.nearest_centroid_cos !== null
+                        {typeof detail.v2_intelligence.nearest_centroid_cos === 'number' && Number.isFinite(detail.v2_intelligence.nearest_centroid_cos)
                           ? ` • cos=${detail.v2_intelligence.nearest_centroid_cos.toFixed(3)}`
                           : ''}
                       </p>
-                      {detail.v2_intelligence.matched_subcluster_keywords.length > 0 && (
+                      {Array.isArray(detail.v2_intelligence.matched_subcluster_keywords) && detail.v2_intelligence.matched_subcluster_keywords.length > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1">
                           {detail.v2_intelligence.matched_subcluster_keywords.map((kw, i) => (
                             <span
@@ -1235,7 +1304,7 @@ export function TicketDetailDrawer({
                           </div>
                         </div>
                       </div>
-                      {detail.v2_intelligence.sla_target_minutes !== null && (
+                      {typeof detail.v2_intelligence.sla_target_minutes === 'number' && Number.isFinite(detail.v2_intelligence.sla_target_minutes) && (
                         <p className="mt-2 font-mono text-[11px] text-slate-600">
                           SLA Target: {detail.v2_intelligence.sla_target_minutes} min
                         </p>
@@ -1258,7 +1327,7 @@ export function TicketDetailDrawer({
                         </span>
                       )}
                     </div>
-                    {detail.v2_intelligence.sop_citations.length > 0 && (
+                    {Array.isArray(detail.v2_intelligence.sop_citations) && detail.v2_intelligence.sop_citations.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {detail.v2_intelligence.sop_citations.map((cit, i) => (
                           <span
@@ -1270,9 +1339,9 @@ export function TicketDetailDrawer({
                         ))}
                       </div>
                     )}
-                    {(detail.v2_intelligence.sop_preconditions.length > 0 ||
-                      detail.v2_intelligence.sop_verification_steps.length > 0 ||
-                      detail.v2_intelligence.sop_rollback_steps.length > 0) && (
+                    {((Array.isArray(detail.v2_intelligence.sop_preconditions) && detail.v2_intelligence.sop_preconditions.length > 0) ||
+                      (Array.isArray(detail.v2_intelligence.sop_verification_steps) && detail.v2_intelligence.sop_verification_steps.length > 0) ||
+                      (Array.isArray(detail.v2_intelligence.sop_rollback_steps) && detail.v2_intelligence.sop_rollback_steps.length > 0)) && (
                       <details className="mt-2 text-xs text-slate-700" open>
                         <summary className="cursor-pointer font-semibold text-slate-800">
                           Preconditions, Verification &amp; Rollback
@@ -1283,7 +1352,7 @@ export function TicketDetailDrawer({
                               Preconditions
                             </div>
                             <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px]">
-                              {detail.v2_intelligence.sop_preconditions.map((item, i) => (
+                              {(Array.isArray(detail.v2_intelligence.sop_preconditions) ? detail.v2_intelligence.sop_preconditions : []).map((item, i) => (
                                 <li key={`pre-${i}`}>{item}</li>
                               ))}
                             </ul>
@@ -1293,7 +1362,7 @@ export function TicketDetailDrawer({
                               Verification
                             </div>
                             <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px]">
-                              {detail.v2_intelligence.sop_verification_steps.map((item, i) => (
+                              {(Array.isArray(detail.v2_intelligence.sop_verification_steps) ? detail.v2_intelligence.sop_verification_steps : []).map((item, i) => (
                                 <li key={`ver-${i}`}>{item}</li>
                               ))}
                             </ul>
@@ -1303,7 +1372,7 @@ export function TicketDetailDrawer({
                               Rollback
                             </div>
                             <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-[11px]">
-                              {detail.v2_intelligence.sop_rollback_steps.map((item, i) => (
+                              {(Array.isArray(detail.v2_intelligence.sop_rollback_steps) ? detail.v2_intelligence.sop_rollback_steps : []).map((item, i) => (
                                 <li key={`rb-${i}`}>{item}</li>
                               ))}
                             </ul>
@@ -1323,7 +1392,7 @@ export function TicketDetailDrawer({
                         SOP Reply Draft #{detail.draft.draft_id}
                       </h3>
                       <p className="font-mono text-[11px] text-[#6B7280]">
-                        mode={detail.draft.draft_mode} • sim={detail.draft.similarity_score.toFixed(3)} •{' '}
+                        mode={detail.draft.draft_mode ?? 'SOP'} • sim={fmtNum(detail.draft.similarity_score, 3)} •{' '}
                         {detail.draft.officer_approved ? 'APPROVED' : 'PENDING_REVIEW'}
                       </p>
                     </div>
@@ -1662,9 +1731,9 @@ export function TicketDetailDrawer({
               <section className="rounded-xl border border-slate-200 p-4">
                 <h3 className="mb-2.5 flex items-center gap-1.5 text-sm font-semibold text-slate-900">
                   <History className="h-4 w-4 text-slate-500" aria-hidden="true" />
-                  Immutable Audit Timeline ({detail.audit_logs.length})
+                  Immutable Audit Timeline ({(Array.isArray(detail.audit_logs) ? detail.audit_logs : []).length})
                 </h3>
-                {detail.audit_logs.length === 0 ? (
+                {(!Array.isArray(detail.audit_logs) || detail.audit_logs.length === 0) ? (
                   <p className="text-xs text-slate-500">No audit entries recorded yet.</p>
                 ) : (
                   <ol className="space-y-2 border-l-2 border-slate-200 pl-3">

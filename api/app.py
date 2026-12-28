@@ -1512,7 +1512,15 @@ def create_app(
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ticket not found.")
 
-        eff_dept = str(row["final_dept"] or row["predicted_dept"])
+        ent_row = reader.execute(
+            "SELECT * FROM ticket_enterprise_meta WHERE complaint_id = ? AND is_deleted = 0;",
+            (int(complaint_id),),
+        ).fetchone()
+        eff_dept = (
+            str(ent_row["final_dept"] or ent_row["predicted_dept"])
+            if ent_row is not None
+            else str(row["final_dept"] or row["predicted_dept"])
+        )
         enforce_department_access(
             officer,
             eff_dept,
@@ -1547,10 +1555,6 @@ def create_app(
             )
 
         v2_intel_obj = load_v2_intelligence(reader, int(complaint_id))
-        ent_row = reader.execute(
-            "SELECT * FROM ticket_enterprise_meta WHERE complaint_id = ? AND is_deleted = 0;",
-            (int(complaint_id),),
-        ).fetchone()
         if ent_row is not None:
             v2_intel_obj = build_v2_intel_dict_from_meta(ent_row)
         detail = TicketDetailResponse(

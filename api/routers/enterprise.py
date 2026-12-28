@@ -2350,18 +2350,29 @@ async def reset_clean_starter(
         webmail_synced = False
         if sync_webmail:
             wb_payload = json.dumps({"tickets": created}, ensure_ascii=False).encode("utf-8")
-            ts_s, nc_s, sig_s = sign_bridge_payload_v2(wb_payload)
-            try:
-                reset_url = validate_bridge_url(f"{get_webmail_base_url()}/api/mail/admin-reset")
-                with httpx.Client(timeout=5.0) as client:
-                    rr = client.post(
-                        reset_url,
-                        content=wb_payload,
-                        headers={"Content-Type": "application/json", "X-Nexora-Timestamp": ts_s, "X-Nexora-Nonce": nc_s, "X-Nexora-Signature": sig_s},
-                    )
-                    webmail_synced = 200 <= rr.status_code < 300
-            except Exception:
-                webmail_synced = False
+            reset_url = validate_bridge_url(f"{get_webmail_base_url()}/api/mail/admin-reset")
+            for attempt in range(2):
+                ts_s, nc_s, sig_s = sign_bridge_payload_v2(wb_payload)
+                try:
+                    with httpx.Client(timeout=8.0) as client:
+                        rr = client.post(
+                            reset_url,
+                            content=wb_payload,
+                            headers={
+                                "Content-Type": "application/json",
+                                "X-Nexora-Timestamp": ts_s,
+                                "X-Nexora-Nonce": nc_s,
+                                "X-Nexora-Signature": sig_s,
+                            },
+                        )
+                        if 200 <= rr.status_code < 300:
+                            webmail_synced = True
+                            break
+                except Exception:
+                    if attempt == 0:
+                        time.sleep(0.25)
+                        continue
+                    webmail_synced = False
 
         return {
             "reset": True,

@@ -279,9 +279,26 @@ class AppSecASGIMiddleware:
             )
             return
 
-        # 2. Real-IP sliding-window rate limiting (skip /health liveness; higher budget for signed bridge intake)
+        # 2. Real-IP sliding-window rate limiting (skip /health liveness; higher budget for signed bridge intake;
+        # allow verified ROLE_TRIAGE_ADMIN JWT on /reset-clean-starter so post-burst maintenance resets never self-throttle)
         rl_remaining: int | None = None
-        if self.settings.enable_rate_limit and not path.startswith("/health") and not path.startswith("/api/health"):
+        is_verified_admin_reset = False
+        if path in ("/api/ingestion/reset-clean-starter", "/api/v1/ingestion/reset-clean-starter"):
+            auth_hdr = raw_headers.get(b"authorization", "").strip()
+            if auth_hdr.lower().startswith("bearer "):
+                try:
+                    from api.auth import ROLE_TRIAGE_ADMIN, verify_hs256_jwt
+
+                    claims = verify_hs256_jwt(auth_hdr[7:].strip(), self.settings)
+                    is_verified_admin_reset = claims.get("role") == ROLE_TRIAGE_ADMIN
+                except Exception:
+                    is_verified_admin_reset = False
+        if (
+            self.settings.enable_rate_limit
+            and not path.startswith("/health")
+            and not path.startswith("/api/health")
+            and not is_verified_admin_reset
+        ):
             peer_ip = str((scope.get("client") or ("local", 0))[0])
             hdr_str_map = {k.decode("latin-1"): v for k, v in raw_headers.items()}
             real_ip = extract_real_client_ip(peer_ip, hdr_str_map)
