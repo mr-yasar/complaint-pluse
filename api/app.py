@@ -179,8 +179,10 @@ def create_app(
         ensure_enterprise_tables(writer)
         seed_nexora_officers(writer, hardened=cfg.hardened)
 
+        active_emb_backend = "onnx"
         if shared_engine is not None:
             engine = shared_engine
+            active_emb_backend = "onnx" if "onnx" in type(engine.embedder).__name__.lower() else "torch"
         else:
             from api.ml_v3.onnx_embedder import build_runtime_embedder, resolve_embedding_backend
 
@@ -192,6 +194,7 @@ def create_app(
                 prewarm=True,
             )
             logger.info("EMBEDDING_BACKEND_ACTIVE", backend=active_emb_backend)
+        app.state.active_embedding_backend = active_emb_backend
         engine_v2 = None
         v2_info: dict[str, Any] | None = None
         if cfg.engine_version == "v2":
@@ -323,6 +326,7 @@ def create_app(
             is_draining=state.is_draining,
             request_id=rid,
             engine_version=cfg.engine_version,
+            embedding_backend=str(getattr(request.app.state, "active_embedding_backend", "onnx")),
         )
 
     @app.get("/ready", response_model=ReadinessResponse)
@@ -361,6 +365,7 @@ def create_app(
             admission=state.admission.stats(),
             request_id=rid,
             engine_version=cfg.engine_version,
+            embedding_backend=str(getattr(request.app.state, "active_embedding_backend", "onnx")),
         )
 
     @app.get("/metrics")

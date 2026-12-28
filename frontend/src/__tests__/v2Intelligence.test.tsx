@@ -204,7 +204,9 @@ describe('v2.1 Intelligence UI & Live Engine Badge', () => {
     render(<App />);
     await user.click(screen.getByRole('button', { name: /System Admin/i }));
     const badge = await screen.findByTestId('engine-version-badge');
-    expect(badge).toHaveTextContent(/v3\.7 • 6 Dept/i);
+    expect(badge).toHaveTextContent(/v5\.1 • 6 Dept/i);
+    const embBadge = await screen.findByTestId('embedder-backend-badge');
+    expect(embBadge).toHaveTextContent(/ONNX INT8 • CPU/i);
   });
 
   it('neutralizes adversarial XSS payloads inside keywords and citations safely', async () => {

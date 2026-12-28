@@ -329,6 +329,133 @@ def main() -> int:
         frozen_empty = p_git.returncode == 0 and not p_git.stdout.strip()
         rec("L8_ZERO_TORCH_AND_FROZEN_LOCK", (zero_torch and frozen_empty), f"zero_torch={zero_torch} frozen_empty={frozen_empty}")
 
+        # L9: Full React Write-Path Zero-500 Matrix across all 4 archetypes (/api/* + /api/v1/*)
+        l9_errs: list[str] = []
+        # Reset cleanly to 6 starter tickets (Archetype A)
+        rr_a = c.post(
+            f"{CP_BASE}/api/ingestion/reset-clean-starter?sync_webmail=true&clear_feedback_memory=true",
+            headers=adm_h,
+        )
+        if rr_a.status_code != 200 or rr_a.json().get("ticket_count") != 6:
+            l9_errs.append(f"starter_reset={rr_a.status_code}")
+        starters = (c.get(f"{CP_BASE}/api/tickets", headers=adm_h).json().get("items") or [])
+        if len(starters) != 6:
+            l9_errs.append(f"starter_count={len(starters)}")
+
+        # Archetype D: All 6 starter tickets detail + explain sweep
+        for st in starters:
+            cid = st["complaint_id"]
+            r_det = c.get(f"{CP_BASE}/api/tickets/{cid}", headers=adm_h)
+            r_exp = c.get(f"{CP_BASE}/api/tickets/{cid}/explain", headers=adm_h)
+            if r_det.status_code != 200 or r_exp.status_code != 200:
+                l9_errs.append(f"archD_{cid}=({r_det.status_code},{r_exp.status_code})")
+            elif not (r_exp.json().get("conformal") or r_exp.json().get("mode") == "SECURITY_HOLD_REDACTED"):
+                l9_errs.append(f"archD_xai_missing_{cid}")
+
+        # Archetype A: starter approve-reply (Admin + double-click dedup + owning Officer + wrong Officer 403 + override + resolve + reopen + reveal-sender)
+        by_dept = {t["department"]: t for t in starters}
+        st_acc = by_dept.get("IT_ACCESS")
+        st_net = by_dept.get("NETWORK")
+        st_app = by_dept.get("APPLICATION")
+        acc_tok = _login(c, "acc_officer", "Nexora!Access2026")
+        pay_tok = _login(c, "pay_officer", "Nexora!Payment2026")
+        acc_h = {"Authorization": f"Bearer {acc_tok}"}
+        pay_h = {"Authorization": f"Bearer {pay_tok}"}
+
+        if st_net:
+            cid_n = st_net["complaint_id"]
+            tcode_n = st_net["ticket_code"]
+            body_n = {"reply_body": "We are actively diagnosing the VPN gateway timeout and will update you shortly.", "security_ack": False}
+            ar1 = c.post(f"{CP_BASE}/api/tickets/{cid_n}/approve-reply", headers=adm_h, json=body_n)
+            ar2 = c.post(f"{CP_BASE}/api/tickets/{cid_n}/approve-reply", headers=adm_h, json=body_n)
+            if ar1.status_code != 200 or ar2.status_code != 200:
+                l9_errs.append(f"archA_adm_approve=({ar1.status_code},{ar2.status_code})")
+            elif ar1.json().get("delivery_id") != ar2.json().get("delivery_id"):
+                l9_errs.append("archA_doubleclick_diff_delivery_id")
+            # Verify :8080 inbox received personalized greeting with 0 [CIT:] markers and deduped to 1 reply
+            ib = c.get(f"{WM_BASE}/api/mail/inbox").json().get("items") or []
+            matches_n = [m for m in ib if m.get("ticket_id") == tcode_n]
+            if len(matches_n) != 1:
+                l9_errs.append(f"archA_wm_reply_count={len(matches_n)}")
+            else:
+                rb_n = str(matches_n[0].get("reply_body") or "")
+                if "[CIT:" in rb_n or not rb_n.startswith("Hi "):
+                    l9_errs.append(f"archA_wm_body_fmt={rb_n[:40]!r}")
+
+        if st_acc:
+            cid_a = st_acc["complaint_id"]
+            # Wrong dept officer -> 403
+            r_wrong = c.post(f"{CP_BASE}/api/tickets/{cid_a}/approve-reply", headers=pay_h, json={"reply_body": "Unauthorized reply attempt test.", "security_ack": False})
+            if r_wrong.status_code != 403:
+                l9_errs.append(f"archA_wrong_off={r_wrong.status_code}")
+            # Owning dept officer -> 200
+            r_own = c.post(f"{CP_BASE}/api/tickets/{cid_a}/approve-reply", headers=acc_h, json={"reply_body": "Your MFA token has been reset. Please enroll again.", "security_ack": False})
+            if r_own.status_code != 200:
+                l9_errs.append(f"archA_own_off={r_own.status_code}")
+            # Reveal sender: Admin 200, Officer 403
+            r_un_off = c.post(f"{CP_BASE}/api/tickets/{cid_a}/reveal-sender", headers=acc_h, json={"reason": "Officer probe"})
+            r_un_adm = c.post(f"{CP_BASE}/api/tickets/{cid_a}/reveal-sender", headers=adm_h, json={"reason": "Admin verification"})
+            if r_un_off.status_code != 403 or r_un_adm.status_code != 200:
+                l9_errs.append(f"archA_unmask=({r_un_off.status_code},{r_un_adm.status_code})")
+
+        if st_app:
+            cid_ap = st_app["complaint_id"]
+            r_ov = c.post(f"{CP_BASE}/api/tickets/{cid_ap}/override", headers=adm_h, json={"new_department": "APPLICATION", "new_priority_level": "P2", "reason": "Confirmed application ownership"})
+            r_rs = c.post(f"{CP_BASE}/api/tickets/{cid_ap}/resolve", headers=adm_h, json={"resolution_note": "Restarted ERP worker pool and verified HTTP 200.", "security_ack": False})
+            r_ro = c.post(f"{CP_BASE}/api/tickets/{cid_ap}/reopen", headers=adm_h, json={"reason": "Reopening to verify lifecycle"})
+            if (r_ov.status_code, r_rs.status_code, r_ro.status_code) != (200, 200, 200):
+                l9_errs.append(f"archA_lifecycle=({r_ov.status_code},{r_rs.status_code},{r_ro.status_code})")
+
+        # Archetype B: Freshly ingested ticket -> approve-reply -> resolve
+        import uuid as _uuid_l9
+        _l9_tag = _uuid_l9.uuid4().hex[:6]
+        r_fresh = c.post(
+            f"{CP_BASE}/api/v1/intake/email",
+            headers=adm_h,
+            json={"sender": f"fresh.{_l9_tag}@nexora.example", "subject": f"Payroll invoice duplicate charge {_l9_tag}", "body": "My reimbursement invoice was charged twice on my corporate card."},
+        )
+        cid_b = int((r_fresh.json() if r_fresh.status_code == 200 else {}).get("complaint_id") or 0)
+        if cid_b <= 0:
+            l9_errs.append(f"archB_intake={r_fresh.status_code}")
+        else:
+            r_ba = c.post(f"{CP_BASE}/api/v1/tickets/{cid_b}/approve-reply", headers=adm_h, json={"reply_body": "We have initiated a reversal review for the duplicate charge.", "security_ack": False})
+            r_br = c.post(f"{CP_BASE}/api/tickets/{cid_b}/resolve", headers=adm_h, json={"resolution_note": "Duplicate charge reversed and settled.", "security_ack": False})
+            if (r_ba.status_code, r_br.status_code) != (200, 200):
+                l9_errs.append(f"archB_flow=({r_ba.status_code},{r_br.status_code})")
+
+        # Archetype C: Multi-intent split child -> approve-reply + resolve updates parent group state
+        r_sp = c.post(
+            f"{CP_BASE}/api/v1/intake/email",
+            headers=adm_h,
+            json={
+                "sender": f"split.{_l9_tag}@nexora.example",
+                "subject": f"VPN down and salary not credited {_l9_tag}",
+                "body": "My corporate VPN is failing with gateway timeout error 800. Separately, my April salary was not credited into my bank account.",
+            },
+        )
+        spj = r_sp.json() if r_sp.status_code == 200 else {}
+        sp_child_ids = spj.get("child_complaint_ids") or []
+        if not spj.get("is_split") or len(sp_child_ids) < 2:
+            l9_errs.append(f"archC_split={r_sp.status_code}/{spj.get('is_split')}")
+        else:
+            c0 = int(sp_child_ids[0])
+            r_ca = c.post(f"{CP_BASE}/api/tickets/{c0}/approve-reply", headers=adm_h, json={"reply_body": "Working on your part of the request now.", "security_ack": False})
+            r_cr = c.post(f"{CP_BASE}/api/tickets/{c0}/resolve", headers=adm_h, json={"resolution_note": "This sub-ticket is resolved and verified.", "security_ack": False})
+            sg_after = (r_cr.json() if r_cr.status_code == 200 else {}).get("split_group") or {}
+            if r_ca.status_code != 200 or r_cr.status_code != 200 or sg_after.get("derived_status") != "PARTIALLY_RESOLVED":
+                l9_errs.append(f"archC_child=({r_ca.status_code},{r_cr.status_code},{sg_after.get('derived_status')})")
+
+        # Verify audit chain intact + clean reset back to 6 starter tickets
+        av9 = c.get(f"{CP_BASE}/api/governance/audit-verify", headers=adm_h).json()
+        if not av9.get("intact") or not av9.get("hmac_verified"):
+            l9_errs.append(f"audit_verify={av9}")
+        # Verify /health exposes v2 & onnx metadata
+        hh = c.get(f"{CP_BASE}/health").json()
+        if hh.get("embedding_backend") != "onnx" or hh.get("engine_version") != "v2":
+            l9_errs.append(f"health_meta=({hh.get('engine_version')},{hh.get('embedding_backend')})")
+        c.post(f"{CP_BASE}/api/ingestion/reset-clean-starter?sync_webmail=true&clear_feedback_memory=true", headers=adm_h)
+        rec("L9_FULL_REACT_WRITE_PATH_ZERO_500_MATRIX", not l9_errs, f"errors={l9_errs}")
+
     passed = sum(1 for _, ok, _ in results if ok)
     print(f"\nSUMMARY: {passed}/{len(results)} v5.1 Last-Mile Gold-Master Proofs PASSED", flush=True)
     return 0 if passed == len(results) else 1

@@ -202,10 +202,10 @@ export function ReplayAndIntakePage({ onDataMutated, onSelectTicket }: ReplayAnd
               Embedding Model
             </div>
             <div className="mt-1.5 font-mono text-xs font-bold text-slate-900">
-              {status?.embedding_model ?? 'all-MiniLM-L6-v2 • CPU'}
+              {status?.embedding_model ?? 'ONNX INT8 • CPU'}
             </div>
             <div className="mt-0.5 text-[11px] text-slate-500">
-              {status?.engine_mode ?? 'v3.7 Enterprise (6 Depts)'}
+              {status?.engine_mode ?? 'v5.1 Enterprise (6 Depts)'}
             </div>
           </div>
         </div>

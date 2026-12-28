@@ -672,6 +672,47 @@ export function TicketDetailDrawer({
                   <span className="whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-200">
                     {detail.ticket_status}
                   </span>
+                  {xaiConformal && (() => {
+                    if (xaiConformal.mode === 'SECURITY_HOLD_REDACTED') {
+                      return (
+                        <span
+                          data-testid="header-mondrian-pill"
+                          className="whitespace-nowrap rounded-full border border-rose-400/40 bg-rose-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-rose-100"
+                        >
+                          Mondrian 95%: Security Redacted
+                        </span>
+                      );
+                    }
+                    if (xaiConformal.mode === 'CUSTOM_DEPT_CENTROID_ONLY') {
+                      return (
+                        <span
+                          data-testid="header-mondrian-pill"
+                          className="whitespace-nowrap rounded-full border border-sky-400/40 bg-sky-500/20 px-2.5 py-0.5 text-[10px] font-semibold text-sky-100"
+                        >
+                          Custom Dept Centroid
+                        </span>
+                      );
+                    }
+                    const pset = Array.isArray(xaiConformal.conformal?.prediction_set)
+                      ? xaiConformal.conformal.prediction_set
+                      : [];
+                    if (!xaiConformal.conformal) return null;
+                    const isCert = xaiConformal.conformal.tier === 'SINGLETON_CERTIFIED_95';
+                    return (
+                      <span
+                        data-testid="header-mondrian-pill"
+                        className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                          isCert
+                            ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-100'
+                            : 'border-amber-400/40 bg-amber-500/20 text-amber-100'
+                        }`}
+                      >
+                        {isCert
+                          ? `Mondrian 95%: [${pset.join(', ')}] · Certified`
+                          : `Mondrian 95%: Borderline [${pset.length || pset.join(', ')}]`}
+                      </span>
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -1203,7 +1244,7 @@ export function TicketDetailDrawer({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-[#111827]">
-                      v3.7 NLP Explainability &amp; Grounded SOP-RAG
+                      v5.1 NLP Explainability &amp; Grounded SOP-RAG
                     </h3>
                     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
                       <span className="rounded-full bg-[#0F172A] px-2.5 py-0.5 text-slate-100">
@@ -1450,8 +1491,13 @@ export function TicketDetailDrawer({
 
                   {!editMode ? (
                     <div className="min-w-0 rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-4">
-                      <div className="mb-2 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
-                        <span>Employee Reply Preview (Sent to NexoraMail)</span>
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-[#6B7280]">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span>Employee Reply Preview (Sent to NexoraMail)</span>
+                          <span className="font-normal normal-case tracking-normal text-[#94A3B8]">
+                            • Personalizes employee name on send
+                          </span>
+                        </span>
                         <span className="rounded border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[#065F46]">Zero Internal Jargon</span>
                       </div>
                       <pre className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-sm leading-relaxed text-slate-800">

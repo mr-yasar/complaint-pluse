@@ -226,6 +226,7 @@ describe('TicketDetailDrawer Resilience & Async Race Hardening', () => {
 
     renderDrawer(404);
     expect(await screen.findByTestId('xai-security-redacted')).toHaveTextContent('PROMPT_INJECTION');
+    expect(screen.getByTestId('header-mondrian-pill')).toHaveTextContent(/Security Redacted/i);
     expect(screen.queryByText('SECRET_RULE_TOKEN_LEAK')).not.toBeInTheDocument();
   });
 
@@ -301,6 +302,7 @@ describe('TicketDetailDrawer Resilience & Async Race Hardening', () => {
 
     renderDrawer(606);
     expect(await screen.findByTestId('split-group-card')).toHaveTextContent('Split Sub-Ticket (2 of 2)');
+    expect(screen.getByTestId('header-mondrian-pill')).toHaveTextContent('Mondrian 95%: [PAYMENT] · Certified');
     expect(screen.getByTestId('split-group-telemetry')).toHaveTextContent('D_JS=0.642 • ΔH=0.318');
     expect(screen.getByTestId('mondrian-guarantee-pill')).toHaveTextContent('Certified Auto-Safe [PAYMENT]');
     expect(screen.getByTestId('shapley-evidence-strip')).toHaveTextContent('salary');

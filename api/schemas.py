@@ -285,6 +285,7 @@ class HealthResponse(BaseModel):
     is_draining: bool
     request_id: str | None
     engine_version: str = "v1"
+    embedding_backend: str = "onnx"
 
 
 class ReadinessResponse(BaseModel):
@@ -300,6 +301,7 @@ class ReadinessResponse(BaseModel):
     admission: dict[str, int]
     request_id: str | None
     engine_version: str = "v1"
+    embedding_backend: str = "onnx"
 
 
 class ErrorResponse(BaseModel):

@@ -945,6 +945,7 @@ export interface ReadyStatus {
   admission: Record<string, number>;
   request_id: string | null;
   engine_version?: string;
+  embedding_backend?: string;
 }
 
 export interface ApiErrorPayload {

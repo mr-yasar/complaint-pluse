@@ -183,12 +183,17 @@ export function AppShell({ activeTab, onSelectTab, ready, onRefresh, onOpenPalet
               data-testid="engine-version-badge"
               className="rounded-md border border-white/10 bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#F8FAFC]"
             >
-              {ready?.engine_version ? 'v3.7 • 6 Dept' : 'v3.7 • 6 Dept'}
+              {ready?.engine_version === 'v1' ? 'v1.0 • 4 Dept' : 'v5.1 • 6 Dept'}
             </span>
           </div>
           <div className="mt-1.5 flex items-center justify-between">
             <span>Embedder</span>
-            <span className="font-mono text-[10px] text-[#CBD5E1]">MiniLM-L6 • CPU</span>
+            <span
+              data-testid="embedder-backend-badge"
+              className="font-mono text-[10px] text-[#CBD5E1]"
+            >
+              {ready?.embedding_backend?.toLowerCase() === 'torch' ? 'MiniLM-L6 • CPU (Torch)' : 'ONNX INT8 • CPU'}
+            </span>
           </div>
         </div>
       </aside>

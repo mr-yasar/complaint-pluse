@@ -1548,6 +1548,7 @@ async def approve_and_send_reply(
     decrypted_sender = safe_decrypt_sender(row)
     first_name = extract_sender_first_name(decrypted_sender)
     split_prefix: str | None = None
+    sg_ctx: dict[str, Any] | None = None
     try:
         from api.split_groups import format_split_reply_prefix, get_ticket_split_context
         sg_ctx = get_ticket_split_context(state.pool.get_reader(), int(ticket_id))
@@ -1558,6 +1559,7 @@ async def approve_and_send_reply(
                 DEPT_DISPLAY_NAMES.get(dept, dept),
             )
     except Exception:
+        sg_ctx = None
         split_prefix = None
     clean_body = sanitize_employee_reply(
         payload.reply_body,
@@ -1602,7 +1604,11 @@ async def approve_and_send_reply(
     safe_run_enterprise_write(state.pool.get_writer(), _update, state.ops_config, state.retry_tracker)
 
     # Dispatch HMAC+Nonce signed reply to NexoraMail (:8080) with outbound_dlq fallback
-    delivery_id = str(uuid.uuid4())
+    # Deterministic delivery_id for rapid double-click / identical re-approve -> :8080 deduplicates cleanly
+    import hashlib
+    idem_hdr = (request.headers.get("x-idempotency-key") or request.headers.get("idempotency-key") or "").strip()
+    dedup_seed = idem_hdr if idem_hdr else clean_body
+    delivery_id = f"reply-{ticket_id}-{hashlib.sha256(dedup_seed.encode('utf-8')).hexdigest()[:16]}"
     citations = json.loads(str(row["sop_citations_json"] or "[]"))
     steps = json.loads(str(row["sop_verification_json"] or "[]"))
     dispatch_payload = {
@@ -1650,7 +1656,7 @@ async def approve_and_send_reply(
         "delivery_id": delivery_id,
         "delivery_status": deliv_status,
         "delivery_error": deliv_err,
-        "split_group": split_sync_out,
+        "split_group": sg_ctx,
     }
 
 
